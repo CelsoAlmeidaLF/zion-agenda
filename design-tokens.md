@@ -1,8 +1,8 @@
-# Studio Agenda — Design Tokens
+# ZION Agenda — Design Tokens
 
-> Extraído do canvas **"Studio Agenda — Telas do App"** (21 telas mobile, 390×844).
-> Origem: valores literais encontrados nos arquivos `.dc.html` do projeto, agrupados e nomeados.
-> Versão: 1.0 · 16/10/2026 · Autor: Celso de Almeida Leite Filho (Systekna)
+> Tokens visuais do ZION Agenda (`app.css`).
+> Origem: derivados em 16/10/2026 do protótipo da agenda genérica (canvas "Studio Agenda — Telas do App", arquivos `.dc.html` em `05. STK-CRM-AGENDA/studio-agenda-completo/02-prototipo-telas/`, fora deste repositório). Desde então os tokens do ZION evoluem separados: mudar aqui não muda a agenda genérica, e vice-versa.
+> Versão: 1.1 · 26/11/2026 (título e origem corrigidos; contraste AA da v0.2.0) · Versão 1.0: 16/10/2026, Celso de Almeida Leite Filho (Systekna)
 
 ---
 

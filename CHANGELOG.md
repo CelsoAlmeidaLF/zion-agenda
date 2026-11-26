@@ -1,0 +1,60 @@
+# Changelog — ZION Agenda
+
+Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
+Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
+
+## [0.2.0] — 2026-11-26
+
+Versão de correção após a análise das agendas. Foco: não perder dados, segurança básica e acessibilidade.
+
+### Dados e dinheiro
+- Leitura com falha **não** cria mais dados de exemplo por cima da base: o texto original é preservado e o app oferece exportá-lo.
+- Falha de gravação (espaço cheio) desfaz a alteração e mostra um aviso fixo.
+- Dados de exemplo só com `?demo=1`, com confirmação e cópia automática antes. O botão "Dados de exemplo" saiu do menu.
+- Primeira abertura com base vazia e orientação de uso. O nome do estabelecimento (padrão ZION) e de quem usa o app ficam editáveis e aparecem em "Por:" nos lançamentos.
+- Chave própria `zion-agenda.v1` no `localStorage`, com migração automática da antiga `studioAgenda.v1`, versão de esquema gravada nos dados e pedido de armazenamento persistente.
+- Importação de backup valida o arquivo inteiro (esquema, tipos, cores, ids, referências) antes de mexer nos dados, guarda cópia da base atual e reverte se a tela não abrir.
+- Dinheiro calculado em centavos inteiros: fechamento, caixa e comissão, com rateio sem perder centavo.
+- Lembrete discreto quando o último backup tem mais de 7 dias.
+- Agendar com cliente novo é atômico (um conflito não deixa cliente órfão), e agendar hoje num horário que já passou pede confirmação.
+- Achados cobertos nesta seção: B-01 a B-04, B-06, B-07, B-09, B-11, B-13, S-02, S-04, T-03, T-04, N-01 e N-03 (commit `893169d`).
+
+### Segurança
+- JavaScript e CSS separados do HTML. CSP restritiva em `<meta>` (sem script inline, `connect-src 'self'`) (B-12, S-05).
+- Fonte Nunito Sans hospedada no próprio app: não há mais chamada ao Google Fonts (S-07).
+- Todo valor interpolado em HTML é escapado, e rotas e datas são validadas. Fecha o XSS por link (S-01, B-10).
+
+### Service worker
+- Só apaga caches com o prefixo `zion-agenda-`, e não mais os da agenda genérica e dos outros apps de `celsoalmeidalf.github.io` (T-02, B-05, S-06).
+- Shell instalado com `cache: 'reload'`, para não guardar um `index.html` antigo do cache HTTP na atualização (NB-01).
+
+### Interface e acessibilidade
+- Botão por coluna para marcar horário pelo teclado. A tela redesenhada preserva foco e rolagem. A escala da grade usa uma variável única (`--h-hour`) (U-18, U-20, U-28, U-31, T-06).
+- Diálogo "Novo agendamento" cabe em telas de 360 e 390 px (U-19).
+- Menu lateral fechado fica fora da ordem de foco, com foco ao abrir, retorno ao fechar e `aria-expanded` (U-21).
+- Contraste AA em horários, badges e textos financeiros (U-22).
+- Foco visível no seletor de data, alvos de toque maiores, formas de pagamento como `radiogroup` com setas, chips com marca de seleção, erros de formulário com `aria-invalid` e foco, e seta de status em SVG (U-23 a U-27, U-35).
+- Celular deitado: data numa linha só (U-29).
+
+### Testes e ferramentas
+- Suíte e2e em `testes/` (Chrome headless via CDP), com cinco arquivos: dados, agenda, UI, service worker e atualização real v0.1.4 para v0.2.0.
+- `tools/verifica-versao.mjs`: confere a versão única e se todo arquivo do SHELL existe.
+
+### Pendências conhecidas
+- Editar e remarcar um agendamento (B-08), criar bloqueio pela tela e serviço duplicado aparecem como `XFAIL` nos testes.
+- A regra da gorjeta na comissão continua como antes, à espera de confirmação (ver `REGRAS.md`).
+- Dados continuam sem criptografia, e a origem é compartilhada (`celsoalmeidalf.github.io`).
+
+## [0.1.4] — 2026-11-26
+- Estabelecimento passa a se chamar ZION no menu.
+
+## [0.1.3] — 2026-11-26
+- App passa a se chamar ZION Agenda.
+
+## [0.1.2] — 2026-11-26
+- Removidos os módulos de apoio PIX/BTC, avaliação e sugestões (menu e cache).
+
+## [0.1.x] — 2026-10-19 a 2026-11-21
+- Primeira versão (19/10): agenda em grade, comandas, caixa, comissões e cadastros, com `localStorage` e cache offline.
+- 21/11: módulos de apoio e avaliação no menu (removidos na 0.1.2) e ajuste para telas abaixo de 360 px.
+- Reconstruído a partir do `git log`. Não havia número de versão no app antes da 0.1.2.
