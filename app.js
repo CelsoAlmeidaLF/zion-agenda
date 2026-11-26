@@ -58,6 +58,8 @@ const ICON = {
   list: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
   cal: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>',
   search: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  chevDown: '<svg class="i caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  check: '<svg class="i ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   down: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M6 13l6 6 6-6"/></svg>',
   up: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg>',
   wa: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5 5.3 16A8 8 0 1 1 8 18.7z"/></svg>',
@@ -569,7 +571,7 @@ VIEWS.agenda = ({q}) => {
     return `<div class="ag-col" role="group" aria-label="${esc(p.nome)}" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">${novo}${bl}${items}${now}</div>`;
   }).join('');
   const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
-  const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}</button>`).join('');
+  const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}${ICON.check}</button>`).join('');
   return `
   <div class="daybar">
     <button class="ibtn" data-act="day" data-d="${esc(addDays(d, -1))}" aria-label="Dia anterior">${ICON.prev}</button>
@@ -634,7 +636,7 @@ function comandaHTML(cid, d, inPanel = false) {
       const s = byId('servicos', a.servicoId), p = byId('profissionais', a.profId);
       return `<div class="card" style="padding:14px 16px">
         <div class="between"><span style="font-size:20px;font-weight:900">${hhmm(a.inicio)} <span class="muted" style="font-weight:600;font-size:16px">- ${hhmm(a.inicio + a.duracao)}</span></span>
-        ${a.fechamentoId ? pill(a.status) : `<button class="pill" data-act="status" data-id="${esc(a.id)}" style="color:${STATUS[a.status].cor};cursor:pointer" aria-label="Mudar status (atual: ${STATUS[a.status].nome})"><i></i><span style="color:var(--text-primary)">${STATUS[a.status].nome}</span> ▾</button>`}</div>
+        ${a.fechamentoId ? pill(a.status) : `<button class="pill" data-act="status" data-id="${esc(a.id)}" style="color:${STATUS[a.status].cor};cursor:pointer" aria-label="Mudar status (atual: ${STATUS[a.status].nome})"><i></i><span style="color:var(--text-primary)">${STATUS[a.status].nome}</span>${ICON.chevDown}</button>`}</div>
         <div class="row" style="margin-top:10px"><span class="grow" style="font-size:17px;${a.status === 'cancelado' ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${esc(s.nome)}</span><span class="money" style="font-weight:800">${brl(a.preco)}</span></div>
         <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
     }).join('') : `<div class="empty"><b>Comanda vazia</b>Adicione um serviço.</div>`}
@@ -659,6 +661,7 @@ VIEWS.fechamento = ({params: [cid, d]}) => {
   fechForm = {forma: null};
   const subtotal = fromC(somaC(itens, a => a.preco));
   const saldo = saldoCliente(cid);
+  const primeira = Object.keys(FORMAS).find(k => !(k === 'conta' && saldo <= 0));
   return `<form class="wrap stack" data-form="fechar" data-c="${esc(cid)}" data-d="${esc(d)}" novalidate>
     <div class="card"><div class="between" style="margin-bottom:6px"><b style="font-size:17px">${dayText(d, true)}</b><span class="muted">${itens.length} ${itens.length > 1 ? 'itens' : 'item'}</span></div>
       ${itens.map(a => `<div class="row" style="padding:8px 0;border-top:1px solid var(--border-default)"><span class="grow"><span style="font-size:17px">${esc(byId('servicos', a.servicoId).nome)}</span><br><small class="muted">${esc(byId('profissionais', a.profId).nome)}</small></span><span class="money">${brl(a.preco)}</span></div>`).join('')}
@@ -670,13 +673,27 @@ VIEWS.fechamento = ({params: [cid, d]}) => {
     <div class="card summary"><span class="k">Subtotal</span><span class="k" style="text-align:right">Total a pagar</span><span class="v money" id="fSub" data-v="${esc(subtotal)}">${brl(subtotal)}</span><span class="v money" id="fTot" style="text-align:right;color:var(--color-brand)">${brl(subtotal)}</span></div>
     <div><div class="sec-title" style="margin-top:4px">Forma de pagamento</div>
       <div class="paygrid" role="radiogroup" aria-label="Forma de pagamento">
-      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" aria-pressed="false" data-act="forma" data-k="${esc(k)}" ${k === 'conta' && saldo <= 0 ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
+      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" tabindex="${k === primeira ? 0 : -1}" data-act="forma" data-k="${esc(k)}" ${k === 'conta' && saldo <= 0 ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
       </div></div>
     <p class="err" id="fErr" role="alert"></p>
     <button class="btn primary block" type="submit">Confirmar pagamento</button>
     <button class="btn ghost block" type="button" data-act="fechar-pendente" data-c="${esc(cid)}" data-d="${esc(d)}">Continuar sem pagamento</button>
   </form>`;
 };
+/* U-25: radiogroup de verdade: só aria-checked, roving tabindex e setas */
+function escolherForma(el) {
+  document.querySelectorAll('.payopt').forEach(b => { const on = b === el; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  fechForm.forma = el.dataset.k; $('#fErr').textContent = '';
+}
+document.addEventListener('keydown', e => {
+  const el = e.target.closest?.('.payopt[role="radio"]'); if (!el) return;
+  const k = e.key, prox = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[k];
+  if (k === ' ' || k === 'Enter') { e.preventDefault(); escolherForma(el); return; }
+  if (!prox) return;
+  e.preventDefault();
+  const l = [...document.querySelectorAll('.payopt:not([disabled])')]; let i = l.indexOf(el);
+  i = (i + prox + l.length) % l.length; l[i].focus(); escolherForma(l[i]);
+});
 function recalcFech() {
   const sub = Number($('#fSub').dataset.v);
   const desc = parseMoney($('#fDesc').value || 0), g = parseMoney($('#fGorj').value || 0);
@@ -812,7 +829,18 @@ function openDlg(title, body, foot = '', formAttrs = '') {
 const closeDlg = () => dlg.open && dlg.close();
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
-const dlgErr = m => { const e = dlg.querySelector('.err'); if (e) e.textContent = m; };
+/* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
+const falha = (msg, campo) => Object.assign(new Error(msg), {campo});
+const dlgErr = (m, campo) => {
+  const e = dlg.querySelector('.err'); if (!e) return;
+  dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
+  e.id = 'dlgErrMsg';
+  const corpo = e.closest('.dlg-body'); if (corpo && corpo.firstElementChild !== e) corpo.prepend(e);
+  e.textContent = m;
+  const f = (campo && dlg.querySelector(`[name="${campo}"]`)) || [...dlg.querySelectorAll('input[required],select[required],textarea[required]')].find(x => !x.value && !x.closest('[hidden]'));
+  if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'dlgErrMsg'); f.focus(); }
+  else (corpo || dlg).scrollTo?.({top: 0});
+};
 function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
 
 function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
@@ -934,7 +962,7 @@ document.addEventListener('click', e => {
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
     case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); db.agendamentos = db.agendamentos.filter(y => y.id !== ds.id); }); break;
     case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?')) act(() => { db.bloqueios = db.bloqueios.filter(b => b.id !== ds.id); }); break;
-    case 'forma': document.querySelectorAll('.payopt').forEach(b => { const on = b === el; b.setAttribute('aria-pressed', on); b.setAttribute('aria-checked', on); }); fechForm.forma = ds.k; $('#fErr').textContent = ''; break;
+    case 'forma': escolherForma(el); break;
     case 'fechar-pendente': {
       const desc = parseMoney($('#fDesc').value || 0), g = parseMoney($('#fGorj').value || 0);
       if (!confirm('Fechar sem pagamento? O valor ficará como débito na conta do cliente.')) break;
@@ -984,13 +1012,13 @@ document.addEventListener('submit', e => {
     switch (kind) {
       case 'agendar': {
         let cid = v('cliente');
-        if (!cid) throw new Error('Escolha o cliente.');
-        if (!v('servico')) throw new Error('Escolha um serviço.');
-        if (!isDate(v('data'))) throw new Error('Data inválida.');
-        if (v('data') < today()) throw new Error('Não é possível agendar em data passada.');
+        if (!cid) throw falha('Escolha o cliente.', 'cliente');
+        if (!v('servico')) throw falha('Escolha um serviço.', 'servico');
+        if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
+        if (v('data') < today()) throw falha('Não é possível agendar em data passada.', 'data');
         if (cid === '__novo') {
-          if (v('novoNome').length < 3) throw new Error('Informe o nome do novo cliente.');
-          if (!TEL_RE.test(v('novoTel'))) throw new Error('Celular inválido. Use (DDD) 9XXXX-XXXX.');
+          if (v('novoNome').length < 3) throw falha('Informe o nome do novo cliente.', 'novoNome');
+          if (!TEL_RE.test(v('novoTel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'novoTel');
           const dup = db.clientes.find(c => c.tel === v('novoTel'));
           if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         }
@@ -1015,7 +1043,7 @@ document.addEventListener('submit', e => {
       }
       case 'cliente': {
         if (v('nome').length < 3) throw new Error('Nome deve ter ao menos 3 caracteres.');
-        if (!TEL_RE.test(v('tel'))) throw new Error('Celular inválido. Use (DDD) 9XXXX-XXXX.');
+        if (!TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'tel');
         const dup = db.clientes.find(c => c.tel === v('tel') && c.id !== f.dataset.id);
         if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         if (f.dataset.id) { tx(() => Object.assign(byId('clientes', f.dataset.id), {nome: v('nome'), tel: v('tel'), obs: v('obs')})); closeDlg(); render(); toast('Cliente atualizado'); }
@@ -1024,7 +1052,7 @@ document.addEventListener('submit', e => {
       }
       case 'prof': {
         const com = Number(v('comissao'));
-        if (v('nome').length < 2) throw new Error('Informe o nome.');
+        if (v('nome').length < 2) throw falha('Informe o nome.', 'nome');
         if (!(com >= 0 && com <= 100)) throw new Error('Comissão deve ficar entre 0 e 100%.');
         const cor = hex(v('cor')), dados = {nome: v('nome'), area: v('area'), comissao: com, cor, atende: v('atende') === '1'};
         tx(() => {
@@ -1068,7 +1096,7 @@ document.addEventListener('submit', e => {
     }
   } catch (er) {
     if (er.falhaGravacao) toast(er.message); // B-06: falha de gravação nunca passa em silêncio (e há o aviso fixo no topo)
-    if (kind === 'fechar') $('#fErr').textContent = er.message; else dlgErr(er.message);
+    if (kind === 'fechar') $('#fErr').textContent = er.message; else dlgErr(er.message, er.campo);
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open) closeMenu(); });
