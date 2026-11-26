@@ -36,6 +36,7 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .scrim.open{display:block}
 .side-head{background:var(--color-brand);color:#fff;padding:28px 16px 16px;display:flex;flex-direction:column;gap:12px}
 .side-head .who{display:flex;align-items:center;gap:12px}
+.side-head .who{background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer}
 .side-head .av{width:52px;height:52px;font-size:18px;border:3px solid #fff}
 .side-head b{font-size:20px;font-weight:900;display:block}
 .side-head small{font-size:14px;opacity:.9}
@@ -219,3 +220,8 @@ dialog::backdrop{background:var(--overlay)}
 .mv-ic{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none}
 .mv-ic svg{width:16px;height:16px;stroke-width:2.6}
 .detail-empty{display:grid;place-items:center;height:100%;text-align:center;color:var(--text-muted);padding:24px}
+
+/* ===================== AVISOS (backup, falha de gravação) ===================== */
+.alerta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fffbea;border-bottom:1px solid #f0dc8a;font-size:14.5px}
+.alerta.erro{background:#fdeaea;border-bottom-color:var(--color-danger);color:#7a1d1d}
+.alerta .btn{min-height:40px;padding:0 14px;font-size:14.5px}
