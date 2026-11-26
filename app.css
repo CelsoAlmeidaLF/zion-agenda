@@ -144,14 +144,16 @@ a.li:hover,button.li:hover{background:var(--surface-hover);color:var(--text-prim
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .money{font-variant-numeric:tabular-nums}
 .pos{color:var(--fin-positive)} .neg{color:var(--fin-negative)}
-.field{display:flex;flex-direction:column;gap:6px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field label{font-size:14.5px;font-weight:900;color:var(--text-secondary)}
 .field input,.field select,.field textarea{min-height:50px;padding:10px 14px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-0);font-size:17px}
+.field select,.field input{min-width:0;max-width:100%;text-overflow:ellipsis}
 .field textarea{min-height:84px;resize:vertical}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--color-brand);outline:none;box-shadow:0 0 0 3px rgba(194,37,92,.15)}
 .field .hint{font-size:13px;color:var(--text-muted)}
-.form-grid{display:grid;grid-template-columns:1fr;gap:14px}
-@media (min-width:600px){.form-grid.two{grid-template-columns:1fr 1fr}}
+.form-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.form-grid>*{min-width:0}
+@media (min-width:600px){.form-grid.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .err{color:var(--color-danger);font-weight:800;font-size:14.5px;min-height:1em}
 .search{display:flex;align-items:center;gap:10px;padding:0 14px;min-height:50px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-0)}
 .search input{flex:1;border:0;outline:0;background:none;font-size:17px;min-height:46px}
