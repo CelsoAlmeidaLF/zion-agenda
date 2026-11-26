@@ -6,6 +6,9 @@
 
 ---
 
+## Contraste AA (U-22, 26/11/2026)
+Tokens escurecidos para passar 4,5:1 sobre branco: texto muted #646870, placeholder/disabled/badge neutro #6b6f78, positivo #2f7d2b, saídas #a63aa6, comissão #2e7d32. O horário do atendimento usa --text-primary; a cor do status fica só na borda.
+
 ## 1. Princípios visuais
 
 | Princípio | Como aparece nas telas |
@@ -37,9 +40,9 @@
 | `--text-primary` | `#15171c` | Texto principal, ícones |
 | `--text-strong-2` | `#2a2d33` | Texto secundário em cartões de agendamento |
 | `--text-secondary` | `#5a5d66` | Rótulos, cabeçalhos de cartão |
-| `--text-muted` | `#6b6f78` | Subtítulos, legendas, sobretítulos (ex.: "Comanda") |
-| `--text-placeholder` | `#7d8089` | Placeholder em itálico, filtros |
-| `--text-disabled` | `#9a9da4` | Versão, chevrons, texto desabilitado |
+| `--text-muted` | `#646870` | Subtítulos, legendas, sobretítulos (ex.: "Comanda") |
+| `--text-placeholder` | `#6b6f78` | Placeholder em itálico, filtros |
+| `--text-disabled` | `#6b6f78` | Versão, chevrons, texto desabilitado |
 | `--text-on-color` | `#ffffff` | Texto sobre marca, avatar, badge |
 
 ### 2.3 Neutros (superfície e borda)
@@ -58,7 +61,7 @@
 | `--border-soft` | `#e3e4e8` | Divisor de opções em sheet |
 | `--border-block` | `#b5b8be` | Borda do bloqueio |
 | `--grid-line` | `#c9cbd0` | Linhas de hora na grade |
-| `--badge-neutral` | `#9ea1a8` | Contadores (27 agendamentos, 5 comandas) |
+| `--badge-neutral` | `#6b6f78` | Contadores (27 agendamentos, 5 comandas) |
 | `--badge-zero` | `#dedfe2` | Saldo zerado do cliente |
 | `--overlay` | `rgba(20,22,28,.45)` | Fundo atrás de bottom sheet / modal |
 
@@ -94,12 +97,12 @@ Regra: anel = `box-shadow: 0 0 0 2.5px <anel>` sobre borda branca de 2 px. Anel 
 
 | Token | Valor | Uso |
 |---|---|---|
-| `--fin-positive` | `#3f9c3a` | Saldo final positivo |
+| `--fin-positive` | `#2f7d2b` | Saldo final positivo |
 | `--fin-income` | `#8a5ad6` | Rótulo "Entradas" |
-| `--fin-income-icon` | `#8a6be0` | Ícone seta de entrada |
-| `--fin-outcome` | `#c95fc9` | Rótulo "Saídas" |
-| `--fin-outcome-icon` | `#e46fd8` | Ícone seta de saída |
-| `--fin-commission-badge` | `#4caf50` | Saldo de comissão do profissional |
+| `--fin-income-icon` | `#7a55d6` | Ícone seta de entrada |
+| `--fin-outcome` | `#a63aa6` | Rótulo "Saídas" |
+| `--fin-outcome-icon` | `#a63aa6` | Ícone seta de saída |
+| `--fin-commission-badge` | `#2e7d32` | Saldo de comissão do profissional |
 | `--pay-credit` | `linear-gradient(180deg,#4fb8ef,#2a8ad6)` + faixa `#1f3a5a` | Cartão de crédito |
 | `--pay-cash` | `#16b85a` | Dinheiro |
 | `--pay-pix` | `#e6e7ea` | Pix |
@@ -109,7 +112,7 @@ Regra: anel = `box-shadow: 0 0 0 2.5px <anel>` sobre borda branca de 2 px. Anel 
 
 | Token | Valor | Uso |
 |---|---|---|
-| `--pattern-unavailable` | `repeating-linear-gradient(135deg,#fff 0 6px,#9a9da4 6px 7.2px)` | Horário fora do expediente |
+| `--pattern-unavailable` | `repeating-linear-gradient(135deg,#fff 0 6px,#6b6f78 6px 7.2px)` | Horário fora do expediente |
 | `--pattern-hour-lines` | `repeating-linear-gradient(180deg,transparent 0 71px,#c9cbd0 71px 72px)` | Linhas da grade horária |
 
 ---
@@ -246,12 +249,12 @@ Traço (`stroke`) de **2–2.4 px**, `stroke-linecap: round`, `stroke-linejoin: 
 ```css
 :root{
   --color-brand:#c2255c; --color-action:#1c6fd1; --color-action-hover:#1558a8; --color-danger:#d63b3b;
-  --text-primary:#15171c; --text-secondary:#5a5d66; --text-muted:#6b6f78; --text-placeholder:#7d8089; --text-disabled:#9a9da4;
+  --text-primary:#15171c; --text-secondary:#5a5d66; --text-muted:#646870; --text-placeholder:#6b6f78; --text-disabled:#6b6f78;
   --surface-0:#fff; --surface-1:#fafafa; --surface-2:#f3f3f5; --surface-header:#f0f0f2; --surface-hover:#f5f5f7; --surface-block:#e0e1e4;
-  --border-default:#dcdde1; --border-card:#d6d8dc; --border-soft:#e3e4e8; --grid-line:#c9cbd0; --badge-neutral:#9ea1a8;
+  --border-default:#dcdde1; --border-card:#d6d8dc; --border-soft:#e3e4e8; --grid-line:#c9cbd0; --badge-neutral:#6b6f78;
   --status-marcado:#1eaee8; --status-confirmado:#5b73c4; --status-espera:#f2c200; --status-iniciado:#9ccf6b;
   --status-atrasado:#f08a24; --status-cancelado:#7d7f86; --status-pago:#16a34a;
-  --fin-positive:#3f9c3a; --fin-income:#8a5ad6; --fin-outcome:#c95fc9;
+  --fin-positive:#2f7d2b; --fin-income:#8a5ad6; --fin-outcome:#a63aa6;
   --font:'Nunito Sans',sans-serif;
   --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-xl:16px;
   --h-appbar:70px; --h-hour:72px; --h-fab:64px;
@@ -271,7 +274,7 @@ Traço (`stroke`) de **2–2.4 px**, `stroke-linecap: round`, `stroke-linejoin: 
     "text": {
       "primary": {"$value": "#15171c", "$type": "color"},
       "secondary": {"$value": "#5a5d66", "$type": "color"},
-      "muted": {"$value": "#6b6f78", "$type": "color"}
+      "muted": {"$value": "#646870", "$type": "color"}
     },
     "surface": {
       "0": {"$value": "#ffffff", "$type": "color"},

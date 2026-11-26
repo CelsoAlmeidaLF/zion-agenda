@@ -628,7 +628,7 @@ function comandaHTML(cid, d, inPanel = false) {
   const fechs = [...new Set(itens.map(a => a.fechamentoId).filter(Boolean))].map(id => byId('fechamentos', id));
   return `<div class="${inPanel ? 'dlg-body' : 'wrap'} stack">
     <div class="between"><div><div style="font-size:23px;font-weight:900">${esc(c.nome)}</div>
-      <span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-zero, #dedfe2)'}">${brl(saldo)}</span> <span class="muted" style="font-size:14.5px">${dayText(d, true)}</span></div>
+      <span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-neutral)'}">${brl(saldo)}</span> <span class="muted" style="font-size:14.5px">${dayText(d, true)}</span></div>
       <a class="btn ghost" href="#/cliente/${esc(cid)}" style="min-height:42px;padding:0 14px">Ficha</a></div>
     ${itens.length ? itens.map(a => {
       const s = byId('servicos', a.servicoId), p = byId('profissionais', a.profId);
@@ -763,7 +763,7 @@ VIEWS.cliente = ({params: [cid], q}) => {
     const l = db.fechamentos.filter(f => f.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
     body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${esc(f.numero)} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + formaNome(f.forma) : ''}</small></span>${f.status === 'pago' ? pill('pago') : `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${esc(f.id)}">Receber</button>`}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
   }
-  return `<div style="background:var(--surface-0);padding:12px 16px 0"><span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : '#dedfe2'}">${brl(saldo)}</span></div>
+  return `<div style="background:var(--surface-0);padding:12px 16px 0"><span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-neutral)'}">${brl(saldo)}</span></div>
     <nav class="tabs" aria-label="Seções da ficha">${tabs}</nav><div class="wrap stack">${body}</div>
     <button class="fab" data-act="new-ag" data-d="${esc(today())}" data-c="${esc(cid)}" aria-label="Novo agendamento para ${esc(c.nome)}">${ICON.plus}</button>`;
 };

@@ -3,12 +3,12 @@
 /* ===================== TOKENS (design-tokens.md) ===================== */
 :root{
   --color-brand:#c2255c; --color-action:#1c6fd1; --color-action-hover:#1558a8; --color-danger:#d63b3b;
-  --text-primary:#15171c; --text-secondary:#5a5d66; --text-muted:#6b6f78; --text-placeholder:#7d8089; --text-disabled:#9a9da4;
+  --text-primary:#15171c; --text-secondary:#5a5d66; --text-muted:#646870; --text-placeholder:#6b6f78; --text-disabled:#6b6f78;
   --surface-0:#fff; --surface-1:#fafafa; --surface-2:#f3f3f5; --surface-header:#f0f0f2; --surface-hover:#f5f5f7; --surface-block:#e0e1e4; --surface-muted:#e3e4e7;
-  --border-default:#dcdde1; --border-card:#d6d8dc; --border-soft:#e3e4e8; --border-block:#b5b8be; --grid-line:#c9cbd0; --badge-neutral:#9ea1a8;
+  --border-default:#dcdde1; --border-card:#d6d8dc; --border-soft:#e3e4e8; --border-block:#b5b8be; --grid-line:#c9cbd0; --badge-neutral:#6b6f78;
   --status-marcado:#1eaee8; --status-confirmado:#5b73c4; --status-espera:#f2c200; --status-iniciado:#9ccf6b;
   --status-atrasado:#f08a24; --status-cancelado:#7d7f86; --status-pago:#16a34a; --status-flag:#e6c229;
-  --fin-positive:#3f9c3a; --fin-negative:#c0392b; --fin-income:#8a5ad6; --fin-income-icon:#8a6be0; --fin-outcome:#c95fc9; --fin-outcome-icon:#e46fd8; --fin-commission:#4caf50;
+  --fin-positive:#2f7d2b; --fin-negative:#c0392b; --fin-income:#8a5ad6; --fin-income-icon:#7a55d6; --fin-outcome:#a63aa6; --fin-outcome-icon:#a63aa6; --fin-commission:#2e7d32;
   --font:'Nunito Sans',system-ui,sans-serif;
   --radius-xs:3px; --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-xl:16px;
   --h-appbar:70px; --h-colhead:46px; --h-hour:72px; --h-fab:64px; --w-gutter:46px;
@@ -21,6 +21,7 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;font-family:var(--font);color:var(--text-primary);background:var(--surface-2);font-size:16px;line-height:1.35}
 a{color:var(--color-action)}a:hover{color:var(--color-action-hover)}
 button,input,select,textarea{font:inherit;color:inherit}
+::placeholder{color:var(--text-placeholder);opacity:1}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--color-action);outline-offset:2px}
 svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -190,7 +191,7 @@ a.li:hover,button.li:hover{background:var(--surface-hover);color:var(--text-prim
 .ag-new:focus{width:auto;height:auto;overflow:visible;clip:auto;left:4px;top:4px;z-index:7;min-height:44px;padding:0 14px;max-width:calc(100% - 8px);background:var(--color-action);color:#fff;border-radius:var(--radius-md);font-weight:800;font-size:14.5px;white-space:normal;line-height:1.2}
 .ap{position:absolute;left:3px;right:3px;background:var(--surface-0);border:1.5px solid var(--sc);border-left-width:5px;border-radius:var(--radius-sm);padding:4px 8px;overflow:hidden;text-align:left;color:var(--text-primary);font-size:13px;cursor:pointer;display:block;z-index:2}
 .ap:hover{box-shadow:0 2px 8px rgba(0,0,0,.12)}
-.ap .t{font-weight:700;color:var(--sc)}
+.ap .t{font-weight:700;color:var(--text-primary)}
 .ap b{display:block;font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ap span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#2a2d33}
 .ap.short .t,.ap.short b{display:inline}
