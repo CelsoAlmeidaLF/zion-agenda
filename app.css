@@ -253,6 +253,7 @@ dialog::backdrop{background:var(--overlay)}
   :root{--h-appbar:48px;--h-hour:56px;--h-colhead:38px}
   .ibtn{width:40px;height:40px}
   .daybar{flex-wrap:nowrap;padding:4px 10px;overflow-x:auto}
+  .daybar .date{white-space:nowrap;flex:none;font-size:17px}
   .daybar .chips{flex:1 1 auto;order:0}
   .agenda{height:calc(100dvh - var(--h-appbar) - 56px)}
 }
