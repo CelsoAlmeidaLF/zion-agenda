@@ -60,6 +60,13 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .detail{display:none}
 .wrap{max-width:960px;margin:0 auto;padding:14px}
 
+/* U-21: menu fechado no celular não entra na ordem de foco nem na árvore de acessibilidade */
+@media (max-width:599px){
+  .side{visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
+  .side.open{visibility:visible;transition-delay:0s}
+}
+@media (prefers-reduced-motion:reduce){.side{transition:none}}
+
 /* Mobile pequeno (< 360px) */
 @media (max-width:360px){
   :root{--w-gutter:38px;--h-hour:60px;--colmin:calc((100vw - 38px) / 2)}

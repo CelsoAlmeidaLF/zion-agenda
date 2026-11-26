@@ -893,8 +893,22 @@ function dlgValor(title, label, formName, attrs, comForma = false, valorIni = ''
 
 /* ---------- Eventos (delegação) ---------- */
 function act(fn) { try { tx(fn); render(); return true; } catch (e) { toast(e.message); dlgErr(e.message); return false; } }
-const openMenu = () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); };
-const closeMenu = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
+/* U-21: menu fechado no celular sai da ordem de foco (CSS visibility); aberto, o resto da tela fica inert, o foco entra no menu e volta ao botão ao fechar */
+let menuOrigem = null;
+const setInertFora = on => { for (const el of document.querySelectorAll('.main,#detail')) el.inert = on; };
+const openMenu = () => {
+  menuOrigem = document.activeElement;
+  $('#side').classList.add('open'); $('#scrim').classList.add('open');
+  $('.menu-btn').setAttribute('aria-expanded', 'true');
+  if (isMobile()) { setInertFora(true); $('#side .mi')?.focus(); }
+};
+const closeMenu = ({devolverFoco = true} = {}) => {
+  const estavaAberto = $('#side').classList.contains('open');
+  $('#side').classList.remove('open'); $('#scrim').classList.remove('open');
+  $('.menu-btn').setAttribute('aria-expanded', 'false');
+  setInertFora(false);
+  if (estavaAberto && devolverFoco) (menuOrigem?.isConnected ? menuOrigem : $('.menu-btn')).focus();
+};
 function goDay(d) { const q = new URLSearchParams(route.q); q.set('d', d); location.hash = `#/${route.name}?${q}`; }
 
 document.addEventListener('click', e => {
@@ -1057,7 +1071,7 @@ document.addEventListener('submit', e => {
     if (kind === 'fechar') $('#fErr').textContent = er.message; else dlgErr(er.message);
   }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open) closeMenu(); });
 
 /* ---------- Backup ---------- */
 function baixar(texto, nome) {
@@ -1151,7 +1165,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 load();
 addEventListener('hashchange', renderSafe);
 let lastWide = isWide(), lastHour = hourPx();
-addEventListener('resize', () => { if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
+addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
 /* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
 setInterval(() => {
   if (route.name !== 'agenda' || dlg.open || locked) return;
