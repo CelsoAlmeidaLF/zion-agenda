@@ -1,19 +1,28 @@
 /* ZION Agenda — Service Worker
- * Estratégia: app shell em cache-first (versionado); Google Fonts em stale-while-revalidate.
+ * Estratégia: app shell em cache-first, versionado e 100% da mesma origem
+ * (sem recursos externos: a fonte fica em fonts/).
+ * A origem celsoalmeidalf.github.io é compartilhada com outros apps: este SW só
+ * mexe em caches com o prefixo "zion-agenda-" (B-05/S-06).
+ * Regra de release: toda mudança em arquivo do SHELL sobe a VERSION (e APP_VERSION
+ * em app.js e o README; tools/verifica-versao.mjs confere).
  */
-const VERSION = 'zion-agenda-v0.1.4';
+const PREFIXO = 'zion-agenda-';
+const VERSION = PREFIXO + 'v0.2.0';
 const SHELL = [
-  './', './index.html', './manifest.webmanifest', './icon.svg', './icon-maskable.svg'
+  './', './index.html', './app.js', './app.css', './manifest.webmanifest',
+  './icon.svg', './icon-maskable.svg', './fonts/nunito-sans-latin.woff2'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache:'reload' ignora o cache HTTP: nunca guarda arquivo velho no cache novo (NB-01)
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      // só apaga caches deste app (prefixo) que não sejam a versão atual
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIXO) && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -22,26 +31,12 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-
-  // Fontes do Google: stale-while-revalidate
-  if (url.hostname.endsWith('fonts.googleapis.com') || url.hostname.endsWith('fonts.gstatic.com')) {
-    e.respondWith(
-      caches.open(VERSION + '-fonts').then(async (c) => {
-        const hit = await c.match(req);
-        const net = fetch(req).then((r) => { if (r.ok || r.type === 'opaque') c.put(req, r.clone()); return r; }).catch(() => hit);
-        return hit || net;
-      })
-    );
-    return;
-  }
-
-  // Mesma origem: cache-first com fallback para index.html (navegação offline)
-  if (url.origin === location.origin) {
-    e.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req).then((r) => {
-        if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
-        return r;
-      }).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
-    );
-  }
+  // Só atende a mesma origem; qualquer outra passa direto para a rede (e a CSP bloqueia no app).
+  if (url.origin !== location.origin) return;
+  e.respondWith(
+    caches.match(req).then((hit) => hit || fetch(req).then((r) => {
+      if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      return r;
+    }).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+  );
 });
