@@ -12,6 +12,10 @@ const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR'
 const round2 = v => Math.round(v * 100) / 100;
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => iso(new Date());
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = s => { if (typeof s !== 'string' || !DATE_RE.test(s)) return false; const [y, m, d] = s.split('-').map(Number); const o = new Date(y, m - 1, d); return o.getFullYear() === y && o.getMonth() === m - 1 && o.getDate() === d; };
+const cleanDate = s => (isDate(s) ? s : today());
+const hex = c => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
 const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
 const hhmm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
@@ -39,6 +43,7 @@ function maskTel(v) {
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
+const formaNome = k => esc(FORMAS[k]?.nome ?? '');
 const parseMoney = v => { const n = Number(String(v).replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')); return isFinite(n) ? round2(n) : NaN; };
 const ICON = {
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
@@ -258,7 +263,7 @@ function seed() {
 }
 
 /* ---------- UI helpers ---------- */
-const avatar = (p, size = 's') => `<span class="av ${size}" style="background:${p.cor};box-shadow:0 0 0 ${size === 's' ? 1.5 : 2.5}px ${p.anel}" title="${esc(p.nome)}">${esc(initials(p.nome))}</span>`;
+const avatar = (p, size = 's') => `<span class="av ${size}" style="background:${hex(p.cor)};box-shadow:0 0 0 ${size === 's' ? 1.5 : 2.5}px ${hex(p.anel)}" title="${esc(p.nome)}">${esc(initials(p.nome))}</span>`;
 const pill = st => `<span class="pill" style="color:${STATUS[st].cor}"><i></i><span style="color:var(--text-primary)">${STATUS[st].nome}</span></span>`;
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -266,7 +271,7 @@ const isWide = () => matchMedia('(min-width:1440px)').matches;
 const isMobile = () => matchMedia('(max-width:599px)').matches;
 function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#sup').textContent = sup; $('#ttl').textContent = title;
-  $('#back').innerHTML = back ? `<a class="ibtn" href="${back}" aria-label="Voltar">${ICON.back}</a>` : '';
+  $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
   document.querySelector('.menu-btn').style.display = back && isMobile() ? 'none' : '';
   $('#acts').innerHTML = actions;
   document.title = (title ? title + ' · ' : '') + 'ZION Agenda';
@@ -280,16 +285,22 @@ let detailSel = null;   // {c, d} no painel de detalhe (telas grandes)
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '') || 'agenda';
   const [path, qs] = h.split('?');
-  const parts = path.split('/').map(decodeURIComponent);
-  return {name: parts[0], params: parts.slice(1), q: Object.fromEntries(new URLSearchParams(qs || ''))};
+  let parts;
+  try { parts = path.split('/').map(decodeURIComponent); } catch { parts = ['agenda']; } // B-10: URI malformada
+  const q = Object.fromEntries(new URLSearchParams(qs || ''));
+  if ('d' in q && !isDate(q.d)) delete q.d; // S-01/B-10: data só no formato AAAA-MM-DD válido (cai para hoje)
+  const name = Object.hasOwn(VIEWS, parts[0]) ? parts[0] : 'agenda';
+  const params = parts[0] === name ? parts.slice(1) : [];
+  if (name === 'comanda' || name === 'fechamento') params[1] = cleanDate(params[1]);
+  return {name, params, q};
 }
 const VIEWS = {};
 function render() {
   route = parseHash();
-  const v = VIEWS[route.name] || VIEWS.agenda;
+  const v = VIEWS[route.name];
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
   const navKey = {comanda: 'comandas', fechamento: 'comandas', cliente: 'clientes', profissional: 'equipe'}[route.name] || route.name;
-  const nav = document.querySelector(`[data-nav="${navKey}"]`); if (nav) nav.setAttribute('aria-current', 'page');
+  const nav = document.querySelector(`[data-nav="${esc(navKey)}"]`); if (nav) nav.setAttribute('aria-current', 'page');
   $('#view').innerHTML = v(route) || '';
   renderDetail();
   closeMenu();
@@ -306,7 +317,7 @@ function renderDetail() {
 }
 function openComanda(c, d) {
   if (isWide() && (route.name === 'agenda' || route.name === 'comandas')) { detailSel = {c, d}; renderDetail(); $('#detail').focus?.(); }
-  else location.hash = `#/comanda/${c}/${d}`;
+  else location.hash = `#/comanda/${encodeURIComponent(c)}/${d}`;
 }
 
 /* ---------- VIEW: Agenda ---------- */
@@ -317,7 +328,7 @@ VIEWS.agenda = ({q}) => {
   if (!filtroProfs) filtroProfs = new Set(todos.map(p => p.id));
   const profs = todos.filter(p => filtroProfs.has(p.id));
   const nAg = db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
-  setBar({title: 'Agenda', actions: `<a class="ibtn" href="#/comandas?d=${d}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
+  setBar({title: 'Agenda', actions: `<a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
   const H = EXPEDIENTE.fim - EXPEDIENTE.inicio, px = m => (m / 60) * 72;
   const horas = []; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
   const cols = profs.map(p => {
@@ -327,29 +338,29 @@ VIEWS.agenda = ({q}) => {
       const c = byId('clientes', a.clienteId), s = byId('servicos', a.servicoId);
       const top = px(a.inicio - EXPEDIENTE.inicio) + 2, h = Math.max(px(a.duracao) - 5, 30), short = a.duracao <= 30;
       const sc = a.status === 'confirmado' || a.status === 'pago' ? STATUS[a.status].cor : STATUS[a.status].cor;
-      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${c.id}" data-d="${d}" aria-label="${esc(`${hhmm(a.inicio)} ${c.nome}, ${s.nome}, ${STATUS[a.status].nome}`)}">
+      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${esc(c.id)}" data-d="${esc(d)}" aria-label="${esc(`${hhmm(a.inicio)} ${c.nome}, ${s.nome}, ${STATUS[a.status].nome}`)}">
         ${short ? `<div><span class="t">${hhmm(a.inicio)}</span> <b>${esc(c.nome)}</b></div>` : `<div class="t">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</div><b>${esc(c.nome)}</b>`}
         <span>${esc(s.nome)}</span>${c.obs ? '<i class="flag" aria-hidden="true"></i>' : ''}</button>`;
     }).join('');
-    const bl = blks.map(b => `<button class="blk" style="top:${px(b.inicio - EXPEDIENTE.inicio) + 2}px;height:${px(b.fim - b.inicio) - 5}px" data-act="del-blk" data-id="${b.id}" aria-label="Bloqueio: ${esc(b.motivo)}. Toque para remover"><b>${b.fim - b.inicio >= H ? 'Bloqueio de agenda' : hhmm(b.inicio) + ' Bloqueio'}</b>${esc(b.motivo)}</button>`).join('');
+    const bl = blks.map(b => `<button class="blk" style="top:${px(b.inicio - EXPEDIENTE.inicio) + 2}px;height:${px(b.fim - b.inicio) - 5}px" data-act="del-blk" data-id="${esc(b.id)}" aria-label="Bloqueio: ${esc(b.motivo)}. Toque para remover"><b>${b.fim - b.inicio >= H ? 'Bloqueio de agenda' : hhmm(b.inicio) + ' Bloqueio'}</b>${esc(b.motivo)}</button>`).join('');
     const now = d === today() && nowMin() > EXPEDIENTE.inicio && nowMin() < EXPEDIENTE.fim ? `<div class="nowline" style="top:${px(nowMin() - EXPEDIENTE.inicio)}px"></div>` : '';
-    return `<div class="ag-col" style="--bg:${p.bg};height:${px(H)}px" data-act="slot" data-prof="${p.id}" data-d="${d}">${bl}${items}${now}</div>`;
+    return `<div class="ag-col" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">${bl}${items}${now}</div>`;
   }).join('');
-  const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${p.anel}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
-  const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${p.id}" aria-pressed="${filtroProfs.has(p.id)}">${avatar(p)}${esc(p.nome.split(' ')[0])}</button>`).join('');
+  const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
+  const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}</button>`).join('');
   return `
   <div class="daybar">
-    <button class="ibtn" data-act="day" data-d="${addDays(d, -1)}" aria-label="Dia anterior">${ICON.prev}</button>
-    <label class="date"><span><b>${lbl.strong}</b> ${lbl.rest}</span> <span class="badge" title="Agendamentos do dia">${nAg}</span><input type="date" value="${d}" data-act="pick-day" aria-label="Escolher data"></label>
-    <button class="ibtn" data-act="day" data-d="${addDays(d, 1)}" aria-label="Próximo dia">${ICON.next}</button>
-    ${d !== today() ? `<button class="link" data-act="day" data-d="${today()}" style="padding:0 8px">Hoje</button>` : ''}
+    <button class="ibtn" data-act="day" data-d="${esc(addDays(d, -1))}" aria-label="Dia anterior">${ICON.prev}</button>
+    <label class="date"><span><b>${lbl.strong}</b> ${lbl.rest}</span> <span class="badge" title="Agendamentos do dia">${nAg}</span><input type="date" value="${esc(d)}" data-act="pick-day" aria-label="Escolher data"></label>
+    <button class="ibtn" data-act="day" data-d="${esc(addDays(d, 1))}" aria-label="Próximo dia">${ICON.next}</button>
+    ${d !== today() ? `<button class="link" data-act="day" data-d="${esc(today())}" style="padding:0 8px">Hoje</button>` : ''}
     <div class="chips" role="group" aria-label="Profissionais visíveis">${chips}</div>
   </div>
   ${profs.length ? `<div class="agenda" id="agendaScroll"><div class="ag-grid" style="--cols:${profs.length}">
     <div class="ag-corner"></div>${heads}
     <div class="ag-hours" style="height:${px(H)}px">${horas.join('')}</div>${cols}
   </div></div>` : `<div class="empty"><b>Nenhum profissional visível</b>Ative ao menos um profissional nos filtros acima.</div>`}
-  <button class="fab" data-act="new-ag" data-d="${d}" aria-label="Novo agendamento">${ICON.plus}</button>`;
+  <button class="fab" data-act="new-ag" data-d="${esc(d)}" aria-label="Novo agendamento">${ICON.plus}</button>`;
 };
 function scrollAgenda() {
   const el = $('#agendaScroll'); if (!el) return;
@@ -365,23 +376,23 @@ VIEWS.comandas = ({q}) => {
   db.agendamentos.filter(a => a.data === d).forEach(a => (grupos[a.clienteId] ||= []).push(a));
   const lista = Object.entries(grupos).map(([cid, ags]) => ({cid, ags: ags.sort((a, b) => a.inicio - b.inicio)})).sort((a, b) => a.ags[0].inicio - b.ags[0].inicio);
   const abertas = lista.filter(g => g.ags.some(a => !a.fechamentoId && a.status !== 'cancelado')).length;
-  setBar({sup: dayText(d), title: `Comandas · ${abertas} abertas`, actions: `<a class="ibtn" href="#/agenda?d=${d}" aria-label="Ver agenda em grade">${ICON.cal}</a>`});
+  setBar({sup: dayText(d), title: `Comandas · ${abertas} abertas`, actions: `<a class="ibtn" href="#/agenda?d=${esc(d)}" aria-label="Ver agenda em grade">${ICON.cal}</a>`});
   const html = lista.map(({cid, ags}) => {
     const c = byId('clientes', cid);
     const aberto = ags.filter(a => !a.fechamentoId && a.status !== 'cancelado');
     const total = round2(aberto.reduce((s, a) => s + a.preco, 0));
     const st = aberto.length ? `<span class="pill" style="color:var(--status-confirmado)"><i></i><span style="color:var(--text-primary)">Aberta · ${brl(total)}</span></span>` : (ags.some(a => a.status === 'pendente') ? pill('pendente') : ags.every(a => a.status === 'cancelado') ? pill('cancelado') : pill('pago'));
-    return `<button class="li" data-act="open-comanda" data-c="${cid}" data-d="${d}" style="align-items:flex-start">
+    return `<button class="li" data-act="open-comanda" data-c="${esc(cid)}" data-d="${esc(d)}" style="align-items:flex-start">
       <span style="font-weight:900;font-size:17px;width:52px;flex:none">${hhmm(ags[0].inicio)}</span>
       <span class="grow"><b>${esc(c.nome)}</b><small>${hhmm(ags[0].inicio)} - ${hhmm(Math.max(...ags.map(a => a.inicio + a.duracao)))}</small>
-      ${ags.map(a => `<span class="row" style="gap:8px;margin-top:6px;font-size:15px"><span class="dot" style="background:${STATUS[a.status].cor}"></span><span class="grow" style="${a.status === 'cancelado' ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${esc(byId('servicos', a.servicoId).nome)}</span>${avatar(byId('profissionais', a.profId))}</span>`).join('')}
+      ${ags.map(a => `<span class="row" style="gap:8px;margin-top:6px;font-size:15px"><span class="dot" style="background:${STATUS[a.status].cor}"></span><span class="grow" style="${esc(a.status === 'cancelado' ? 'text-decoration:line-through;color:var(--text-muted)' : '')}">${esc(byId('servicos', a.servicoId).nome)}</span>${avatar(byId('profissionais', a.profId))}</span>`).join('')}
       <span style="display:block;margin-top:8px">${st}</span></span></button>`;
   }).join('');
-  return `<div class="daybar"><button class="ibtn" data-act="day" data-d="${addDays(d, -1)}" aria-label="Dia anterior">${ICON.prev}</button>
-    <label class="date"><span><b>${dayLabel(d).strong}</b> ${dayLabel(d).rest}</span><span class="badge">${lista.length}</span><input type="date" value="${d}" data-act="pick-day" aria-label="Escolher data"></label>
-    <button class="ibtn" data-act="day" data-d="${addDays(d, 1)}" aria-label="Próximo dia">${ICON.next}</button></div>
+  return `<div class="daybar"><button class="ibtn" data-act="day" data-d="${esc(addDays(d, -1))}" aria-label="Dia anterior">${ICON.prev}</button>
+    <label class="date"><span><b>${dayLabel(d).strong}</b> ${dayLabel(d).rest}</span><span class="badge">${lista.length}</span><input type="date" value="${esc(d)}" data-act="pick-day" aria-label="Escolher data"></label>
+    <button class="ibtn" data-act="day" data-d="${esc(addDays(d, 1))}" aria-label="Próximo dia">${ICON.next}</button></div>
   <div class="wrap">${lista.length ? `<div class="list">${html}</div>` : `<div class="empty"><b>Sem comandas neste dia</b>Crie um agendamento para abrir uma comanda.</div>`}</div>
-  <button class="fab" data-act="new-ag" data-d="${d}" aria-label="Novo agendamento">${ICON.plus}</button>`;
+  <button class="fab" data-act="new-ag" data-d="${esc(d)}" aria-label="Novo agendamento">${ICON.plus}</button>`;
 };
 
 /* ---------- VIEW: Comanda ---------- */
@@ -396,19 +407,19 @@ function comandaHTML(cid, d, inPanel = false) {
   return `<div class="${inPanel ? 'dlg-body' : 'wrap'} stack">
     <div class="between"><div><div style="font-size:23px;font-weight:900">${esc(c.nome)}</div>
       <span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-zero, #dedfe2)'}">${brl(saldo)}</span> <span class="muted" style="font-size:14.5px">${dayText(d, true)}</span></div>
-      <a class="btn ghost" href="#/cliente/${cid}" style="min-height:42px;padding:0 14px">Ficha</a></div>
+      <a class="btn ghost" href="#/cliente/${esc(cid)}" style="min-height:42px;padding:0 14px">Ficha</a></div>
     ${itens.length ? itens.map(a => {
       const s = byId('servicos', a.servicoId), p = byId('profissionais', a.profId);
       return `<div class="card" style="padding:14px 16px">
         <div class="between"><span style="font-size:20px;font-weight:900">${hhmm(a.inicio)} <span class="muted" style="font-weight:600;font-size:16px">- ${hhmm(a.inicio + a.duracao)}</span></span>
-        ${a.fechamentoId ? pill(a.status) : `<button class="pill" data-act="status" data-id="${a.id}" style="color:${STATUS[a.status].cor};cursor:pointer" aria-label="Mudar status (atual: ${STATUS[a.status].nome})"><i></i><span style="color:var(--text-primary)">${STATUS[a.status].nome}</span> ▾</button>`}</div>
+        ${a.fechamentoId ? pill(a.status) : `<button class="pill" data-act="status" data-id="${esc(a.id)}" style="color:${STATUS[a.status].cor};cursor:pointer" aria-label="Mudar status (atual: ${STATUS[a.status].nome})"><i></i><span style="color:var(--text-primary)">${STATUS[a.status].nome}</span> ▾</button>`}</div>
         <div class="row" style="margin-top:10px"><span class="grow" style="font-size:17px;${a.status === 'cancelado' ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${esc(s.nome)}</span><span class="money" style="font-weight:800">${brl(a.preco)}</span></div>
-        <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${a.id}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
+        <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
     }).join('') : `<div class="empty"><b>Comanda vazia</b>Adicione um serviço.</div>`}
     ${c.obs ? `<div class="card" style="background:#fffbea;border-color:#f0dc8a"><b>Observação:</b> ${esc(c.obs)}</div>` : ''}
-    ${fechs.map(f => `<div class="card between"><span><b>Fechamento nº ${f.numero}</b><br><span class="muted">${f.status === 'pago' ? 'Pago · ' + FORMAS[f.forma].nome : 'Pendente'}</span></span><span class="money" style="font-weight:900">${brl(f.total)}</span></div>`).join('')}
-    <button class="btn ghost block" data-act="new-ag" data-d="${d}" data-c="${cid}">${ICON.plus} Adicionar serviço</button>
-    ${abertos.length ? `<a class="btn primary block" href="#/fechamento/${cid}/${d}">Fechamento · ${brl(total)}</a>` : ''}
+    ${fechs.map(f => `<div class="card between"><span><b>Fechamento nº ${esc(f.numero)}</b><br><span class="muted">${f.status === 'pago' ? 'Pago · ' + formaNome(f.forma) : 'Pendente'}</span></span><span class="money" style="font-weight:900">${brl(f.total)}</span></div>`).join('')}
+    <button class="btn ghost block" data-act="new-ag" data-d="${esc(d)}" data-c="${esc(cid)}">${ICON.plus} Adicionar serviço</button>
+    ${abertos.length ? `<a class="btn primary block" href="#/fechamento/${esc(cid)}/${esc(d)}">Fechamento · ${brl(total)}</a>` : ''}
   </div>`;
 }
 VIEWS.comanda = ({params: [cid, d]}) => {
@@ -422,11 +433,11 @@ VIEWS.fechamento = ({params: [cid, d]}) => {
   const c = byId('clientes', cid);
   const itens = itensAbertos(cid, d);
   setBar({sup: 'Fechamento', title: c ? c.nome : '', back: `#/comanda/${cid}/${d}`});
-  if (!c || !itens.length) return `<div class="wrap"><div class="empty"><b>Nada para fechar</b>Todos os itens desta comanda já foram fechados.</div><a class="btn ghost block" href="#/comandas?d=${d}">Voltar às comandas</a></div>`;
+  if (!c || !itens.length) return `<div class="wrap"><div class="empty"><b>Nada para fechar</b>Todos os itens desta comanda já foram fechados.</div><a class="btn ghost block" href="#/comandas?d=${esc(d)}">Voltar às comandas</a></div>`;
   fechForm = {forma: null};
   const subtotal = round2(itens.reduce((s, a) => s + a.preco, 0));
   const saldo = saldoCliente(cid);
-  return `<form class="wrap stack" data-form="fechar" data-c="${cid}" data-d="${d}" novalidate>
+  return `<form class="wrap stack" data-form="fechar" data-c="${esc(cid)}" data-d="${esc(d)}" novalidate>
     <div class="card"><div class="between" style="margin-bottom:6px"><b style="font-size:17px">${dayText(d, true)}</b><span class="muted">${itens.length} ${itens.length > 1 ? 'itens' : 'item'}</span></div>
       ${itens.map(a => `<div class="row" style="padding:8px 0;border-top:1px solid var(--border-default)"><span class="grow"><span style="font-size:17px">${esc(byId('servicos', a.servicoId).nome)}</span><br><small class="muted">${esc(byId('profissionais', a.profId).nome)}</small></span><span class="money">${brl(a.preco)}</span></div>`).join('')}
     </div>
@@ -434,14 +445,14 @@ VIEWS.fechamento = ({params: [cid, d]}) => {
       <div class="field"><label for="fDesc">Desconto (R$)</label><input id="fDesc" name="desconto" inputmode="decimal" placeholder="0,00" data-act-input="recalc"></div>
       <div class="field"><label for="fGorj">Gorjeta (R$)</label><input id="fGorj" name="gorjeta" inputmode="decimal" placeholder="0,00" data-act-input="recalc"></div>
     </div>
-    <div class="card summary"><span class="k">Subtotal</span><span class="k" style="text-align:right">Total a pagar</span><span class="v money" id="fSub" data-v="${subtotal}">${brl(subtotal)}</span><span class="v money" id="fTot" style="text-align:right;color:var(--color-brand)">${brl(subtotal)}</span></div>
+    <div class="card summary"><span class="k">Subtotal</span><span class="k" style="text-align:right">Total a pagar</span><span class="v money" id="fSub" data-v="${esc(subtotal)}">${brl(subtotal)}</span><span class="v money" id="fTot" style="text-align:right;color:var(--color-brand)">${brl(subtotal)}</span></div>
     <div><div class="sec-title" style="margin-top:4px">Forma de pagamento</div>
       <div class="paygrid" role="radiogroup" aria-label="Forma de pagamento">
-      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" aria-pressed="false" data-act="forma" data-k="${k}" ${k === 'conta' && saldo <= 0 ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
+      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" aria-pressed="false" data-act="forma" data-k="${esc(k)}" ${k === 'conta' && saldo <= 0 ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
       </div></div>
     <p class="err" id="fErr" role="alert"></p>
     <button class="btn primary block" type="submit">Confirmar pagamento</button>
-    <button class="btn ghost block" type="button" data-act="fechar-pendente" data-c="${cid}" data-d="${d}">Continuar sem pagamento</button>
+    <button class="btn ghost block" type="button" data-act="fechar-pendente" data-c="${esc(cid)}" data-d="${esc(d)}">Continuar sem pagamento</button>
   </form>`;
 };
 function recalcFech() {
@@ -459,25 +470,25 @@ VIEWS.caixa = ({q}) => {
   const r = resumoCaixa(d);
   setBar({sup: 'Financeiro', title: 'Caixa'});
   const mv = r.mv.filter(m => caixaFiltro === 'todos' || m.tipo === caixaFiltro).sort((a, b) => b.hora.localeCompare(a.hora));
-  return `<div class="daybar"><button class="ibtn" data-act="day" data-d="${addDays(d, -1)}" aria-label="Dia anterior">${ICON.prev}</button>
-    <label class="date"><span><b>${dayLabel(d).strong},</b> ${dayLabel(d, true).rest}</span><input type="date" value="${d}" max="${today()}" data-act="pick-day" aria-label="Escolher data"></label>
-    <button class="ibtn" data-act="day" data-d="${addDays(d, 1)}" aria-label="Próximo dia" ${d >= today() ? 'disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
+  return `<div class="daybar"><button class="ibtn" data-act="day" data-d="${esc(addDays(d, -1))}" aria-label="Dia anterior">${ICON.prev}</button>
+    <label class="date"><span><b>${dayLabel(d).strong},</b> ${dayLabel(d, true).rest}</span><input type="date" value="${esc(d)}" max="${esc(today())}" data-act="pick-day" aria-label="Escolher data"></label>
+    <button class="ibtn" data-act="day" data-d="${esc(addDays(d, 1))}" aria-label="Próximo dia" ${d >= today() ? 'disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
   <div class="wrap stack">
     <div class="card summary four">
       <div><div class="k">Saldo final</div><div class="v money ${r.final >= 0 ? 'pos' : 'neg'}">${brl(r.final)}</div></div>
-      <div><div class="k">Valor inicial</div><div class="v money row" style="gap:6px">${brl(r.inicial)}<button class="ibtn" data-act="edit-inicial" data-d="${d}" aria-label="Editar valor inicial" style="width:36px;height:36px;color:var(--color-action)">${ICON.edit}</button></div></div>
+      <div><div class="k">Valor inicial</div><div class="v money row" style="gap:6px">${brl(r.inicial)}<button class="ibtn" data-act="edit-inicial" data-d="${esc(d)}" aria-label="Editar valor inicial" style="width:36px;height:36px;color:var(--color-action)">${ICON.edit}</button></div></div>
       <div><div class="k" style="color:var(--fin-income)">Entradas | ${r.nEnt}</div><div class="money" style="font-size:18px">${brl(r.sEnt)}</div></div>
       <div><div class="k" style="color:var(--fin-outcome)">Saídas | ${r.nSai}</div><div class="money" style="font-size:18px">${brl(r.sSai)}</div></div>
     </div>
     <details class="card"><summary style="font-weight:900;cursor:pointer;color:var(--text-secondary)">Por forma de pagamento</summary>
-      <div style="margin-top:10px">${Object.keys(r.porForma).length ? Object.entries(r.porForma).map(([k, v]) => `<div class="between" style="padding:6px 0;border-top:1px solid var(--border-default)"><span>${FORMAS[k]?.nome || k}</span><span class="money">${brl(v)}</span></div>`).join('') : '<span class="muted">Sem movimentos.</span>'}</div></details>
-    <div class="seg" role="group" aria-label="Filtrar movimentos">${['todos', 'entrada', 'saida'].map(k => `<button data-act="caixa-filtro" data-k="${k}" aria-pressed="${caixaFiltro === k}">${{todos: 'Todos', entrada: 'Entradas', saida: 'Saídas'}[k]}</button>`).join('')}</div>
+      <div style="margin-top:10px">${Object.keys(r.porForma).length ? Object.entries(r.porForma).map(([k, v]) => `<div class="between" style="padding:6px 0;border-top:1px solid var(--border-default)"><span>${formaNome(k) || esc(k)}</span><span class="money">${brl(v)}</span></div>`).join('') : '<span class="muted">Sem movimentos.</span>'}</div></details>
+    <div class="seg" role="group" aria-label="Filtrar movimentos">${['todos', 'entrada', 'saida'].map(k => `<button data-act="caixa-filtro" data-k="${esc(k)}" aria-pressed="${esc(caixaFiltro === k)}">${{todos: 'Todos', entrada: 'Entradas', saida: 'Saídas'}[k]}</button>`).join('')}</div>
     ${mv.length ? `<div class="list">${mv.map(m => `<div class="li" style="align-items:flex-start">
-      <span style="display:flex;flex-direction:column;align-items:center;gap:6px;width:44px;flex:none;font-size:14.5px"><span class="mv-ic" style="background:${m.tipo === 'entrada' ? 'var(--fin-income-icon)' : 'var(--fin-outcome-icon)'}">${m.tipo === 'entrada' ? ICON.down : ICON.up}</span>${m.hora}</span>
+      <span style="display:flex;flex-direction:column;align-items:center;gap:6px;width:44px;flex:none;font-size:14.5px"><span class="mv-ic" style="background:${m.tipo === 'entrada' ? 'var(--fin-income-icon)' : 'var(--fin-outcome-icon)'}">${m.tipo === 'entrada' ? ICON.down : ICON.up}</span>${esc(m.hora)}</span>
       <span class="grow"><small style="font-weight:900">${esc(m.cat)}</small><b>${esc(m.titulo)}</b><small>${esc(m.desc)}</small></span>
-      <span class="val"><small>${FORMAS[m.forma]?.nome || ''}</small><span class="money">${m.tipo === 'entrada' ? '+' : '-'} ${brl(m.valor)}</span></span></div>`).join('')}</div>` : `<div class="empty"><b>Sem movimentos</b>Nenhum lançamento para este filtro.</div>`}
+      <span class="val"><small>${formaNome(m.forma)}</small><span class="money">${m.tipo === 'entrada' ? '+' : '-'} ${brl(m.valor)}</span></span></div>`).join('')}</div>` : `<div class="empty"><b>Sem movimentos</b>Nenhum lançamento para este filtro.</div>`}
   </div>
-  <button class="fab" data-act="new-mov" data-d="${d}" aria-label="Lançar entrada ou saída">${ICON.plus}</button>`;
+  <button class="fab" data-act="new-mov" data-d="${esc(d)}" aria-label="Lançar entrada ou saída">${ICON.plus}</button>`;
 };
 
 /* ---------- VIEW: Clientes ---------- */
@@ -493,15 +504,15 @@ function listaClientes(term) {
   const t = term.trim().toLowerCase(), td = t.replace(/\D/g, '');
   const l = db.clientes.filter(c => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   if (!l.length) return `<div class="empty"><b>Nenhum cliente encontrado</b>Tente outro termo ou cadastre um novo.</div>`;
-  return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id); return `<a class="li card" href="#/cliente/${c.id}" style="border-radius:var(--radius-lg)"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}${ICON.chev}</a>`; }).join('')}</div>`;
+  return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id); return `<a class="li card" href="#/cliente/${esc(c.id)}" style="border-radius:var(--radius-lg)"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}${ICON.chev}</a>`; }).join('')}</div>`;
 }
 VIEWS.cliente = ({params: [cid], q}) => {
   const c = byId('clientes', cid);
   if (!c) { setBar({title: 'Cliente', back: '#/clientes'}); return `<div class="empty"><b>Cliente não encontrado</b></div>`; }
   const tab = q.tab || 'geral', saldo = saldoCliente(cid);
-  setBar({sup: 'Ficha de cliente', title: c.nome, back: '#/clientes', actions: `<button class="ibtn" data-act="edit-cli" data-id="${cid}" aria-label="Editar cliente">${ICON.edit}</button>`});
+  setBar({sup: 'Ficha de cliente', title: c.nome, back: '#/clientes', actions: `<button class="ibtn" data-act="edit-cli" data-id="${esc(cid)}" aria-label="Editar cliente">${ICON.edit}</button>`});
   const tabs = [['geral', 'Visão geral'], ['agendamentos', 'Agendamentos'], ['conta', 'Conta corrente'], ['fechamentos', 'Fechamentos']]
-    .map(([k, n]) => `<a class="tab" href="#/cliente/${cid}?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('');
+    .map(([k, n]) => `<a class="tab" href="#/cliente/${esc(cid)}?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('');
   const ags = db.agendamentos.filter(a => a.clienteId === cid);
   const t = today();
   const passadas = ags.filter(a => a.data < t || a.fechamentoId).sort((a, b) => (b.data + b.inicio).localeCompare(a.data + a.inicio));
@@ -516,43 +527,43 @@ VIEWS.cliente = ({params: [cid], q}) => {
   if (tab === 'geral') {
     body = `<div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
       <div class="card"><h3>Dados do cliente</h3><div class="between"><div><div class="muted">Celular</div><div style="font-size:19px">${esc(c.tel)}</div></div>
-        <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${c.tel.replace(/\D/g, '')}" target="_blank" rel="noopener" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${c.tel.replace(/\D/g, '')}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
+        <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${esc(c.tel.replace(/\D/g, ''))}" target="_blank" rel="noopener" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
         ${c.obs ? `<p style="margin:12px 0 0"><b>Obs.:</b> ${esc(c.obs)}</p>` : ''}</div>
       ${visita(passadas, 'Última visita')}${visita(futuras, 'Próxima visita')}</div>`;
   } else if (tab === 'agendamentos') {
     const all = ags.sort((a, b) => (b.data + pad(b.inicio)).localeCompare(a.data + pad(a.inicio)));
-    body = all.length ? `<div class="list">${all.map(a => `<button class="li" data-act="open-comanda-route" data-c="${cid}" data-d="${a.data}"><span class="grow"><b>${dayText(a.data, true)} · ${hhmm(a.inicio)}</b><small>${esc(byId('servicos', a.servicoId).nome)} · ${esc(byId('profissionais', a.profId).nome)}</small></span><span class="val">${pill(a.status)}<br><span class="money">${brl(a.preco)}</span></span></button>`).join('')}</div>` : `<div class="empty"><b>Sem agendamentos</b></div>`;
+    body = all.length ? `<div class="list">${all.map(a => `<button class="li" data-act="open-comanda-route" data-c="${esc(cid)}" data-d="${esc(a.data)}"><span class="grow"><b>${dayText(a.data, true)} · ${hhmm(a.inicio)}</b><small>${esc(byId('servicos', a.servicoId).nome)} · ${esc(byId('profissionais', a.profId).nome)}</small></span><span class="val">${pill(a.status)}<br><span class="money">${brl(a.preco)}</span></span></button>`).join('')}</div>` : `<div class="empty"><b>Sem agendamentos</b></div>`;
   } else if (tab === 'conta') {
     const l = db.contaCliente.filter(x => x.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
-    body = `<div class="card between"><span><span class="muted">Saldo atual</span><br><b class="money ${saldo >= 0 ? 'pos' : 'neg'}" style="font-size:22px">${brl(saldo)}</b></span><button class="btn primary" data-act="add-credito" data-id="${cid}">Adicionar crédito</button></div>
-    ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${x.hora}</small><b>${esc(x.desc)}</b><small>Por: ${esc(x.por)}${x.forma ? ' · ' + FORMAS[x.forma].nome : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem lançamentos</b></div>`}`;
+    body = `<div class="card between"><span><span class="muted">Saldo atual</span><br><b class="money ${saldo >= 0 ? 'pos' : 'neg'}" style="font-size:22px">${brl(saldo)}</b></span><button class="btn primary" data-act="add-credito" data-id="${esc(cid)}">Adicionar crédito</button></div>
+    ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${esc(x.hora)}</small><b>${esc(x.desc)}</b><small>Por: ${esc(x.por)}${x.forma ? ' · ' + formaNome(x.forma) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem lançamentos</b></div>`}`;
   } else {
     const l = db.fechamentos.filter(f => f.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
-    body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${f.numero} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + FORMAS[f.forma].nome : ''}</small></span>${f.status === 'pago' ? pill('pago') : `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${f.id}">Receber</button>`}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
+    body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${esc(f.numero)} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + formaNome(f.forma) : ''}</small></span>${f.status === 'pago' ? pill('pago') : `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${esc(f.id)}">Receber</button>`}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
   }
   return `<div style="background:var(--surface-0);padding:12px 16px 0"><span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : '#dedfe2'}">${brl(saldo)}</span></div>
     <nav class="tabs" aria-label="Seções da ficha">${tabs}</nav><div class="wrap stack">${body}</div>
-    <button class="fab" data-act="new-ag" data-d="${today()}" data-c="${cid}" aria-label="Novo agendamento para ${esc(c.nome)}">${ICON.plus}</button>`;
+    <button class="fab" data-act="new-ag" data-d="${esc(today())}" data-c="${esc(cid)}" aria-label="Novo agendamento para ${esc(c.nome)}">${ICON.plus}</button>`;
 };
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
   setBar({title: 'Equipe'});
   const l = db.profissionais.filter(p => p.ativo);
-  return `<div class="wrap stack"><div class="grid-cards">${l.map(p => `<a class="li card" href="#/profissional/${p.id}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`).join('')}</div></div>
+  return `<div class="wrap stack"><div class="grid-cards">${l.map(p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`).join('')}</div></div>
   <button class="fab" data-act="new-prof" aria-label="Novo profissional">${ICON.plus}</button>`;
 };
 VIEWS.profissional = ({params: [pid]}) => {
   const p = byId('profissionais', pid);
   if (!p) { setBar({title: 'Profissional', back: '#/equipe'}); return `<div class="empty"><b>Profissional não encontrado</b></div>`; }
-  setBar({sup: 'Ficha do profissional', title: p.nome, back: '#/equipe', actions: `<button class="ibtn" data-act="edit-prof" data-id="${pid}" aria-label="Editar profissional">${ICON.edit}</button>`});
+  setBar({sup: 'Ficha do profissional', title: p.nome, back: '#/equipe', actions: `<button class="ibtn" data-act="edit-prof" data-id="${esc(pid)}" aria-label="Editar profissional">${ICON.edit}</button>`});
   const l = db.comissoes.filter(x => x.profId === pid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
   const ent = l.filter(x => x.valor > 0), sai = l.filter(x => x.valor < 0), saldo = saldoProf(pid);
   return `<div class="wrap stack">
     <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${esc(p.area)} · ${p.comissao}% · ${p.atende ? 'na agenda' : 'fora da agenda'}</span></span>
-      <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${pid}" style="margin-top:8px" ${saldo <= 0 ? 'disabled' : ''}>Pagar comissões</button></span></div>
+      <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px" ${saldo <= 0 ? 'disabled' : ''}>Pagar comissões</button></span></div>
     <div class="card summary"><div><div class="k" style="color:var(--fin-income)">Entradas | ${ent.length}</div><div class="money" style="font-size:18px">${brl(ent.reduce((s, x) => s + x.valor, 0))}</div></div><div><div class="k" style="color:var(--fin-outcome)">Saídas | ${sai.length}</div><div class="money" style="font-size:18px">${brl(sai.reduce((s, x) => s + x.valor, 0))}</div></div></div>
-    ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${x.hora}</small><b>${esc(x.desc)}</b><small>${esc(x.ref)}${x.cliente ? ' · Cliente: ' + esc(x.cliente) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem resultados</b>Nenhuma comissão registrada.</div>`}
+    ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${esc(x.hora)}</small><b>${esc(x.desc)}</b><small>${esc(x.ref)}${x.cliente ? ' · Cliente: ' + esc(x.cliente) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem resultados</b>Nenhuma comissão registrada.</div>`}
   </div>`;
 };
 
@@ -561,7 +572,7 @@ VIEWS.servicos = () => {
   setBar({title: 'Serviços'});
   const cats = {};
   db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
-  return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(s => `<button class="li" data-act="edit-serv" data-id="${s.id}"><span class="grow"><b>${esc(s.nome)}</b><small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(Boolean).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`).join('')}</div>`).join('')}</div>
+  return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(s => `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b><small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(Boolean).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`).join('')}</div>`).join('')}</div>
   <button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
 };
 
@@ -574,30 +585,30 @@ function openDlg(title, body, foot = '', formAttrs = '') {
 }
 const closeDlg = () => dlg.open && dlg.close();
 const dlgErr = m => { const e = dlg.querySelector('.err'); if (e) e.textContent = m; };
-function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${m}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
+function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
 
 function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
   const profs = profsAgenda();
   const p0 = prof || profs[0]?.id;
   const ini = inicio ?? (d === today() ? Math.min(Math.max(Math.ceil(nowMin() / 15) * 15, EXPEDIENTE.inicio), EXPEDIENTE.fim - 30) : 9 * 60);
   openDlg('Novo agendamento', `<div class="form-grid two">
-    <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${x.id}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+    <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
     <div class="field" id="aNovoWrap" hidden style="grid-column:1/-1"><label for="aNovoNome">Nome do novo cliente</label><input id="aNovoNome" name="novoNome" autocomplete="off"><label for="aNovoTel">Celular</label><input id="aNovoTel" name="novoTel" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel"></div>
-    <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${x.id}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}</option>`).join('')}</select></div>
+    <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}</option>`).join('')}</select></div>
     <div class="field"><label for="aServ">Serviço</label><select id="aServ" name="servico" required>${optionsServ(p0)}</select></div>
-    <div class="field"><label for="aData">Data</label><input id="aData" type="date" name="data" value="${d}" min="${today()}" required></div>
+    <div class="field"><label for="aData">Data</label><input id="aData" type="date" name="data" value="${esc(d)}" min="${esc(today())}" required></div>
     <div class="field"><label for="aHora">Início</label><select id="aHora" name="inicio">${optionsHoras(ini)}</select></div>
     <div class="field" style="grid-column:1/-1"><label for="aSt">Status inicial</label><select id="aSt" name="status"><option value="marcado">Marcado</option><option value="confirmado">Confirmado</option></select></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Agendar</button>`, 'data-form="agendar"');
 }
 function optionsServ(pid) {
   const l = db.servicos.filter(s => s.ativo && s.profs.includes(pid));
-  return l.length ? l.map(s => `<option value="${s.id}">${esc(s.nome)} — ${brl(s.preco)} · ${s.duracao} min</option>`).join('') : '<option value="">Nenhum serviço para este profissional</option>';
+  return l.length ? l.map(s => `<option value="${esc(s.id)}">${esc(s.nome)} — ${brl(s.preco)} · ${s.duracao} min</option>`).join('') : '<option value="">Nenhum serviço para este profissional</option>';
 }
 function dlgStatus(id) {
   const a = byId('agendamentos', id), s = byId('servicos', a.servicoId), p = byId('profissionais', a.profId);
   dlg.innerHTML = `<div class="dlg-head" style="flex-direction:column;gap:0"><h2 id="dlgTitle">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</h2><span class="muted"><b>${esc(s.nome)}</b> | ${esc(p.nome)}</span></div>
-    ${STATUS_MANUAIS.map(k => `<button class="opt" data-act="set-status" data-id="${id}" data-s="${k}" ${a.status === k ? 'aria-current="true"' : ''}><i style="background:${STATUS[k].cor}"></i>${STATUS[k].nome}</button>`).join('')}
+    ${STATUS_MANUAIS.map(k => `<button class="opt" data-act="set-status" data-id="${esc(id)}" data-s="${esc(k)}" ${a.status === k ? 'aria-current="true"' : ''}><i style="background:${STATUS[k].cor}"></i>${STATUS[k].nome}</button>`).join('')}
     <button class="opt" data-act="close-dlg" style="font-weight:900;border-bottom:0">Sair</button>`;
   dlg.showModal();
 }
@@ -607,17 +618,17 @@ function dlgCliente(id) {
     <div class="field"><label for="cNome">Nome completo</label><input id="cNome" name="nome" value="${esc(c.nome)}" required autocomplete="off"></div>
     <div class="field"><label for="cTel">Celular</label><input id="cTel" name="tel" value="${esc(c.tel)}" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel" required><span class="hint">Formato (DDD) 9XXXX-XXXX</span></div>
     <div class="field"><label for="cObs">Observações internas</label><textarea id="cObs" name="obs">${esc(c.obs)}</textarea></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${id || ''}"`);
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${esc(id || '')}"`);
 }
 function dlgProf(id) {
   const p = id ? byId('profissionais', id) : {nome: '', area: 'Manicure', cor: '#2f9a83', comissao: 40, atende: true};
   openDlg(id ? 'Editar profissional' : 'Novo profissional', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="pNome">Nome</label><input id="pNome" name="nome" value="${esc(p.nome)}" required></div>
     <div class="field"><label for="pArea">Área</label><select id="pArea" name="area">${['Gerência', 'Estética', 'Cabelos', 'Manicure', 'Recepção'].map(a => `<option ${a === p.area ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
-    <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="1" value="${p.comissao}" required></div>
-    <div class="field"><label for="pCor">Cor do avatar</label><input id="pCor" name="cor" type="color" value="${p.cor}"></div>
+    <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="1" value="${esc(p.comissao)}" required></div>
+    <div class="field"><label for="pCor">Cor do avatar</label><input id="pCor" name="cor" type="color" value="${hex(p.cor)}"></div>
     <div class="field"><label for="pAt">Aparece na agenda?</label><select id="pAt" name="atende"><option value="1" ${p.atende ? 'selected' : ''}>Sim</option><option value="0" ${!p.atende ? 'selected' : ''}>Não</option></select></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${id || ''}"`);
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${esc(id || '')}"`);
 }
 function dlgServ(id) {
   const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: []};
@@ -625,23 +636,23 @@ function dlgServ(id) {
   openDlg(id ? 'Editar serviço' : 'Novo serviço', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="sNome">Nome</label><input id="sNome" name="nome" value="${esc(s.nome)}" required></div>
     <div class="field"><label for="sCat">Categoria</label><input id="sCat" name="categoria" list="catList" value="${esc(s.categoria)}" required><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-    <div class="field"><label for="sPreco">Preço (R$)</label><input id="sPreco" name="preco" inputmode="decimal" value="${s.preco === '' ? '' : String(s.preco).replace('.', ',')}" required></div>
-    <div class="field"><label for="sDur">Duração</label><select id="sDur" name="duracao">${[15, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180].map(m => `<option value="${m}" ${m === s.duracao ? 'selected' : ''}>${m} min</option>`).join('')}</select></div>
-    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa</legend><div class="chips" style="flex-wrap:wrap">${profsAgenda().map(p => `<label class="chip"><input type="checkbox" name="profs" value="${p.id}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div></fieldset>
-  </div><p class="err" role="alert"></p>`, `${id ? '<button type="button" class="btn danger" data-act="del-serv" data-id="' + id + '">Desativar</button>' : ''}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${id || ''}"`);
+    <div class="field"><label for="sPreco">Preço (R$)</label><input id="sPreco" name="preco" inputmode="decimal" value="${esc(s.preco === '' ? '' : String(s.preco).replace('.', ','))}" required></div>
+    <div class="field"><label for="sDur">Duração</label><select id="sDur" name="duracao">${[15, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180].map(m => `<option value="${esc(m)}" ${m === s.duracao ? 'selected' : ''}>${m} min</option>`).join('')}</select></div>
+    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa</legend><div class="chips" style="flex-wrap:wrap">${profsAgenda().map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div></fieldset>
+  </div><p class="err" role="alert"></p>`, `${id ? '<button type="button" class="btn danger" data-act="del-serv" data-id="' + id + '">Desativar</button>' : ''}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${esc(id || '')}"`);
 }
 function dlgMov(d) {
   openDlg('Lançar no caixa', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="mTipo">Tipo</label><select id="mTipo" name="tipo"><option value="saida">Saída (despesa)</option><option value="entrada">Entrada avulsa</option></select></div>
     <div class="field" style="grid-column:1/-1"><label for="mDesc">Descrição</label><input id="mDesc" name="titulo" placeholder="Ex.: Compra de materiais" required></div>
     <div class="field"><label for="mVal">Valor (R$)</label><input id="mVal" name="valor" inputmode="decimal" placeholder="0,00" required></div>
-    <div class="field"><label for="mForma">Forma</label><select id="mForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${k}">${FORMAS[k].nome}</option>`).join('')}</select></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Lançar</button>`, `data-form="mov" data-d="${d}"`);
+    <div class="field"><label for="mForma">Forma</label><select id="mForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${esc(k)}">${formaNome(k)}</option>`).join('')}</select></div>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Lançar</button>`, `data-form="mov" data-d="${esc(d)}"`);
 }
 function dlgValor(title, label, formName, attrs, comForma = false, valorIni = '') {
-  openDlg(title, `<div class="form-grid"><div class="field"><label for="vVal">${label}</label><input id="vVal" name="valor" inputmode="decimal" value="${valorIni}" placeholder="0,00" ${comForma === 'only' ? 'hidden' : ''}></div>
-    ${comForma ? `<div class="field"><label for="vForma">Forma de pagamento</label><select id="vForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${k}">${FORMAS[k].nome}</option>`).join('')}</select></div>` : ''}
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Confirmar</button>`, `data-form="${formName}" ${attrs}`);
+  openDlg(title, `<div class="form-grid"><div class="field"><label for="vVal">${label}</label><input id="vVal" name="valor" inputmode="decimal" value="${esc(valorIni)}" placeholder="0,00" ${comForma === 'only' ? 'hidden' : ''}></div>
+    ${comForma ? `<div class="field"><label for="vForma">Forma de pagamento</label><select id="vForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${esc(k)}">${formaNome(k)}</option>`).join('')}</select></div>` : ''}
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Confirmar</button>`, `data-form="${esc(formName)}" ${attrs}`);
 }
 
 /* ---------- Eventos (delegação) ---------- */
@@ -680,15 +691,15 @@ document.addEventListener('click', e => {
       break;
     }
     case 'caixa-filtro': caixaFiltro = ds.k; render(); break;
-    case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${ds.d}"`, false, String(db.caixaInicial[ds.d] || '').replace('.', ',')); break;
+    case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${esc(ds.d)}"`, false, String(db.caixaInicial[ds.d] || '').replace('.', ',')); break;
     case 'new-mov': dlgMov(ds.d); break;
     case 'new-cli': dlgCliente(); break;
     case 'edit-cli': dlgCliente(ds.id); break;
-    case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${ds.id}"`, true); break;
-    case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${ds.id}"`, 'only'); break;
+    case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${esc(ds.id)}"`, true); break;
+    case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
-    case 'pay-comm': dlgValor('Pagar comissões', 'Valor', 'paycomm', `data-id="${ds.id}"`, 'only'); break;
+    case 'pay-comm': dlgValor('Pagar comissões', 'Valor', 'paycomm', `data-id="${esc(ds.id)}"`, 'only'); break;
     case 'new-serv': dlgServ(); break;
     case 'edit-serv': dlgServ(ds.id); break;
     case 'del-serv': if (confirm('Desativar este serviço? Ele deixa de aparecer para novos agendamentos.')) { act(() => { byId('servicos', ds.id).ativo = false; }); closeDlg(); } break;
