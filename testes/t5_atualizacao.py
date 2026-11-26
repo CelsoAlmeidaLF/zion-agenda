@@ -63,8 +63,7 @@ CRIAR = r"""(async()=>{
 CONF = "window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}"
 
 async def cenario(rotulo, modo, cache_quente):
-    # NB-01: com o cache HTTP quente o addAll do SW novo guarda o index.html ANTIGO no cache novo. Dados a salvo, mas o app fica na v0.1.4.
-    TK = lambda i, t, ok, ob='': T(i, t, ok, ob, conhecido='NB-01' if cache_quente else '')
+    TK = T  # NB-01 corrigido no sw.js (addAll com cache:'reload'): sem marca de defeito conhecido
     antigo = Path(tempfile.mkdtemp(prefix='zion-v014-'))
     extrair_antigo(antigo)
     ROOT[0] = antigo
