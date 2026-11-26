@@ -7,6 +7,7 @@ Versão atual: **v0.2.0**
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`
 - O que mudou em cada versão: [CHANGELOG.md](CHANGELOG.md)
+- Manual rápido para a Fabiane (backup, trocar de celular, tela de recuperação): [MANUAL.md](MANUAL.md)
 - Regras de negócio: [REGRAS.md](REGRAS.md)
 - Cores, fontes e medidas: [design-tokens.md](design-tokens.md)
 
@@ -102,6 +103,6 @@ São necessários `python3`, `google-chrome` (ou `CHROME=/caminho`) e `pip insta
 
 **Regra de versão:** a versão aparece em três lugares que precisam ser iguais: `APP_VERSION` em `app.js`, `VERSION` em `sw.js` e a linha "Versão atual" deste README. Mudou arquivo do SHELL, sobe a versão nos três e registra no `CHANGELOG.md`.
 
-**Publicação (`gh-pages`):** vão para o site só os arquivos do SHELL do `sw.js` (`index.html`, `app.js`, `app.css`, `manifest.webmanifest`, ícones, `fonts/`) e o próprio `sw.js`. **Não publique** `README.md`, `CHANGELOG.md`, `REGRAS.md`, `design-tokens.md`, `testes/` nem `tools/`. O `gh-pages` atual ainda traz `README.md` e `design-tokens.md` antigos, que devem sair na próxima publicação.
+**Publicação (`gh-pages`):** vão para o site só os arquivos do SHELL do `sw.js` (`index.html`, `app.js`, `app.css`, `manifest.webmanifest`, ícones, `fonts/`) e o próprio `sw.js`. **Não publique** `README.md`, `MANUAL.md`, `CHANGELOG.md`, `REGRAS.md`, `design-tokens.md`, `testes/` nem `tools/`. O `gh-pages` atual ainda traz `README.md` e `design-tokens.md` antigos, que devem sair na próxima publicação.
 
 **Segurança:** todo valor interpolado em HTML é escapado, e rotas e datas são validadas. O backup é validado por inteiro antes de ser aplicado. Limitação: o GitHub Pages não permite cabeçalhos HTTP próprios, então `frame-ancestors` não vale.
