@@ -225,3 +225,4 @@ dialog::backdrop{background:var(--overlay)}
 .alerta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fffbea;border-bottom:1px solid #f0dc8a;font-size:14.5px}
 .alerta.erro{background:#fdeaea;border-bottom-color:var(--color-danger);color:#7a1d1d}
 .alerta .btn{min-height:40px;padding:0 14px;font-size:14.5px}
+[hidden]{display:none!important}

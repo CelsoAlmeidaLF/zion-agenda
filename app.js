@@ -544,7 +544,7 @@ VIEWS.agenda = ({q}) => {
   ${profs.length ? `<div class="agenda" id="agendaScroll"><div class="ag-grid" style="--cols:${profs.length}">
     <div class="ag-corner"></div>${heads}
     <div class="ag-hours" style="height:${px(H)}px">${horas.join('')}</div>${cols}
-  </div></div>` : `<div class="empty"><b>Nenhum profissional visível</b>Ative ao menos um profissional nos filtros acima.</div>`}
+  </div></div>` : (db.profissionais.length ? `<div class="empty"><b>Nenhum profissional visível</b>Ative ao menos um profissional nos filtros acima.</div>` : `<div class="empty"><b>Primeiros passos</b>Para começar, cadastre a <a href="#/equipe">equipe</a> e os <a href="#/servicos">serviços</a>. Depois é só agendar.</div>`)}
   <button class="fab" data-act="new-ag" data-d="${esc(d)}" aria-label="Novo agendamento">${ICON.plus}</button>`;
 };
 function scrollAgenda() {
@@ -735,6 +735,7 @@ VIEWS.cliente = ({params: [cid], q}) => {
 VIEWS.equipe = () => {
   setBar({title: 'Equipe'});
   const l = db.profissionais.filter(p => p.ativo);
+  if (!l.length) return `<div class="wrap stack"><div class="empty"><b>Nenhum profissional cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-prof" aria-label="Novo profissional">${ICON.plus}</button>`;
   return `<div class="wrap stack"><div class="grid-cards">${l.map(p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`).join('')}</div></div>
   <button class="fab" data-act="new-prof" aria-label="Novo profissional">${ICON.plus}</button>`;
 };
@@ -757,6 +758,7 @@ VIEWS.servicos = () => {
   setBar({title: 'Serviços'});
   const cats = {};
   db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
+  if (!Object.keys(cats).length) return `<div class="wrap"><div class="empty"><b>Nenhum serviço cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
   return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(s => `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b><small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(Boolean).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`).join('')}</div>`).join('')}</div>
   <button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
 };
