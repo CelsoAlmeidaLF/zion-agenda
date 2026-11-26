@@ -431,6 +431,8 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 const isWide = () => matchMedia('(min-width:1440px)').matches;
 const isMobile = () => matchMedia('(max-width:599px)').matches;
+/* T-06: a escala da grade vem de uma fonte só, a variável CSS --h-hour (muda em 360 px e no celular deitado) */
+const hourPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h-hour')) || 72;
 function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#sup').textContent = sup; $('#ttl').textContent = title;
   $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
@@ -475,8 +477,34 @@ function recuperacaoHTML() {
     <button class="btn ghost block" data-act="import">Importar um backup</button>
     <button class="btn danger block" data-act="rescue-empty">Começar com base vazia</button></div></div></div>`;
 }
+/* U-20: o render() recria o DOM; guarda e devolve o foco (e a rolagem da grade) pelo seletor do elemento ativo */
+const FOCUS_ROOTS = '#view,#detail,#alertas,#side,.appbar';
+const attrSel = (n, v) => `[${n}="${String(v).replace(/["\\]/g, '\\$&')}"]`;
+function focusKey(el) {
+  if (!el || el === document.body || !el.closest) return null;
+  const root = el.closest(FOCUS_ROOTS); if (!root) return null;
+  const rootSel = root.id ? '#' + root.id : '.' + root.classList[0];
+  if (el.id) return '#' + CSS.escape(el.id);
+  let sel = el.tagName.toLowerCase();
+  const ds = Object.entries(el.dataset);
+  for (const [k, v] of ds) sel += attrSel('data-' + k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), v);
+  if (!ds.length) { const al = el.getAttribute('aria-label'), hr = el.getAttribute('href'); if (al) sel += attrSel('aria-label', al); else if (hr) sel += attrSel('href', hr); else return null; }
+  return `${rootSel} ${sel}`;
+}
+function restoreFocus(key) {
+  if (!key) return false;
+  let el = null; try { el = document.querySelector(key); } catch { return false; }
+  if (!el || el.disabled) return false;
+  el.focus({preventScroll: true}); return document.activeElement === el;
+}
+let lastRouteKey = null;
 function render() {
   route = parseHash();
+  const rKey = route.name + '/' + route.params.join('/');
+  const trocouTela = lastRouteKey !== null && lastRouteKey !== rKey;
+  const foco = trocouTela ? null : focusKey(document.activeElement);
+  const ag = $('#agendaScroll'), agAntes = ag && lastAgendaKey === (route.q.d || today()) ? {t: ag.scrollTop, l: ag.scrollLeft} : null;
+  lastRouteKey = rKey;
   renderChrome(); renderAlertas();
   if (locked) { $('#acts').innerHTML = ''; $('#view').innerHTML = recuperacaoHTML(); $('#detail').innerHTML = ''; closeMenu(); return; }
   const v = VIEWS[route.name];
@@ -485,9 +513,16 @@ function render() {
   const nav = document.querySelector(`[data-nav="${esc(navKey)}"]`); if (nav) nav.setAttribute('aria-current', 'page');
   $('#view').innerHTML = v(route) || '';
   renderDetail();
-  closeMenu();
-  if (route.name === 'agenda') scrollAgenda();
+  closeMenu({devolverFoco: false});
+  if (route.name === 'agenda') {
+    scrollAgenda();
+    const nag = $('#agendaScroll'); lastAgendaKey = route.q.d || today();
+    if (agAntes && nag) { nag.scrollTop = agAntes.t; nag.scrollLeft = agAntes.l; }
+  } else lastAgendaKey = null;
+  if (trocouTela) $('#view').focus({preventScroll: true}); // U-28: a navegação leva o foco ao conteúdo novo
+  else restoreFocus(foco);
 }
+let lastAgendaKey = null;
 function renderSafe() {
   try { render(); } catch (e) { console.error(e); $('#view').innerHTML = '<div class="wrap"><div class="empty"><b>Não foi possível exibir esta tela</b>Volte para a <a href="#/agenda">agenda</a>.</div></div>'; }
 }
@@ -514,7 +549,7 @@ VIEWS.agenda = ({q}) => {
   const profs = todos.filter(p => filtroProfs.has(p.id));
   const nAg = db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
   setBar({title: 'Agenda', actions: `<a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
-  const H = EXPEDIENTE.fim - EXPEDIENTE.inicio, px = m => (m / 60) * 72;
+  const H = EXPEDIENTE.fim - EXPEDIENTE.inicio, HP = hourPx(), px = m => (m / 60) * HP;
   const horas = []; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
   const cols = profs.map(p => {
     const ags = db.agendamentos.filter(a => a.data === d && a.profId === p.id).sort((a, b) => a.inicio - b.inicio);
@@ -523,13 +558,15 @@ VIEWS.agenda = ({q}) => {
       const c = byId('clientes', a.clienteId), s = byId('servicos', a.servicoId);
       const top = px(a.inicio - EXPEDIENTE.inicio) + 2, h = Math.max(px(a.duracao) - 5, 30), short = a.duracao <= 30;
       const sc = a.status === 'confirmado' || a.status === 'pago' ? STATUS[a.status].cor : STATUS[a.status].cor;
-      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${esc(c.id)}" data-d="${esc(d)}" aria-label="${esc(`${hhmm(a.inicio)} ${c.nome}, ${s.nome}, ${STATUS[a.status].nome}`)}">
+      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${esc(c.id)}" data-d="${esc(d)}" aria-label="${esc(`${hhmm(a.inicio)} ${c.nome}, ${s.nome}, ${STATUS[a.status].nome}, com ${p.nome}`)}">
         ${short ? `<div><span class="t">${hhmm(a.inicio)}</span> <b>${esc(c.nome)}</b></div>` : `<div class="t">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</div><b>${esc(c.nome)}</b>`}
         <span>${esc(s.nome)}</span>${c.obs ? '<i class="flag" aria-hidden="true"></i>' : ''}</button>`;
     }).join('');
     const bl = blks.map(b => `<button class="blk" style="top:${px(b.inicio - EXPEDIENTE.inicio) + 2}px;height:${px(b.fim - b.inicio) - 5}px" data-act="del-blk" data-id="${esc(b.id)}" aria-label="Bloqueio: ${esc(b.motivo)}. Toque para remover"><b>${b.fim - b.inicio >= H ? 'Bloqueio de agenda' : hhmm(b.inicio) + ' Bloqueio'}</b>${esc(b.motivo)}</button>`).join('');
     const now = d === today() && nowMin() > EXPEDIENTE.inicio && nowMin() < EXPEDIENTE.fim ? `<div class="nowline" style="top:${px(nowMin() - EXPEDIENTE.inicio)}px"></div>` : '';
-    return `<div class="ag-col" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">${bl}${items}${now}</div>`;
+    /* U-18: por teclado e leitor de tela, o primeiro item de cada coluna é um botão que abre o agendamento já com o profissional */
+    const novo = `<button type="button" class="ag-new" data-act="new-slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">Novo horário com ${esc(p.nome)}</button>`;
+    return `<div class="ag-col" role="group" aria-label="${esc(p.nome)}" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">${novo}${bl}${items}${now}</div>`;
   }).join('');
   const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
   const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}</button>`).join('');
@@ -551,7 +588,7 @@ function scrollAgenda() {
   const el = $('#agendaScroll'); if (!el) return;
   const d = route.q.d || today();
   const ref = d === today() ? Math.max(nowMin() - 60, EXPEDIENTE.inicio) : EXPEDIENTE.inicio + 60;
-  el.scrollTop = ((ref - EXPEDIENTE.inicio) / 60) * 72;
+  el.scrollTop = ((ref - EXPEDIENTE.inicio) / 60) * hourPx();
 }
 
 /* ---------- VIEW: Comandas do dia ---------- */
@@ -765,12 +802,16 @@ VIEWS.servicos = () => {
 
 /* ---------- Dialogs ---------- */
 const dlg = $('#dlg');
+let dlgOrigem = null;
 function openDlg(title, body, foot = '', formAttrs = '') {
+  dlgOrigem = focusKey(document.activeElement);
   dlg.innerHTML = `<form method="dialog" ${formAttrs} novalidate><div class="dlg-head"><h2 id="dlgTitle">${title}</h2><button type="button" class="ibtn" data-act="close-dlg" aria-label="Fechar">${ICON.close}</button></div><div class="dlg-body">${body}</div>${foot ? `<div class="dlg-foot">${foot}</div>` : ''}</form>`;
   dlg.showModal();
   const f = dlg.querySelector('input:not([type=hidden]),select,textarea'); if (f && !isMobile()) f.focus();
 }
 const closeDlg = () => dlg.open && dlg.close();
+/* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
+dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
 const dlgErr = m => { const e = dlg.querySelector('.err'); if (e) e.textContent = m; };
 function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
 
@@ -804,6 +845,7 @@ function dlgStatus(id) {
   dlg.innerHTML = `<div class="dlg-head" style="flex-direction:column;gap:0"><h2 id="dlgTitle">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</h2><span class="muted"><b>${esc(s.nome)}</b> | ${esc(p.nome)}</span></div>
     ${STATUS_MANUAIS.map(k => `<button class="opt" data-act="set-status" data-id="${esc(id)}" data-s="${esc(k)}" ${a.status === k ? 'aria-current="true"' : ''}><i style="background:${STATUS[k].cor}"></i>${STATUS[k].nome}</button>`).join('')}
     <button class="opt" data-act="close-dlg" style="font-weight:900;border-bottom:0">Sair</button>`;
+  dlgOrigem = focusKey(document.activeElement);
   dlg.showModal();
 }
 function dlgCliente(id) {
@@ -869,9 +911,10 @@ document.addEventListener('click', e => {
     case 'open-comanda-route': location.hash = `#/comanda/${ds.c}/${ds.d}`; break;
     case 'slot': {
       if (e.target !== el) return;
-      const y = e.offsetY, m = EXPEDIENTE.inicio + Math.floor((y / 72) * 60 / 30) * 30;
+      const y = e.offsetY, m = EXPEDIENTE.inicio + Math.floor((y / hourPx()) * 60 / 30) * 30;
       dlgAgendamento({d: ds.d, prof: ds.prof, inicio: Math.min(m, EXPEDIENTE.fim - 30)}); break;
     }
+    case 'new-slot': e.stopPropagation(); dlgAgendamento({d: ds.d >= today() ? ds.d : today(), prof: ds.prof}); break;
     case 'new-ag': dlgAgendamento({d: ds.d && ds.d >= today() ? ds.d : today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
@@ -1107,9 +1150,17 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 /* ---------- boot ---------- */
 load();
 addEventListener('hashchange', renderSafe);
-let lastWide = isWide();
-addEventListener('resize', () => { if (isWide() !== lastWide) { lastWide = isWide(); renderSafe(); } });
-setInterval(() => { if (route.name === 'agenda' && !dlg.open && !locked) { const s = $('#agendaScroll')?.scrollTop; renderSafe(); if ($('#agendaScroll') && s != null) $('#agendaScroll').scrollTop = s; } }, 60000);
+let lastWide = isWide(), lastHour = hourPx();
+addEventListener('resize', () => { if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
+/* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
+setInterval(() => {
+  if (route.name !== 'agenda' || dlg.open || locked) return;
+  if ($('#agendaScroll')?.contains(document.activeElement)) {
+    const n = $('.nowline'); if (n) n.style.top = ((nowMin() - EXPEDIENTE.inicio) / 60) * hourPx() + 'px';
+    return;
+  }
+  renderSafe();
+}, 60000);
 if (!locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
 renderSafe();
 // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
