@@ -54,6 +54,7 @@ const ICON = {
   next: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   plus: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   close: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  undo: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   edit: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   list: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
   cal: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>',
@@ -88,8 +89,8 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.2.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
-const SCHEMA = 2;                   // versão do esquema dos dados, gravada em db.v (B-13)
+const APP_VERSION = '0.3.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const SCHEMA = 3;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
 const BAK_KEY = 'zion-agenda.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
@@ -124,7 +125,9 @@ const V = {
   int: (min, max) => v => Number.isInteger(v) && v >= min && v <= max,
   num: (min, max) => v => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max,
   em: lista => v => lista.includes(v),
-  formaOuNula: v => v === null || (typeof v === 'string' && Object.hasOwn(FORMAS, v))
+  formaOuNula: v => v === null || (typeof v === 'string' && Object.hasOwn(FORMAS, v)),
+  motivo: v => typeof v === 'string' && v.length >= 3 && v.length <= 200,
+  lista: max => v => Array.isArray(v) && v.length <= max // só o formato da lista; cada item é limpo em limparEstornos
 };
 const DIN = V.num(-1e9, 1e9);
 // campo: [validador, padrão]. Sem padrão = obrigatório.
@@ -134,11 +137,13 @@ const ESQUEMA = {
   clientes: {id: [V.id], nome: [V.txt(120)], tel: [V.txt(30)], obs: [V.txt(5000), ''], criadoEm: [V.dataOuVazia, '']},
   agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null]},
   bloqueios: {id: [V.id], data: [V.data], profId: [V.id], inicio: [V.int(0, 1440)], fim: [V.int(0, 1440)], motivo: [V.txt(200), '']},
-  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN], desconto: [DIN], gorjeta: [DIN], total: [DIN], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente'])]},
+  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN], desconto: [DIN], gorjeta: [DIN], total: [DIN], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
   movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN], forma: [V.em(Object.keys(FORMAS))]},
   contaCliente: {id: [V.id], clienteId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], por: [V.txt(120), ''], valor: [DIN], forma: [V.formaOuNula, null]},
   comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]}
 };
+// RN-10: cada estorno guardado no fechamento
+const ESQUEMA_ESTORNO = {id: [V.id], data: [V.data], hora: [V.hora], valor: [V.num(0.01, 1e9)], forma: [V.em(Object.keys(FORMAS))], motivo: [V.motivo], por: [V.txt(120), '']};
 const COLECOES_OBRIGATORIAS = ['profissionais', 'servicos', 'clientes', 'agendamentos'];
 const invalido = msg => { throw new DadosInvalidos(msg); };
 
@@ -159,9 +164,21 @@ function limparItem(item, esquema, onde) {
   }
   return out;
 }
+/* Estornos: limpa cada item e confere a coerência com o fechamento (soma <= total; pendente não tem estorno; "estornado" = soma igual ao total). */
+function limparEstornos(f, onde) {
+  const estornos = f.estornos.map((e, j) => limparItem(e, ESQUEMA_ESTORNO, `${onde}.estornos[${j}]`));
+  if (new Set(estornos.map(x => x.id)).size !== estornos.length) invalido(`${onde}: estornos com ids repetidos`);
+  const somaE = somaC(estornos, e => e.valor), totalC = toC(f.total);
+  if (somaE > totalC) invalido(`${onde}: estornos somam mais que o total do fechamento`);
+  if (estornos.length && f.status === 'pendente') invalido(`${onde}: fechamento pendente não pode ter estorno`);
+  if ((f.status === 'estornado') !== (estornos.length > 0 && somaE === totalC)) invalido(`${onde}: status "estornado" não confere com os estornos`);
+  return {...f, estornos};
+}
 // Migrações de esquema, em ordem. v1 -> v2: acrescenta config (estabelecimento e quem usa).
 const MIGRACOES = [
-  {de: 1, aplicar: d => ({...d, v: 2, config: d.config ?? {estabelecimento: 'ZION', usuario: ''}})}
+  {de: 1, aplicar: d => ({...d, v: 2, config: d.config ?? {estabelecimento: 'ZION', usuario: ''}})},
+  // v2 -> v3: fechamentos ganham a lista de estornos (RN-10). Backup antigo importa com lista vazia.
+  {de: 2, aplicar: d => ({...d, v: 3, fechamentos: Array.isArray(d.fechamentos) ? d.fechamentos.map(f => (f && typeof f === 'object' && !Array.isArray(f) ? {...f, estornos: f.estornos ?? []} : f)) : d.fechamentos})}
 ];
 function migrar(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) invalido('o arquivo não é um backup do ZION Agenda');
@@ -187,6 +204,7 @@ function validarDb(bruto) {
     out[col] = lista.map((it, i) => limparItem(it, esq, `${col}[${i}]`));
     if (new Set(out[col].map(x => x.id)).size !== out[col].length) invalido(`"${col}" tem ids repetidos`);
   }
+  out.fechamentos = out.fechamentos.map((f, i) => limparEstornos(f, `fechamentos[${i}]`)); // copia limpa (e nova) da lista de estornos
   const ci = d.caixaInicial ?? {};
   if (!ci || typeof ci !== 'object' || Array.isArray(ci)) invalido('"caixaInicial" inválido');
   for (const [k, v] of Object.entries(ci)) { if (!isDate(k) || !V.num(0, 1e9)(v)) invalido('"caixaInicial" inválido'); out.caixaInicial[k] = v; }
@@ -297,7 +315,7 @@ function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora =
   if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
   const cli = byId('clientes', clienteId);
   const numero = proxNumero();
-  const f = {id: uid(), numero, data: dataFech, hora, clienteId, dataAtendimento: data, itens: itens.map(a => a.id), subtotal, desconto: fromC(descC), gorjeta: fromC(gorjC), total, forma: pagarAgora ? forma : null, status: pagarAgora ? 'pago' : 'pendente'};
+  const f = {id: uid(), numero, data: dataFech, hora, clienteId, dataAtendimento: data, itens: itens.map(a => a.id), subtotal, desconto: fromC(descC), gorjeta: fromC(gorjC), total, forma: pagarAgora ? forma : null, status: pagarAgora ? 'pago' : 'pendente', estornos: []};
   db.fechamentos.push(f);
   itens.forEach(a => { a.fechamentoId = f.id; a.status = pagarAgora ? 'pago' : 'pendente'; });
   // Comissões (em centavos, sem perder centavo no rateio — B-09):
@@ -347,6 +365,57 @@ function pagarComissoes(pid, forma) {
   const p = byId('profissionais', pid);
   db.comissoes.push({id: uid(), profId: pid, data: today(), hora: nowHHMM(), desc: 'Pagamento de comissões', ref: FORMAS[forma].nome, cliente: '', valor: -v});
   db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'saida', cat: 'Comissão', titulo: 'Pagamento de comissões', desc: `Por: ${p.nome}`, valor: v, forma});
+}
+// RN-10: estorno de fechamento pago (total ou parcial, valor editável). Tudo em centavos.
+const estornadoC = f => somaC(f.estornos || [], e => e.valor);
+const saldoEstornavel = f => fromC(toC(f.total) - estornadoC(f));
+const refEstorno = f => `Estorno do fechamento nº ${f.numero}`;
+// a * b / c arredondado, sem estourar o limite do float (BigInt); a, b >= 0 e c > 0
+const rateio = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) / (2n * BigInt(c)));
+/* Só valida (não grava): serve ao diálogo, para conferir ANTES da confirmação final, e ao estornar(). */
+function planejarEstorno(fid, {valor, forma, motivo}) {
+  const f = byId('fechamentos', fid);
+  if (!f) throw new Error('Fechamento não encontrado.');
+  if (f.status === 'pendente') throw new Error('Fechamento pendente não tem estorno: ainda não entrou dinheiro.');
+  if (f.status === 'estornado') throw new Error('Este fechamento já foi estornado por inteiro.');
+  const saldoC = toC(f.total) - estornadoC(f);
+  if (f.status !== 'pago' || saldoC <= 0) throw new Error('Não há valor a estornar neste fechamento.');
+  if (typeof valor !== 'number' || !isFinite(valor)) throw falha('Informe o valor do estorno.', 'valor');
+  const vC = toC(valor);
+  if (vC < 1) throw falha('O valor do estorno deve ser de pelo menos R$ 0,01.', 'valor');
+  if (vC > saldoC) throw falha(`O valor passa do máximo que ainda pode ser estornado (${brl(fromC(saldoC))}).`, 'valor');
+  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma)) throw falha('Escolha como o valor será devolvido.', 'forma');
+  const m = String(motivo ?? '').trim();
+  if (m.length < 3 || m.length > 200) throw falha('Informe o motivo do estorno (de 3 a 200 caracteres).', 'motivo');
+  return {f, vC, saldoC, forma, motivo: m};
+}
+function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
+  const {f, vC, saldoC, forma, motivo} = planejarEstorno(fid, dados);
+  const cli = byId('clientes', f.clienteId), ref = refEstorno(f), valor = fromC(vC);
+  const e = {id: uid(), data, hora, valor, forma, motivo, por: autor()};
+  f.estornos = [...(f.estornos || []), e];
+  const zera = vC === saldoC;
+  if (zera) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
+  if (forma === 'conta') db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `${ref} · ${motivo}`.slice(0, 300), por: autor(), valor, forma: 'conta'});
+  else db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Estorno', titulo: ref, desc: motivo, valor, forma});
+  // Comissão [A CONFIRMAR]: estorna na proporção (valor estornado / total) do que cada profissional recebeu neste fechamento,
+  // com arredondamento acumulado (o resto cai no último). No estorno que zera o fechamento, cada um devolve exatamente o que ainda falta.
+  const recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
+  for (const c of db.comissoes) {
+    if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
+    else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
+  }
+  const totC = toC(f.total);
+  let acum = 0, feito = 0;
+  for (const [profId, recC] of recebido) {
+    const falta = recC - (devolvido.get(profId) || 0);
+    let dC;
+    if (zera) dC = falta;
+    else { acum += recC; const ate = rateio(acum, vC, totC); dC = ate - feito; feito = ate; }
+    dC = Math.min(dC, falta);
+    if (dC > 0) db.comissoes.push({id: uid(), profId, data, hora, desc: ref, ref, cliente: cli.nome, valor: -fromC(dC)});
+  }
+  return e;
 }
 function resumoCaixa(data) {
   const mv = db.movimentos.filter(m => m.data === data);
@@ -620,6 +689,8 @@ VIEWS.comandas = ({q}) => {
 };
 
 /* ---------- VIEW: Comanda ---------- */
+const estornoRotulo = f => f.status === 'estornado' ? 'Estornado' : (f.estornos?.length ? `Estorno parcial ${brl(fromC(estornadoC(f)))}` : '');
+const textoStatusFech = f => f.status === 'estornado' ? 'Estornado' : f.status === 'pago' ? ['Pago', formaNome(f.forma), estornoRotulo(f)].filter(Boolean).join(' · ') : 'Pendente';
 function comandaHTML(cid, d, inPanel = false) {
   const c = byId('clientes', cid);
   if (!c) return `<div class="empty"><b>Cliente não encontrado</b></div>`;
@@ -641,7 +712,9 @@ function comandaHTML(cid, d, inPanel = false) {
         <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
     }).join('') : `<div class="empty"><b>Comanda vazia</b>Adicione um serviço.</div>`}
     ${c.obs ? `<div class="card" style="background:#fffbea;border-color:#f0dc8a"><b>Observação:</b> ${esc(c.obs)}</div>` : ''}
-    ${fechs.map(f => `<div class="card between"><span><b>Fechamento nº ${esc(f.numero)}</b><br><span class="muted">${f.status === 'pago' ? 'Pago · ' + formaNome(f.forma) : 'Pendente'}</span></span><span class="money" style="font-weight:900">${brl(f.total)}</span></div>`).join('')}
+    ${fechs.map(f => `<div class="card"><div class="between"><span><b>Fechamento nº ${esc(f.numero)}</b><br><span class="muted">${textoStatusFech(f)}</span></span><span class="money" style="font-weight:900">${brl(f.total)}</span></div>
+      ${(f.estornos || []).map(e => `<div class="muted" style="font-size:14.5px;margin-top:8px">Estorno de ${brl(e.valor)} em ${esc(dayText(e.data, true))}, ${esc(e.hora)} · ${formaNome(e.forma)} · ${esc(e.motivo)}</div>`).join('')}
+      ${f.status === 'pago' ? `<button class="btn ghost block" style="margin-top:10px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button>` : ''}</div>`).join('')}
     <button class="btn ghost block" data-act="new-ag" data-d="${esc(d)}" data-c="${esc(cid)}">${ICON.plus} Adicionar serviço</button>
     ${abertos.length ? `<a class="btn primary block" href="#/fechamento/${esc(cid)}/${esc(d)}">Fechamento · ${brl(total)}</a>` : ''}
   </div>`;
@@ -778,12 +851,17 @@ VIEWS.cliente = ({params: [cid], q}) => {
     ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${esc(x.hora)}</small><b>${esc(x.desc)}</b><small>Por: ${esc(x.por)}${x.forma ? ' · ' + formaNome(x.forma) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem lançamentos</b></div>`}`;
   } else {
     const l = db.fechamentos.filter(f => f.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
-    body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${esc(f.numero)} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + formaNome(f.forma) : ''}</small></span>${f.status === 'pago' ? pill('pago') : `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${esc(f.id)}">Receber</button>`}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
+    body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${esc(f.numero)} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + formaNome(f.forma) : ''}</small></span>${acoesFech(f)}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
   }
   return `<div style="background:var(--surface-0);padding:12px 16px 0"><span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-neutral)'}">${brl(saldo)}</span></div>
     <nav class="tabs" aria-label="Seções da ficha">${tabs}</nav><div class="wrap stack">${body}</div>
     <button class="fab" data-act="new-ag" data-d="${esc(today())}" data-c="${esc(cid)}" aria-label="Novo agendamento para ${esc(c.nome)}">${ICON.plus}</button>`;
 };
+
+/* lado direito de cada fechamento na ficha do cliente: receber (pendente), pago + estornar, ou estornado */
+const acoesFech = f => f.status === 'pendente' ? `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${esc(f.id)}">Receber</button>`
+  : f.status === 'estornado' ? `<span class="pill" style="color:var(--status-flag)"><i></i><span style="color:var(--text-primary)">Estornado</span></span>`
+  : `<span class="row" style="gap:8px;flex-wrap:wrap">${pill('pago')}${f.estornos?.length ? `<small class="muted">${esc(estornoRotulo(f))}</small>` : ''}<button class="btn ghost" style="min-height:40px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button></span>`;
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
@@ -919,6 +997,19 @@ function dlgValor(title, label, formName, attrs, comForma = false, valorIni = ''
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Confirmar</button>`, `data-form="${esc(formName)}" ${attrs}`);
 }
 
+/* RN-10: diálogo de estorno (valor editável, forma, motivo). A confirmação final é feita no envio, depois de validar. */
+function dlgEstorno(fid) {
+  const f = byId('fechamentos', fid);
+  if (!f || f.status !== 'pago') { toast('Só dá para estornar um fechamento pago.'); return; }
+  const max = saldoEstornavel(f), forma0 = Object.hasOwn(FORMAS, f.forma) ? f.forma : 'pix';
+  openDlg(`Estornar fechamento nº ${esc(f.numero)}`, `<div class="form-grid">
+    <p class="muted" id="eResumo" style="margin:0">Total ${brl(f.total)} · já estornado ${brl(fromC(estornadoC(f)))} · máximo ${brl(max)}</p>
+    <div class="field"><label for="eVal">Valor a estornar (R$)</label><input id="eVal" name="valor" inputmode="decimal" value="${esc(max.toFixed(2).replace('.', ','))}" placeholder="0,00" required aria-describedby="eResumo"></div>
+    <div class="field"><label for="eForma">Devolver como</label><select id="eForma" name="forma">${Object.entries(FORMAS).map(([k, x]) => `<option value="${esc(k)}" ${k === forma0 ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select><span class="hint">Crédito do cliente não mexe no caixa; as outras formas lançam uma saída no caixa de hoje.</span></div>
+    <div class="field"><label for="eMot">Motivo (de 3 a 200 caracteres)</label><textarea id="eMot" name="motivo" maxlength="200" required></textarea></div>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger" type="submit">Estornar</button>`, `data-form="estorno" data-id="${esc(f.id)}"`);
+}
+
 /* ---------- Eventos (delegação) ---------- */
 function act(fn) { try { tx(fn); render(); return true; } catch (e) { toast(e.message); dlgErr(e.message); return false; } }
 /* U-21: menu fechado no celular sai da ordem de foco (CSS visibility); aberto, o resto da tela fica inert, o foco entra no menu e volta ao botão ao fechar */
@@ -975,6 +1066,7 @@ document.addEventListener('click', e => {
     case 'new-cli': dlgCliente(); break;
     case 'edit-cli': dlgCliente(ds.id); break;
     case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${esc(ds.id)}"`, true); break;
+    case 'estornar': dlgEstorno(ds.id); break;
     case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
@@ -1086,6 +1178,13 @@ document.addEventListener('submit', e => {
         closeDlg(); render(); break;
       }
       case 'credito': tx(() => addCreditoCliente(f.dataset.id, parseMoney(v('valor')), v('forma'))); closeDlg(); render(); toast('Crédito adicionado'); break;
+      case 'estorno': {
+        const dados = {valor: parseMoney(v('valor')), forma: v('forma'), motivo: v('motivo')};
+        const pl = planejarEstorno(f.dataset.id, dados); // valida tudo antes de perguntar
+        if (!confirm(`Estornar ${brl(fromC(pl.vC))} do fechamento nº ${pl.f.numero}?\n\nDevolução: ${FORMAS[pl.forma].nome}.\nIsso não pode ser desfeito.`)) return;
+        tx(() => estornar(f.dataset.id, dados));
+        closeDlg(); render(); toast(`Estorno de ${brl(fromC(pl.vC))} registrado`); break;
+      }
       case 'receber': tx(() => receberPendente(f.dataset.id, v('forma'))); closeDlg(); render(); toast('Fechamento quitado'); break;
       case 'paycomm': tx(() => pagarComissoes(f.dataset.id, v('forma'))); closeDlg(); render(); toast('Comissões pagas'); break;
       case 'config': {
