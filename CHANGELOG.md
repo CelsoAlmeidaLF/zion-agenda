@@ -3,6 +3,18 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.3.0] — 2026-12-01
+
+História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." Até aqui o fechamento era definitivo.
+
+### Estorno de fechamento
+- Novo botão **Estornar** em fechamento pago (na comanda e na ficha do cliente, aba Fechamentos), com diálogo de valor editável, forma de devolução e motivo (3 a 200 caracteres), resumo "Total · já estornado · máximo" e confirmação final.
+- Estorno total ou parcial, com vários parciais até zerar. O fechamento vira **Estornado** quando a soma chega ao total; a comanda mostra "Estornado" ou "Estorno parcial R$ X". Os agendamentos mantêm o status.
+- Pix, dinheiro, crédito e débito lançam **saída** no caixa do dia (categoria "Estorno"); **Crédito do cliente** lança crédito positivo na conta corrente, sem mexer no caixa.
+- Comissão estornada proporcionalmente por profissional, em centavos e sem perder centavo (RN-10, **a confirmar com o Celso**; ver REGRAS.md).
+- Esquema de dados **v3**: `fechamentos[].estornos` e o status `estornado`. Backup antigo (v1 ou v2, sem `estornos`) importa normalmente e ganha a lista vazia. Um backup v3 não abre em versão anterior do app (recusado como "versão mais nova"), em vez de perder estornos em silêncio.
+- Testes novos em `testes/t6_estorno.py`.
+
 ## [0.2.0] — 2026-11-26
 
 Versão de correção após a análise das agendas. Foco: não perder dados, segurança básica e acessibilidade.

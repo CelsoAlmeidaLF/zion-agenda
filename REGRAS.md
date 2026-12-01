@@ -2,12 +2,12 @@
 tipo: regras-de-negocio
 data: 2026-11-26
 autor: Paulo (Tech Lead)
-status: vigente (v0.2.0), com 1 regra a confirmar
+status: vigente (v0.3.0), com 2 regras a confirmar
 ---
 
-# Regras de negócio — ZION Agenda (v0.2.0)
+# Regras de negócio — ZION Agenda (v0.3.0)
 
-Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-09 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
+Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-10 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
 
 Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 
@@ -71,13 +71,37 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 - Pagamento de comissões: paga **todo** o saldo de comissões do profissional de uma vez. Lança uma saída no caixa e zera o saldo. Sem saldo, é recusado.
 **Exemplo:** Ana com R$ 41,50 a receber: pagar comissões lança uma saída de R$ 41,50 no caixa e o saldo dela vai a R$ 0,00.
 
+### RN-10: Estorno de fechamento
+**Descrição:** o gestor pode devolver ao cliente o valor de um fechamento **pago**, no todo ou em parte, com o valor editável.
+- **Só fechamento pago.** Pendente não tem estorno (não entrou dinheiro). Fechamento já estornado por inteiro também não.
+- **Valor:** de R$ 0,01 até o **saldo estornável** (total do fechamento menos os estornos anteriores). O campo já vem com esse saldo. Pode haver vários estornos parciais até zerar. Zero, negativo e valor acima do saldo são recusados.
+- **Motivo obrigatório:** de 3 a 200 caracteres.
+- **Como devolver:** Pix, dinheiro, crédito ou débito lançam uma **saída** no caixa do dia do estorno (categoria "Estorno", título "Estorno do fechamento nº X", motivo na descrição). **Crédito do cliente** não mexe no caixa: lança o valor como crédito positivo na conta corrente do cliente. A forma original do fechamento vem pré-selecionada, mas pode ser trocada.
+- **Registro:** cada estorno fica no fechamento (`estornos`: data, hora, valor, forma, motivo e quem fez). Quando a soma chega ao total, o fechamento passa a **Estornado**. Os agendamentos **mantêm o status** (o atendimento aconteceu). A comanda mostra "Estornado" ou "Estorno parcial R$ X".
+- **Confirmação:** o app pede uma confirmação final antes de gravar. O estorno não pode ser desfeito.
+- **Comissão [A CONFIRMAR com o Celso]:** cada profissional **devolve na mesma proporção** do estorno (valor estornado ÷ total do fechamento) sobre a comissão que recebeu naquele fechamento, gorjeta inclusa, como lançamento negativo. Contas em centavos com arredondamento acumulado (o resto cai no último), como na RN-08. No estorno que zera o fechamento, cada profissional devolve **exatamente** o que ainda falta, então a soma dos estornos parciais nunca perde centavo. **Vale mesmo se a comissão já foi paga:** o saldo do profissional fica **negativo** e é descontado no próximo pagamento.
+**Exemplo:** fechamento de R$ 146,00 pago no Pix, com Ana recebendo R$ 41,50 e Bia R$ 28,00 de comissão. Estorno parcial de R$ 73,00 (metade): saída de R$ 73,00 no caixa; Ana devolve R$ 20,75 e Bia R$ 14,00. Estorno dos outros R$ 73,00: fechamento vira "Estornado" e as comissões voltam a zero.
+
 > Observação: o comentário do código agrupa "RN-05..09" num bloco só (fechamento, pagamento, comissão). A divisão de RN-05 a RN-09 acima é a leitura deste documento sobre esse bloco. Se o código ganhar comentários por regra, eles devem seguir esta numeração.
+
+---
+
+## Comissão no estorno  [A CONFIRMAR com o Celso]
+
+**Como está hoje (v0.3.0):** o estorno devolve comissão **proporcionalmente** (RN-10), inclusive a parte vinda da gorjeta, e **mesmo que a comissão já tenha sido paga** (o saldo do profissional fica negativo e desconta no próximo pagamento).
+
+**Perguntas para o Celso:**
+1. Em estorno parcial, a comissão deve mesmo ser proporcional, ou só o estorno total tira comissão?
+2. Se a comissão já foi paga, o saldo negativo no próximo pagamento é o desejado, ou o ZION deve só avisar?
+3. A parte da gorjeta também deve ser devolvida pelo profissional?
+
+Até a resposta, **não altere** esta regra no código.
 
 ---
 
 ## Gorjeta na comissão  [A CONFIRMAR com a Fabiane/Celso]
 
-**Como está hoje (v0.2.0):** a gorjeta do fechamento é **rateada em partes iguais entre os itens**, e cada parte **entra na comissão** do profissional daquele item. O centavo que sobra vai para o último item.
+**Como está hoje (v0.3.0):** a gorjeta do fechamento é **rateada em partes iguais entre os itens**, e cada parte **entra na comissão** do profissional daquele item. O centavo que sobra vai para o último item.
 
 **Exemplo:** o fechamento da RN-08 com gorjeta de R$ 11,00 (2 itens, R$ 5,50 cada). Ana: R$ 36,00 + R$ 5,50 = **R$ 41,50**. Bia: R$ 22,50 + R$ 5,50 = **R$ 28,00**. O cliente paga R$ 146,00.
 

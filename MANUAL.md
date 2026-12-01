@@ -1,6 +1,6 @@
 # Manual rápido — ZION Agenda
 
-Para a Fabiane. Três coisas que protegem os seus dados: **backup toda semana**, **como trocar de celular** e **o que fazer se aparecer a tela de recuperação**.
+Para a Fabiane. Quatro coisas: **backup toda semana**, **como trocar de celular**, **o que fazer se aparecer a tela de recuperação** e **como estornar um pagamento**.
 
 Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 
@@ -48,6 +48,26 @@ Faça nesta ordem:
 3. Só use **Começar com base vazia** se não tiver backup e o Celso disser que pode. Mesmo assim, o conteúdo original não é apagado: ele continua guardado no celular e pode ser exportado depois.
 
 Se a tela disser **"Armazenamento indisponível"**, o navegador não deixou o app ler os dados (por exemplo, numa aba anônima). Feche e abra o app pelo ícone instalado, fora do modo anônimo. Nada foi alterado.
+
+---
+
+## 4. Estornar um pagamento (devolver dinheiro ao cliente)
+
+Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma parte**. Só dá para estornar um fechamento que já está **pago**. Se estiver "pendente", ainda não entrou dinheiro e não há o que estornar.
+
+1. Abra a **comanda** do cliente (ou a ficha dele, na aba **Fechamentos**) e toque em **Estornar** no fechamento.
+2. Confira o resumo: **Total**, **já estornado** e **máximo** que ainda dá para devolver.
+3. Em **Valor a estornar**, deixe o valor que veio ou **troque** pelo que será devolvido (de R$ 0,01 até o máximo).
+4. Em **Devolver como**, escolha:
+   - **Pix, Dinheiro, Crédito ou Débito:** o app lança uma **saída** no caixa de hoje.
+   - **Crédito do cliente:** o valor fica de saldo para a cliente usar depois e **não mexe no caixa**.
+5. Escreva o **motivo** (de 3 a 200 letras). Ele fica registrado.
+6. Toque em **Estornar** e confirme. **Não dá para desfazer.**
+
+- Dá para estornar **mais de uma vez** o mesmo fechamento, até chegar ao total. Quando chegar, ele passa a aparecer como **Estornado**.
+- O atendimento continua na agenda como realizado.
+- A **comissão** da equipe também é devolvida na mesma proporção. Se a comissão já tinha sido paga, o saldo da profissional fica **negativo** e é descontado no próximo pagamento. *(Regra ainda a confirmar com o Celso.)*
+- Fez errado? Não apague nada: fale com o Celso.
 
 ---
 
