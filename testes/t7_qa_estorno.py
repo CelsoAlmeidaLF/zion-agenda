@@ -359,7 +359,7 @@ async def main():
     print('  [info] a11y passo1:', a, flush=True)
     T('Q7a', '360 px: dialogo cabe na tela sem rolagem horizontal; radiogroup com 5 opcoes e uma marcada; live region do saldo presente (visualmente oculta)',
       a['sw']<=a['vw'] and a['dlgW']<=a['vw'] and len(a['radios'])==5 and a['radios'].count('true')==1 and a['sr'] and a['modal'], a)
-    T('Q7b', '360 px: "Usar o maximo" (botao novo) com alvo de toque >= 40 px (padrao do projeto)', not [x for x in a['pequenos'] if x['nome'].startswith('Usar')], a['pequenos'], conhecido='QA-B-06')
+    T('Q7b', '360 px: "Usar o maximo" (botao novo) com alvo de toque >= 40 px (padrao do projeto)', not [x for x in a['pequenos'] if x['nome'].startswith('Usar')], a['pequenos'])
     live = await p.js("""(()=>{const i=dlg.querySelector('#eVal');i.value='100,00';i.dispatchEvent(new Event('input',{bubbles:true}));const durante=dlg.querySelector('#eSaldoLive').textContent;
       i.dispatchEvent(new Event('change',{bubbles:true}));return {durante,depois:dlg.querySelector('#eSaldoLive').textContent,visivel:dlg.querySelector('#eSaldo').textContent}})()""")
     T('Q7i', 'leitor de tela: a live region so anuncia o saldo ao confirmar a edicao (change), nao a cada tecla; texto igual ao visivel (R$ 46,00)', live['durante']=='' and live['depois']==live['visivel'] and 'R$ 46,00' in live['depois'], live)

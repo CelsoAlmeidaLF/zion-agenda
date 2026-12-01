@@ -270,7 +270,7 @@ dialog::backdrop{background:var(--overlay)}
 .est-resumo .it::first-letter{text-transform:uppercase}
 .est-resumo .it b{display:block;margin-top:2px;font-size:16px;font-weight:900;color:var(--text-primary);font-variant-numeric:tabular-nums}
 .est-resumo .sep{display:none}
-.est-valor .link{min-height:36px;padding:0 4px}
+.est-valor .link{min-height:44px;padding:0 8px;margin-right:-8px}
 .est-input{position:relative}
 .est-input input{width:100%;padding-right:48px;font-size:22px;font-weight:900;border-color:var(--color-brand);font-variant-numeric:tabular-nums}
 .est-input svg.i{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--text-muted);pointer-events:none}
