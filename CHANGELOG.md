@@ -17,6 +17,13 @@ História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." At�
 - Esquema de dados **v3**: `fechamentos[].estornos` e o status `estornado`. Backup antigo (v1 ou v2, sem `estornos`) importa normalmente e ganha a lista vazia. Um backup v3 não abre em versão anterior do app (recusado como "versão mais nova"), em vez de perder estornos em silêncio.
 - Testes novos em `testes/t6_estorno.py`.
 
+### Correções da validação de QA (QA-B-01 a 05)
+- **Duas abas (QA-B-05):** toda gravação leva um contador de revisão. Se outra aba gravou antes, a gravação é recusada, os dados são recarregados e o app avisa "Os dados foram alterados em outra aba. A tela foi atualizada; refaça a operação."; a aba parada também recarrega sozinha pelo evento `storage`. Vale para toda escrita. O contador fica só no armazenamento, não no backup exportado.
+- **Valores digitados (QA-B-02/03):** "73.5" é 73,50 (ponto único com 1 ou 2 casas é decimal); ponto só é milhar em grupos de 3 ("1.234", "1.234,56"); "73,00,5", "1e2" e letras são inválidos (antes viravam 73,01, 12 e 0).
+- **Confirmar estorno (QA-B-04):** trava de reentrada; dois envios seguidos gravam um estorno só.
+- **Comissão do estorno parcial (QA-B-01):** rateio por profissional, com arredondamento acumulado sobre o total já estornado (desvio de no máximo meio centavo do proporcional exato); o total devolvido continua exato.
+- **Cópia antes da migração:** ao abrir dados v1/v2, o texto original é guardado em `zion-agenda.bak` antes de migrar para a v3.
+
 ## [0.2.0] — 2026-11-26
 
 Versão de correção após a análise das agendas. Foco: não perder dados, segurança básica e acessibilidade.

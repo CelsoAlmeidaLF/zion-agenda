@@ -16,6 +16,7 @@ Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 4. Pronto. Guarde os últimos backups, não só o mais novo.
 
 - Se passar de 7 dias sem backup, o app mostra um aviso no alto da tela com o botão **Exportar backup**.
+- **Backup feito a partir da versão 0.3.0 não abre em versão anterior do app** (ele é recusado como "versão mais nova"). Se for trocar de celular, use a mesma versão ou mais nova nos dois.
 - **O arquivo não tem senha.** Quem abrir o arquivo vê nomes, telefones e valores dos clientes. Guarde-o como guardaria o caderno de clientes e não envie para outras pessoas.
 
 ---
@@ -74,6 +75,7 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 ## Outros avisos que podem aparecer
 
 - **"Não foi possível salvar no aparelho"**: a última alteração foi desfeita. Exporte um backup na hora e avise o Celso. Pode ser falta de espaço.
-- **Cópia automática:** antes de importar um backup, o app guarda uma cópia dos dados atuais. Se ela existir, o menu mostra **Baixar cópia automática**.
+- **"Os dados foram alterados em outra aba"**: o app estava aberto em duas abas e a outra gravou primeiro. A tela já foi atualizada; refaça a operação. Prefira usar uma aba só.
+- **Cópia automática:** antes de importar um backup (e antes de atualizar os dados para a versão 0.3.0), o app guarda uma cópia dos dados atuais. Se ela existir, o menu mostra **Baixar cópia automática**.
 
 Dúvidas: fale com o Celso.
