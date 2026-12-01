@@ -31,16 +31,16 @@ def com(fid_expr="F"):
       return out}})()"""
 
 def ref_rateio(recebido, total, estornos):
-    """Referencia independente (Fraction + arredondamento half-up acumulado) do que cada profissional devolve em cada estorno.
+    """Referencia independente (Fraction + arredondamento half-up) do que cada profissional devolve em cada estorno.
+    Regra RN-10: devolvido acumulado de cada profissional = round(recebido x estornado acumulado / total), menos o ja devolvido.
     recebido: {prof: centavos}; total e estornos em centavos. Devolve lista de {prof: centavos} por estorno."""
     def arred(x): return int(x + Fraction(1, 2)) if x >= 0 else -int(-x + Fraction(1, 2))
-    saldo, dev, out = total, {k: 0 for k in recebido}, []
+    saldo, estornado, dev, out = total, 0, {k: 0 for k in recebido}, []
     for v in estornos:
-        passo, acum, feito = {}, 0, 0
+        estornado += v
+        passo = {}
         for k, r in recebido.items():
-            if v == saldo: d = r - dev[k]
-            else:
-                acum += r; ate = arred(Fraction(acum * v, total)); d = ate - feito; feito = ate
+            d = r - dev[k] if v == saldo else arred(Fraction(r * estornado, total)) - dev[k]
             d = min(d, r - dev[k]); passo[k] = d; dev[k] += d
         saldo -= v; out.append(passo)
     return out

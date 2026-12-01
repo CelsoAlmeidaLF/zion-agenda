@@ -109,6 +109,8 @@ async def main():
         est = await p.js("({ver:document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,rescue:document.querySelectorAll('[data-act^=rescue]').length,v:db.v,keys:Object.keys(localStorage).sort(),bruto:localStorage.getItem('zion-agenda.v1')===null?null:JSON.parse(localStorage.getItem('zion-agenda.v1')).v})")
         T('M4', f'app novo abre direto na v0.3.0 ({aberturas} abertura), sem tela de recuperacao nem bloqueio; esquema em memoria v3', est['ver'] == 'ZION Agenda v0.3.0' and not est['locked'] and est['rescue'] == 0 and est['v'] == 3, est)
         T('M4b', 'abrir nao grava: no disco o esquema continua v2 ate a primeira alteracao (a leitura so migra em memoria)', est['bruto'] == 2, est['bruto'])
+        bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
+        T('M4c', 'cache v0.3.0 faz copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v2 byte a byte (motivo migracao-esquema-v2)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v2', (bak or {}).get('motivo'))
         # ---- dados identicos (so o campo estornos novo)
         db_mem = json.loads(await p.js("JSON.stringify(db)"))
         difs = []

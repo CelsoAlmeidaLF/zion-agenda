@@ -108,7 +108,7 @@ async def main():
         if errs: viol.append((it, errs[:3], {kk: r[kk] for kk in ('totC', 'cuts', 'rec', 'passos')}))
     T('Q1', f'dinheiro: {nproc} cenarios aleatorios (itens/comissoes/desconto/gorjeta, 1 a 7 parciais, com e sem comissao ja paga): soma dos estornos = total, caixa = total, comissao devolvida = recebida, sem passo negativo', nproc >= 300 and not viol, viol[:2])
     print(f'  [info] Q1: desvio maximo da comissao devolvida em relacao ao exato proporcional, no meio dos parciais: {maxdev[0]:.2f} centavo(s); {len(deriva)} casos acima de 1 centavo', flush=True)
-    T('Q1b', 'comissao devolvida em cada parcial fica a no maximo 1 centavo do valor proporcional exato (RN-10: arredondamento acumulado)', not deriva, deriva[:3], conhecido='QA-B-01')
+    T('Q1b', 'comissao devolvida em cada parcial fica a no maximo 1 centavo do valor proporcional exato (RN-10: arredondamento acumulado)', not deriva, deriva[:3])
 
     # saldo do profissional com comissao paga: fica negativo igual ao pago, e some no proximo pagamento
     r = await p.js("""(()=>{db=emptyDb();"""+SETUP.split('(()=>{db=emptyDb();')[1].replace('return 1})()','')+"""
@@ -217,10 +217,17 @@ async def main():
         tabela[txt] = v
     print('  [info] parseMoney:', tabela, flush=True)
     T('Q5a', 'valor digitado: "73,00" "73,5" " 73,00 " "R$ 73,00" "1.000,00" "7 3,00" interpretados certo; "abc"/vazio/"0,001" viram 0 (recusados a jusante); "-10" negativo (recusado a jusante)',
-      tabela['73,00']==73 and tabela['73,5']==73.5 and tabela[' 73,00 ']==73 and tabela['R$ 73,00']==73 and tabela['1.000,00']==1000 and tabela['abc']==0 and tabela['']==0 and tabela['0,001']==0 and tabela['-10']==-10, tabela)
+      tabela['73,00']==73 and tabela['73,5']==73.5 and tabela[' 73,00 ']==73 and tabela['R$ 73,00']==73 and tabela['1.000,00']==1000 and tabela['abc'] is None and tabela['']==0 and tabela['0,001']==0 and tabela['-10']==-10, tabela)
     T('Q5b', 'ponto digitado como decimal ("73.5", "7.3") NAO pode virar 735,00 / 73,00 em silencio (parseMoney trata ponto como milhar)',
-      tabela['73.5'] in (73.5, None) or tabela['73.5']!=735, {k: tabela[k] for k in ('73.50', '73.5', '7.3')}, conhecido='QA-B-02')
-    T('Q5b2', 'entrada malformada "73,00,5" nao pode ser aceita como 73,01, nem "1e2" como 12', tabela['73,00,5'] is None or tabela['73,00,5']!=73.01 and tabela['1e2']!=12, {k: tabela[k] for k in ('73,00,5', '1e2')}, conhecido='QA-B-03')
+      tabela['73.5']==73.5 and tabela['73.50']==73.5 and tabela['7.3']==7.3, {k: tabela[k] for k in ('73.50', '73.5', '7.3')})
+    T('Q5b2', 'entrada malformada "73,00,5" nao pode ser aceita como 73,01, nem "1e2" como 12', tabela['73,00,5'] is None and tabela['1e2'] is None, {k: tabela[k] for k in ('73,00,5', '1e2')})
+
+    esp = {'1.234,56': 1234.56, '1234,56': 1234.56, '73,5': 73.5, '73.5': 73.5, '73.50': 73.5, '1.234': 1234, '1.234.567': 1234567, '73': 73, 'R$ 1.234,56': 1234.56, '-10': -10, ',5': 0.5}
+    inval = ['73,00,5', '1e2', '1E2', 'abc', '12.34.56', '1.2345', '1234.567,8', '73.', '7 3,00', '1,2,3', '٧٣', '０,５', '1.234,5,6', '0x10', 'Infinity']
+    bad = {t: await p.js(f"parseMoney({json.dumps(t)})") for t in inval}
+    got = {t: await p.js(f"parseMoney({json.dumps(t)})") for t in esp}
+    T('Q5q', 'parseMoney: formato brasileiro e ponto decimal unico (1-2 casas) aceitos; milhar so em grupos de 3; varias virgulas, expoente, letras e outros formatos invalidos (NaN)',
+      all(got[t] == v for t, v in esp.items()) and all(v is None for v in bad.values()), {'aceitos': got, 'invalidos': bad})
 
     # vazio / acima / zero / motivo so com espacos / XSS no motivo
     await abre()
@@ -240,7 +247,7 @@ async def main():
     # duplo envio do passo 2 (programatico: dois requestSubmit na mesma tarefa) -> NAO pode estornar em dobro
     await p.js("(()=>{const f=dlg.querySelector('form');f.requestSubmit();f.requestSubmit();return 1})()"); await asyncio.sleep(0.4)
     r = await p.js(estado)
-    T('Q5i', 'DUPLO ENVIO no passo 2 (dois submits na mesma tarefa, 73,00 parcial): grava UM estorno so (sem estorno em dobro). Nao reproduzivel com clique/Enter reais (Q5n, Q5o): so envio sintetico', r['n']==1 and not r['open'], r, conhecido='QA-B-04')
+    T('Q5i', 'DUPLO ENVIO no passo 2 (dois submits na mesma tarefa, 73,00 parcial): grava UM estorno so (sem estorno em dobro). Nao reproduzivel com clique/Enter reais (Q5n, Q5o): so envio sintetico', r['n']==1 and not r['open'], r)
     dup_msg = r
     # xss: nada executou e esta escapado em todas as telas
     ok = await p.js("""(()=>{const out={};for(const rota of ['#/comandas','#/caixa','#/equipe','#/cliente/c1','#/cliente/c1?tab=conta']){location.hash=rota;}
@@ -307,13 +314,29 @@ async def main():
     F = await p.js("(()=>{window.F=__fech({desc:15,gorj:11,novoDia:false});save();return F})()")
     b = await novo(base)
     # aba B carrega o estado atual (com o fechamento) e fica parada
-    okb = await b.js("db.fechamentos.length===1")
+    okb = await b.js("(()=>{window.__velho=JSON.stringify(db);window.__revVelha=revCarregada;return db.fechamentos.length===1})()")
     await p.js("estornar(F,{valor:100,forma:'pix',motivo:'Aba A estorna 100'});save();1")
-    # aba B (velha) estorna mais 100, achando que o saldo ainda e 146
-    rb = await b.js("(()=>{try{estornar(db.fechamentos[0].id,{valor:100,forma:'dinheiro',motivo:'Aba B estorna 100'});save();return 'gravou'}catch(e){return e.message}})()")
-    final = await p.js("(()=>{const raw=JSON.parse(localStorage.getItem('zion-agenda.v1'));const f=raw.fechamentos[0];return {estornos:f.estornos.map(e=>e.valor),saidas:raw.movimentos.filter(m=>m.cat==='Estorno').map(m=>m.valor),status:f.status}})()")
-    T('Q6', 'DUAS ABAS: A estorna 100 e B (aberta antes, sem recarregar) estorna 100 do mesmo fechamento de 146. O app precisa impedir (saldo 46) ou, no minimo, nao perder o estorno da aba A',
-      okb and (rb!='gravou' or (sum(final['estornos'])<=146 and len(final['estornos'])==2)), {'aba B': rb, 'gravado': final}, conhecido='QA-B-05')
+    # aba B ja recebeu o evento storage e recarregou sozinha: tentar estornar 100 de novo e barrado pela regra (saldo 46)
+    rb0 = await b.js("(()=>{try{estornar(db.fechamentos[0].id,{valor:100,forma:'dinheiro',motivo:'Aba B estorna 100'});return save()?'gravou':'recusou'}catch(e){return e.message}})()")
+    T('Q6a', 'DUAS ABAS: B recarregou sozinha (evento storage) e ja mostra o estorno de A; estornar 100 de novo e barrado pelo saldo (46,00)', 'máximo' in rb0 and await b.js("db.fechamentos[0].estornos.length")==1, rb0)
+    # aba B SEM receber o evento (dados e revisao velhos, como aba congelada): o save() e recusado, B recarrega e avisa
+    rb = await b.js("""(()=>{db=JSON.parse(window.__velho);revCarregada=window.__revVelha;
+      try{estornar(db.fechamentos[0].id,{valor:100,forma:'dinheiro',motivo:'Aba B estorna 100'});const ok=save();return ok?'gravou':'recusou'}catch(e){return e.message}})()""")
+    final = await p.js("(()=>{const raw=JSON.parse(localStorage.getItem('zion-agenda.v1'));const f=raw.fechamentos[0];return {estornos:f.estornos.map(e=>e.valor),saidas:raw.movimentos.filter(m=>m.cat==='Estorno').map(m=>m.valor),status:f.status,rev:raw.rev}})()")
+    estB = await b.js("({estornos:db.fechamentos[0].estornos.map(e=>e.valor),aviso:document.querySelector('#toast').textContent,saidas:db.movimentos.filter(m=>m.cat==='Estorno').length})")
+    T('Q6', 'DUAS ABAS: B com dados velhos tenta estornar 100 do mesmo fechamento de 146: a gravacao de B e recusada, so o estorno de A fica gravado, B recarrega e avisa',
+      okb and rb=='recusou' and final['estornos']==[100] and len(final['saidas'])==1 and estB['estornos']==[100] and estB['saidas']==1
+      and estB['aviso']=='Os dados foram alterados em outra aba. A tela foi atualizada; refaça a operação.', {'aba B': rb, 'gravado': final, 'aba B depois': estB})
+    # depois de recarregada, B consegue gravar normalmente (46 de saldo) e A, parada, e atualizada pelo evento storage
+    rb2 = await b.js("(()=>{try{estornar(db.fechamentos[0].id,{valor:46,forma:'pix',motivo:'Aba B refaz'});return save()?'gravou':'recusou'}catch(e){return e.message}})()")
+    await p.esperar("db.fechamentos[0].estornos.length===2")
+    ea = await p.js("({n:db.fechamentos[0].estornos.length,st:db.fechamentos[0].status})")
+    T('Q6b', 'DUAS ABAS: apos o aviso, B refaz (46,00) e grava; A (parada) recebe o evento storage e recarrega sozinha (2 estornos, Estornado)', rb2=='gravou' and ea=={'n':2,'st':'estornado'}, {'aba B': rb2, 'aba A': ea})
+    # toda escrita (nao so estorno): A fica com a revisao velha (como se o evento storage nao tivesse chegado) e tenta lancar um movimento
+    r = await p.js("""(()=>{const n0=db.movimentos.length;revCarregada-=1;
+      try{tx(()=>db.movimentos.push({id:'zz2',data:today(),hora:'10:01',tipo:'entrada',cat:'Entrada',titulo:'A lanca',desc:'',valor:7,forma:'pix'}));return {r:'gravou'}}
+      catch(e){return {r:e.message,n0,n1:db.movimentos.length,gravado:JSON.parse(localStorage.getItem('zion-agenda.v1')).movimentos.some(m=>m.id==='zz2')}}})()""")
+    T('Q6c', 'DUAS ABAS: qualquer escrita (tx, nao so estorno) em dados velhos e recusada com o aviso e nao grava por cima', r['r'].startswith('Os dados foram alterados em outra aba') and not r['gravado'], r)
     await b.cmd('Page.close') if False else None
 
     # ------------------------------------------------------------------ Q7: acessibilidade e 360 px

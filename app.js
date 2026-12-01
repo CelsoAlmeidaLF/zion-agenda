@@ -47,7 +47,20 @@ function maskTel(v) {
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 const formaNome = k => esc(FORMAS[k]?.nome ?? '');
-const parseMoney = v => { const n = Number(String(v).replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')); return isFinite(n) ? fromC(toC(n)) : NaN; };
+/* Valor digitado -> número em reais (2 casas). Vazio vale 0; texto fora do formato vale NaN (nunca adivinha).
+   Aceita: "1.234,56", "1234,56", "73,5" (vírgula decimal, ponto só como milhar em grupos de 3), "1.234" (milhar completo)
+   e um único ponto decimal sem vírgula com 1 ou 2 casas ("73.5", "73.50"). Sinal "-" e prefixo "R$" são tolerados. */
+function parseMoney(v) {
+  const s = String(v ?? '').trim().replace(/^(-?)\s*R\$\s*/i, '$1');
+  if (s === '') return 0;
+  let n;
+  if (/^-?(\d{1,3}(\.\d{3})+|\d*),\d+$/.test(s)) n = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) n = s.replace(/\./g, '');
+  else if (/^-?(\d+|\d*\.\d{1,2})$/.test(s)) n = s;
+  else return NaN;
+  n = Number(n);
+  return isFinite(n) ? fromC(toC(n)) : NaN;
+}
 const ICON = {
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
   prev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
@@ -97,6 +110,9 @@ const BAK_KEY = 'zion-agenda.bak';  // cópia automática antes de operações d
 const META_KEY = 'zion-agenda.meta';
 const RESCUE_PREFIX = 'zion-agenda.corrompido.';
 let db;
+let revCarregada = 0;   // revisão dos dados que ESTA aba carregou/gravou por último (proteção contra duas abas, QA-B-05)
+let conflitoAba = false; // o último save() foi recusado porque outra aba gravou antes
+const MSG_OUTRA_ABA = 'Os dados foram alterados em outra aba. A tela foi atualizada; refaça a operação.';
 let locked = null;       // {motivo, raw, erro, resgate}: leitura falhou, gravações bloqueadas (B-03)
 let saveFailed = false;  // última gravação falhou (B-06)
 let oldPendente = false; // chave antiga ainda a remover
@@ -228,7 +244,10 @@ function guardarResgate(raw) {
     return k;
   } catch { return null; }
 }
+/* Revisão gravada junto com os dados (campo "rev" só no localStorage: não entra no db em memória nem no backup exportado). */
+function revDe(raw) { try { const r = JSON.parse(raw)?.rev; return Number.isInteger(r) && r >= 0 ? r : 0; } catch { return 0; } }
 function bloquear(motivo, raw, erro) {
+  revCarregada = raw !== null ? revDe(raw) : 0;
   db = emptyDb();
   locked = {motivo, raw, erro: erro ? erro.message : '', resgate: raw !== null ? guardarResgate(raw) : null};
 }
@@ -243,16 +262,42 @@ function load() {
     raw = localStorage.getItem(KEY);
     if (raw === null) { raw = localStorage.getItem(OLD_KEY); chave = OLD_KEY; }
   } catch { bloquear('storage', null); return; }
-  if (raw === null) { db = emptyDb(); return; } // primeira abertura: base vazia
-  try { db = validarDb(JSON.parse(raw)); } catch (e) { bloquear('dados', raw, e); return; }
+  if (raw === null) { db = emptyDb(); revCarregada = 0; return; } // primeira abertura: base vazia
+  let bruto;
+  try { bruto = JSON.parse(raw); db = validarDb(bruto); } catch (e) { bloquear('dados', raw, e); return; }
+  revCarregada = chave === KEY ? revDe(raw) : 0;
+  // Antes de migrar o esquema (v1/v2 -> v3) guarda o texto original em zion-agenda.bak (uma vez: não repete se a cópia já é esta)
+  if (chave === KEY && bruto.v < SCHEMA) {
+    let jaTem = false;
+    try { jaTem = JSON.parse(localStorage.getItem(BAK_KEY))?.dados === raw; } catch { /* sem cópia legível: grava */ }
+    if (!jaTem) backupAutomatico(`migracao-esquema-v${bruto.v}`, raw);
+  }
   if (chave === OLD_KEY) { // T-04: ler, gravar na nova, conferir; só então remover a antiga (no próximo save bem-sucedido)
     oldPendente = true;
     if (save()) backupAutomatico('migracao-chave-antiga', raw);
   }
 }
+/* Duas abas (QA-B-05): cada gravação leva um contador de revisão. Se o armazenamento já está numa revisão diferente da que
+   esta aba carregou, outra aba gravou antes: recusa, recarrega os dados e avisa (nunca sobrescreve em silêncio). */
+function gravarBase(dados) {
+  const atual = localStorage.getItem(KEY);
+  if (atual !== null && revDe(atual) !== revCarregada) return false;
+  const prox = revCarregada + 1;
+  localStorage.setItem(KEY, JSON.stringify({...dados, rev: prox}));
+  revCarregada = prox;
+  return true;
+}
+function recarregarDeOutraAba() {
+  locked = null; oldPendente = false;
+  load();
+  if (typeof renderSafe === 'function' && $('#view')) renderSafe();
+}
 function save() {
+  conflitoAba = false;
   if (locked) { saveFailed = true; renderAlertas(); return false; }
-  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { saveFailed = true; renderAlertas(); return false; }
+  try {
+    if (!gravarBase(db)) { conflitoAba = true; recarregarDeOutraAba(); saveFailed = false; renderAlertas(); toast(MSG_OUTRA_ABA); return false; }
+  } catch { saveFailed = true; renderAlertas(); return false; }
   saveFailed = false;
   if (oldPendente) { try { localStorage.removeItem(OLD_KEY); oldPendente = false; } catch { /* tenta de novo no próximo save */ } }
   renderAlertas();
@@ -263,7 +308,9 @@ function tx(fn) {
   const antes = JSON.stringify(db);
   let r;
   try { r = fn(); } catch (e) { db = JSON.parse(antes); throw e; }
-  if (!save()) { db = JSON.parse(antes); throw Object.assign(new Error('Não foi possível salvar no aparelho. A alteração NÃO foi feita.'), {falhaGravacao: true}); }
+  if (!save()) {
+    if (conflitoAba) throw Object.assign(new Error(MSG_OUTRA_ABA), {falhaGravacao: true}); // db já é o recarregado da outra aba: não desfazer por cima
+    db = JSON.parse(antes); throw Object.assign(new Error('Não foi possível salvar no aparelho. A alteração NÃO foi feita.'), {falhaGravacao: true}); }
   return r;
 }
 const byId = (col, id) => db[col].find(x => x.id === id);
@@ -398,20 +445,18 @@ function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
   if (zera) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
   if (forma === 'conta') db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `${ref} · ${motivo}`.slice(0, 300), por: autor(), valor, forma: 'conta'});
   else db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Estorno', titulo: ref, desc: motivo, valor, forma});
-  // Comissão [A CONFIRMAR]: estorna na proporção (valor estornado / total) do que cada profissional recebeu neste fechamento,
-  // com arredondamento acumulado (o resto cai no último). No estorno que zera o fechamento, cada um devolve exatamente o que ainda falta.
+  // Comissão [A CONFIRMAR]: estorna na proporção (estornado acumulado / total) do que cada profissional recebeu neste fechamento,
+  // com arredondamento acumulado POR PROFISSIONAL (desvio de no máximo meio centavo do exato). No estorno que zera o fechamento, cada um devolve exatamente o que ainda falta.
   const recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
   for (const c of db.comissoes) {
     if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
     else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
   }
-  const totC = toC(f.total);
-  let acum = 0, feito = 0;
+  const totC = toC(f.total), estC = estornadoC(f); // estC já inclui este estorno
   for (const [profId, recC] of recebido) {
     const falta = recC - (devolvido.get(profId) || 0);
-    let dC;
-    if (zera) dC = falta;
-    else { acum += recC; const ate = rateio(acum, vC, totC); dC = ate - feito; feito = ate; }
+    // devolvido acumulado = round(recebido × estornado acumulado / total); devolve só a diferença para o que já foi devolvido
+    let dC = zera ? falta : rateio(recC, estC, totC) - (devolvido.get(profId) || 0);
     dC = Math.min(dC, falta);
     if (dC > 0) db.comissoes.push({id: uid(), profId, data, hora, desc: ref, ref, cliente: cli.nome, valor: -fromC(dC)});
   }
@@ -1244,10 +1289,12 @@ document.addEventListener('submit', e => {
       }
       case 'credito': tx(() => addCreditoCliente(f.dataset.id, parseMoney(v('valor')), v('forma'))); closeDlg(); render(); toast('Crédito adicionado'); break;
       case 'estorno': {
+        if (f.dataset.passo === 'confirma' && f.dataset.enviando) return; // QA-B-04: trava de reentrada (dois submits seguidos)
         const dados = {valor: parseMoney(v('valor')), forma: v('forma'), motivo: v('motivo')};
         const pl = planejarEstorno(f.dataset.id, dados); // valida tudo antes de pedir a confirmação
         if (f.dataset.passo !== 'confirma') { estPasso(f, 'confirma', pl); return; } // passo 2: conferir dentro do diálogo
-        tx(() => estornar(f.dataset.id, dados));
+        f.dataset.enviando = '1'; dlg.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = true; });
+        tx(() => estornar(f.dataset.id, dados)); // a trava só cai se falhar; em caso de sucesso o diálogo fecha
         closeDlg(); render(); toast(`Estorno de ${brl(fromC(pl.vC))} registrado`); break;
       }
       case 'receber': tx(() => receberPendente(f.dataset.id, v('forma'))); closeDlg(); render(); toast('Fechamento quitado'); break;
@@ -1259,6 +1306,7 @@ document.addEventListener('submit', e => {
       }
     }
   } catch (er) {
+    if (f.dataset.enviando) { delete f.dataset.enviando; dlg.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = false; }); }
     if (er.falhaGravacao) toast(er.message); // B-06: falha de gravação nunca passa em silêncio (e há o aviso fixo no topo)
     if (kind === 'fechar') $('#fErr').textContent = er.message; else dlgErr(er.message, er.campo);
   }
@@ -1314,10 +1362,12 @@ async function restaurar(file) {
   }
   const reverter = () => {
     db = dbAntes; locked = lockAntes;
-    try { if (lockAntes && lockAntes.raw != null) localStorage.setItem(KEY, lockAntes.raw); else if (!lockAntes) localStorage.setItem(KEY, JSON.stringify(dbAntes)); } catch { /* o backup automático e o resgate continuam guardados */ }
+    try { if (lockAntes && lockAntes.raw != null) { localStorage.setItem(KEY, lockAntes.raw); revCarregada = revDe(lockAntes.raw); } else if (!lockAntes) { revCarregada = revDe(localStorage.getItem(KEY)); gravarBase(dbAntes); } } catch { /* o backup automático e o resgate continuam guardados */ }
   };
   db = novo; locked = null;
-  if (!save()) { reverter(); throw new Error('Não foi possível salvar o backup no aparelho. A base anterior foi mantida.'); }
+  if (!save()) {
+    if (conflitoAba) throw new Error(MSG_OUTRA_ABA); // os dados já foram recarregados da outra aba: nada a reverter
+    reverter(); throw new Error('Não foi possível salvar o backup no aparelho. A base anterior foi mantida.'); }
   try { filtroProfs = null; detailSel = null; render(); }
   catch (er) { console.error(er); reverter(); renderSafe(); throw new Error('O backup não pôde ser exibido. A base anterior foi restaurada.'); }
   toast('Backup restaurado');
@@ -1343,7 +1393,7 @@ function carregarDemo() {
   }
   const antes = db;
   try { seed(); if (!save()) throw new Error('save'); filtroProfs = null; detailSel = null; renderSafe(); toast('Dados de exemplo carregados'); }
-  catch (er) { db = antes; toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.'); }
+  catch (er) { if (!conflitoAba) db = antes; toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.'); }
 }
 
 /* ---------- PWA ---------- */
@@ -1355,6 +1405,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 /* ---------- boot ---------- */
 load();
+/* QA-B-05: outra aba gravou -> esta recarrega (a aba parada não fica com dados velhos nem sobrescreve depois) */
+addEventListener('storage', e => {
+  if (e.storageArea !== localStorage || e.key !== KEY || e.newValue === null || locked) return;
+  if (revDe(e.newValue) === revCarregada) return;
+  recarregarDeOutraAba();
+  toast('Dados atualizados: outra aba fez uma alteração.');
+});
 addEventListener('hashchange', renderSafe);
 let lastWide = isWide(), lastHour = hourPx();
 addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
