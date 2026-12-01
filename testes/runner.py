@@ -3,7 +3,7 @@ import os, subprocess, sys, time
 from pathlib import Path
 import lib as E
 
-ARQS = ['t1_dados.py', 't2_agenda.py', 't3_ui.py', 't4_sw.py', 't5_atualizacao.py', 't6_estorno.py', 't7_qa_estorno.py', 't8_migracao_v020.py']
+ARQS = ['t1_dados.py', 't2_agenda.py', 't3_ui.py', 't4_sw.py', 't5_atualizacao.py', 't6_estorno.py', 't7_qa_estorno.py', 't8_migracao_v020.py', 't9_reteste_rev_parsemoney.py']
 
 def main():
     sel = sys.argv[1:] or ARQS
