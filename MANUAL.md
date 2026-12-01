@@ -57,12 +57,12 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 
 1. Abra a **comanda** do cliente (ou a ficha dele, na aba **Fechamentos**) e toque em **Estornar** no fechamento.
 2. Confira o resumo: **Total**, **já estornado** e **máximo** que ainda dá para devolver.
-3. Em **Valor a estornar**, deixe o valor que veio ou **troque** pelo que será devolvido (de R$ 0,01 até o máximo).
+3. Em **Valor a estornar**, deixe o valor que veio ou **troque** pelo que será devolvido (de R$ 0,01 até o máximo). Abaixo do campo o app mostra **quanto sobra de saldo** no fechamento. Para voltar ao valor total, toque em **Usar o máximo**.
 4. Em **Devolver como**, escolha:
    - **Pix, Dinheiro, Crédito ou Débito:** o app lança uma **saída** no caixa de hoje.
    - **Crédito do cliente:** o valor fica de saldo para a cliente usar depois e **não mexe no caixa**.
 5. Escreva o **motivo** (de 3 a 200 letras). Ele fica registrado.
-6. Toque em **Estornar** e confirme. **Não dá para desfazer.**
+6. Toque em **Revisar estorno**. A tela mostra valor, forma, motivo e o saldo que sobra. Se estiver certo, toque em **Confirmar estorno**; para corrigir algo, toque em **Voltar e editar**. **Depois de confirmar, não dá para desfazer.**
 
 - Dá para estornar **mais de uma vez** o mesmo fechamento, até chegar ao total. Quando chegar, ele passa a aparecer como **Estornado**.
 - O atendimento continua na agenda como realizado.

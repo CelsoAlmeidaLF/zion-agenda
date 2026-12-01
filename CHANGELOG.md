@@ -8,7 +8,9 @@ Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da anál
 História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." Até aqui o fechamento era definitivo.
 
 ### Estorno de fechamento
-- Novo botão **Estornar** em fechamento pago (na comanda e na ficha do cliente, aba Fechamentos), com diálogo de valor editável, forma de devolução e motivo (3 a 200 caracteres), resumo "Total · já estornado · máximo" e confirmação final.
+- Novo botão **Estornar** em fechamento pago (na comanda e na ficha do cliente, aba Fechamentos), com diálogo de valor editável, forma de devolução e motivo (3 a 200 caracteres), resumo "Total · já estornado · máximo" e confirmação final **dentro do próprio diálogo** (passo "Revisar estorno" e depois "Confirmar estorno", sem `confirm()` do navegador).
+- Valor editável com o máximo à vista, botão "Usar o máximo" e o saldo que sobra calculado a cada tecla. A forma de devolução é um grupo de opções acessível (setas do teclado) com a explicação do "Crédito do cliente" (vira saldo, não sai do caixa). Selos "Estornado" e "Estorno parcial R$ X" com ícone e contraste AA, e uma linha por estorno com data, forma e motivo.
+- Ajustes de interface: no celular o foco inicial dos diálogos vai para o título (o teclado não abre sozinho); nome de cliente longo não estoura mais a comanda em 360 px.
 - Estorno total ou parcial, com vários parciais até zerar. O fechamento vira **Estornado** quando a soma chega ao total; a comanda mostra "Estornado" ou "Estorno parcial R$ X". Os agendamentos mantêm o status.
 - Pix, dinheiro, crédito e débito lançam **saída** no caixa do dia (categoria "Estorno"); **Crédito do cliente** lança crédito positivo na conta corrente, sem mexer no caixa.
 - Comissão estornada proporcionalmente por profissional, em centavos e sem perder centavo (RN-10, **a confirmar com o Celso**; ver REGRAS.md).

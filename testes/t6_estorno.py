@@ -178,17 +178,45 @@ async def main():
     await p.js("window.__c0=__confirms.length");  await p.js("document.querySelector('[data-act=estornar]').focus();document.querySelector('[data-act=estornar]').click()"); await asyncio.sleep(0.4)
     r = await p.js("""(()=>{const f=dlg.querySelector('form'),v=f.elements.valor;return {open:dlg.open,titulo:dlg.querySelector('h2').textContent,valor:v.value,forma:f.elements.forma.value,motivoReq:f.elements.motivo.required,max:f.elements.motivo.maxLength,
       resumo:document.querySelector('#eResumo').textContent,aria:dlg.getAttribute('aria-labelledby')||dlg.getAttribute('aria-label')||'',scrollW:dlg.scrollWidth,clientW:dlg.clientWidth,vw:innerWidth,docW:document.documentElement.scrollWidth,
-      dentro:dlg.contains(document.activeElement),modal:dlg.matches(':modal'),sel:[...f.elements.forma.options].map(o=>o.value)}})()""")
+      dentro:dlg.contains(document.activeElement),modal:dlg.matches(':modal'),sel:[...dlg.querySelectorAll('[role=radio]')].map(o=>o.dataset.k)}})()""")
     dlg_dentro = r['dentro']
     T('E31a', 'dialogo abre com valor = saldo estornavel (146,00), forma original (pix), motivo obrigatorio com maxlength 200, modal e foco dentro dele',
       r['open'] and r['valor']=='146,00' and r['forma']=='pix' and r['motivoReq'] and r['max']==200 and dlg_dentro and r['modal'], r)
     T('E31b', 'resumo "Total R$ 146,00 · ja estornado R$ 0,00 · maximo R$ 146,00" e todas as formas (inclui Credito do cliente)',
       r['resumo']=='Total R$ 146,00 · já estornado R$ 0,00 · máximo R$ 146,00' and set(r['sel'])=={'pix','dinheiro','credito','debito','conta'}, r)
-    T('E31c', 'dialogo em 360 px sem estourar a largura', r['scrollW']<=r['clientW'] and r['docW']<=r['vw'], r)
+    T('E31c', 'dialogo em 360 px sem estourar a largura', r['scrollW']<=r['clientW'] and r['docW']<=360 and r['vw']==360, r)  # 360 literal: com estouro o innerWidth do emulador cresce junto
+    # clareza do valor editavel: maximo perto do campo, saldo recalculado a cada tecla, "usar o maximo"
+    async def digita(txt):
+        await p.js(f"(()=>{{const i=dlg.querySelector('[name=valor]');i.value={json.dumps(txt)};i.dispatchEvent(new Event('input',{{bubbles:true}}));return 1}})()")
+        return await p.js("({saldo:document.querySelector('#eSaldo').textContent,over:document.querySelector('#eSaldo').classList.contains('over')})")
+    r = await p.js("({aj:document.querySelector('#eValAjuda').textContent,sd:document.querySelector('#eSaldo').textContent,desc:dlg.querySelector('[name=valor]').getAttribute('aria-describedby'),max:!!document.querySelector('[data-act=est-max]')})")
+    T('E31d', 'valor editavel obvio: ajuda cita o maximo (R$ 146,00), saldo ja informado (estorno total), botao "Usar o maximo" e campo descrito por ajuda+saldo',
+      'Você pode editar' in r['aj'] and 'R$ 146,00' in r['aj'] and 'Estorno total' in r['sd'] and r['max'] and r['desc']=='eValAjuda eSaldo', r)
+    r1 = await digita('50,00'); r2 = await digita('999'); r3 = await digita('')
+    T('E31e', 'ao editar, mostra o saldo que fica (R$ 96,00), avisa quando passa do maximo (R$ 853,00 acima) e quando esta vazio',
+      r1['saldo']=='Saldo depois deste estorno: R$ 96,00' and not r1['over'] and r2['over'] and 'R$ 853,00' in r2['saldo'] and 'a partir de R$ 0,01' in r3['saldo'], [r1, r2, r3])
+    await p.js("document.querySelector('[data-act=est-max]').click()")
+    r = await p.js("({v:dlg.querySelector('[name=valor]').value,foco:document.activeElement.name,sd:document.querySelector('#eSaldo').textContent})")
+    T('E31f', '"Usar o maximo" volta o valor a 146,00, atualiza o saldo e devolve o foco ao campo', r['v']=='146,00' and r['foco']=='valor' and 'Estorno total' in r['sd'], r)
+    # forma: radiogroup acessivel (roving tabindex, setas) e ajuda do "Credito do cliente"
+    r = await p.js("""(()=>{const g=dlg.querySelector('[role=radiogroup]'),rs=[...g.querySelectorAll('[role=radio]')];return {nome:g.getAttribute('aria-labelledby'),n:rs.length,tab0:rs.filter(x=>x.tabIndex===0).length,chk:rs.filter(x=>x.getAttribute('aria-checked')==='true').map(x=>x.dataset.k),tabMarcado:rs.find(x=>x.tabIndex===0).dataset.k,
+      orig:rs.filter(x=>/Forma do pagamento/.test(x.textContent)).map(x=>x.dataset.k),ajuda:document.querySelector('#eFormaAjuda').textContent}})()""")
+    T('E31g', 'forma e radiogroup rotulado: 5 opcoes, so a marcada (pix = original) esta no tab order, original sinalizada', r['nome']=='eFormaLbl' and r['n']==5 and r['tab0']==1 and r['chk']==['pix'] and r['tabMarcado']=='pix' and r['orig']==['pix'], r)
+    await p.js("dlg.querySelector('[role=radio][tabindex=\"0\"]').focus()")
+    await p.cmd('Input.dispatchKeyEvent', type='keyDown', key='ArrowDown', code='ArrowDown', windowsVirtualKeyCode=40); await p.cmd('Input.dispatchKeyEvent', type='keyUp', key='ArrowDown', code='ArrowDown', windowsVirtualKeyCode=40)
+    r = await p.js("({foco:document.activeElement.dataset.k,chk:[...dlg.querySelectorAll('[role=radio][aria-checked=true]')].map(x=>x.dataset.k),oculto:dlg.querySelector('[name=forma]').value,tab0:[...dlg.querySelectorAll('[role=radio]')].filter(x=>x.tabIndex===0).length})")
+    T('E31h', 'seta move foco e selecao juntos (pix -> dinheiro), atualiza o campo oculto e mantem um unico item no tab order', r['foco']=='dinheiro' and r['chk']==['dinheiro'] and r['oculto']=='dinheiro' and r['tab0']==1, r)
+    await p.js("dlg.querySelector('[data-k=conta]').click()")
+    r = await p.js("({aj:document.querySelector('#eFormaAjuda').textContent,oculto:dlg.querySelector('[name=forma]').value})")
+    T('E31i', 'Credito do cliente: ajuda diz que devolve como saldo e nao sai do caixa', r['oculto']=='conta' and 'saldo' in r['aj'] and 'não sai do caixa' in r['aj'], r)
+    await p.js("dlg.querySelector('[data-k=pix]').click()")
     # recusas pela interface: foco no campo com aria-invalid, nada gravado
-    async def envia(vals):
-        await p.js(f"(()=>{{const f=dlg.querySelector('form');for(const [k,v] of Object.entries({json.dumps(vals)})){{f.elements[k].value=v}};f.requestSubmit();return 1}})()"); await asyncio.sleep(0.25)
-        return await p.js("({open:dlg.open,err:dlg.querySelector('.err').textContent,foco:document.activeElement.name,inv:document.activeElement.getAttribute('aria-invalid'),conf:__confirms.length-window.__c0,n:db.fechamentos[0].estornos.length})")
+    async def envia(vals, fim=False):
+        # passo 1 (revisar); com fim=True, o passo 2 (confirmar) tambem e enviado
+        await p.js(f"(()=>{{const f=dlg.querySelector('form');for(const [k,v] of Object.entries({json.dumps(vals)})){{if(k==='forma')dlg.querySelector('[data-k='+v+']').click();else f.elements[k].value=v}};f.requestSubmit();return 1}})()"); await asyncio.sleep(0.25)
+        if fim:
+            await p.js("(()=>{const f=dlg.querySelector('form');if(f&&f.dataset.passo==='confirma')f.requestSubmit();return 1})()"); await asyncio.sleep(0.25)
+        return await p.js("({open:dlg.open,err:dlg.querySelector('.err')?.textContent,foco:document.activeElement.name,inv:document.activeElement.getAttribute('aria-invalid'),conf:__confirms.length-window.__c0,n:db.fechamentos[0].estornos.length})")
     r = await envia({'valor':'200,00','motivo':'Cliente desistiu'}); T('E32a', 'valor acima do saldo: erro no dialogo, foco e aria-invalid no valor, sem confirmacao', r['open'] and 'máximo' in r['err'] and r['foco']=='valor' and r['inv']=='true' and r['conf']==0 and r['n']==0, r)
     r = await envia({'valor':'0,00','motivo':'Cliente desistiu'}); T('E32b', 'valor zero: recusado com foco no valor', r['open'] and r['foco']=='valor' and r['n']==0, r)
     r = await envia({'valor':'50,00','motivo':''}); T('E32c', 'motivo vazio: recusado com foco no motivo', r['open'] and r['foco']=='motivo' and r['inv']=='true' and r['n']==0, r)
@@ -198,18 +226,32 @@ async def main():
     T('E33', 'Esc fecha o dialogo e o foco volta ao botao Estornar', not r['open'] and r['foco']=='estornar', r)
     # fluxo completo: valor editado, outra forma, confirmacao final com texto, gravacao
     await p.js("document.querySelector('[data-act=estornar]').click()"); await asyncio.sleep(0.3)
-    r = await envia({'valor':'46,5','forma':'conta','motivo':'Cliente pediu <b>credito</b>'}); await asyncio.sleep(0.3)
-    r2 = await p.js("""({open:dlg.open,conf:__confirms[__confirms.length-1],f:byId('fechamentos',F),cc:db.contaCliente.length,toast:document.querySelector('#toast').textContent,
+    await envia({'valor':'46,5','forma':'conta','motivo':'Cliente pediu <b>credito</b>'})
+    r1 = await p.js("""(()=>{const f=dlg.querySelector('form');return {open:dlg.open,passo:f.dataset.passo,tit:dlg.querySelector('#dlgTitle').textContent,painel:document.querySelector('#eConfirma').innerText,edit:document.querySelector('#eEdit').hidden,
+      foco:document.activeElement.id,botoes:[...dlg.querySelectorAll('.dlg-foot .btn')].map(b=>b.textContent.trim()),n:db.fechamentos[0].estornos.length,conf:__confirms.length-window.__c0,docW:document.documentElement.scrollWidth,dlgW:dlg.scrollWidth,dlgC:dlg.clientWidth}})()""")
+    T('E34p', 'confirmacao dentro do dialogo (sem confirm() nativo): painel cita valor, forma, motivo e irreversibilidade; nada gravado ainda; foco no painel; 360 px sem estouro',
+      r1['open'] and r1['passo']=='confirma' and r1['tit']=='Confirmar estorno' and 'R$ 46,50' in r1['painel'] and 'Crédito do cliente' in r1['painel'] and 'não sai do caixa' in r1['painel'] and 'Cliente pediu <b>credito</b>' in r1['painel'] and 'R$ 99,50' in r1['painel'] and 'não pode ser desfeito' in r1['painel']
+      and r1['edit'] and r1['foco']=='eConfirma' and r1['botoes']==['Voltar e editar','Confirmar estorno'] and r1['n']==0 and r1['conf']==0 and r1['dlgW']<=r1['dlgC'] and r1['docW']<=360, r1)
+    await p.js("dlg.querySelector('[data-act=est-voltar]').click()"); await asyncio.sleep(0.2)
+    r = await p.js("(()=>{const f=dlg.querySelector('form');return {passo:f.dataset.passo,v:f.elements.valor.value,fm:f.elements.forma.value,m:f.elements.motivo.value,hid:document.querySelector('#eConfirma').hidden,tit:dlg.querySelector('#dlgTitle').textContent,foot:[...dlg.querySelectorAll('.dlg-foot .btn')].map(b=>b.textContent.trim())}})()")
+    T('E34q', '"Voltar e editar" reabre o passo 1 com os valores digitados preservados', r['passo']=='edita' and r['v']=='46,5' and r['fm']=='conta' and 'credito' in r['m'] and r['hid'] and r['foot']==['Cancelar','Revisar estorno'], r)
+    await p.js("dlg.querySelector('form').requestSubmit()"); await asyncio.sleep(0.2)
+    await p.cmd('Input.dispatchKeyEvent', type='keyDown', key='Escape', code='Escape', windowsVirtualKeyCode=27); await p.cmd('Input.dispatchKeyEvent', type='keyUp', key='Escape', code='Escape', windowsVirtualKeyCode=27); await asyncio.sleep(0.3)
+    r = await p.js("({open:dlg.open,n:db.fechamentos[0].estornos.length})")
+    T('E34r', 'Esc no passo de confirmacao cancela sem gravar nada', not r['open'] and r['n']==0, r)
+    await p.js("document.querySelector('[data-act=estornar]').click()"); await asyncio.sleep(0.3)
+    await envia({'valor':'46,5','forma':'conta','motivo':'Cliente pediu <b>credito</b>'}, fim=True); await asyncio.sleep(0.3)
+    r2 = await p.js("""({open:dlg.open,conf:__confirms.length-window.__c0,f:byId('fechamentos',F),cc:db.contaCliente.length,toast:document.querySelector('#toast').textContent,
       card:document.querySelector('#view').innerText,html:document.querySelector('#view').innerHTML,xss:!!window.__xss})""")
-    T('E34a', 'valor editado (46,50) com confirmacao final que cita valor, forma e irreversibilidade; grava e fecha o dialogo',
-      not r2['open'] and r2['conf'] and 'R$ 46,50' in r2['conf'] and 'Crédito do cliente' in r2['conf'] and 'não pode ser desfeito' in r2['conf'] and r2['f']['estornos'][0]['valor']==46.5 and r2['f']['estornos'][0]['forma']=='conta' and r2['cc']==1, r2['conf'])
+    T('E34a', 'valor editado (46,50) gravado so apos o segundo passo, na forma escolhida, sem usar confirm() nativo; dialogo fecha',
+      not r2['open'] and r2['conf']==0 and r2['f']['estornos'][0]['valor']==46.5 and r2['f']['estornos'][0]['forma']=='conta' and r2['cc']==1, r2['conf'])
     T('E34b', 'comanda mostra "Estorno parcial R$ 46,50" e o botao Estornar continua (saldo R$ 99,50)', 'Estorno parcial R$ 46,50' in r2['card'] and 'Estornar' in r2['card'], r2['card'][-300:])
     T('E34c', 'motivo e nome do cliente com HTML aparecem como texto (escapados), sem executar', '<b>credito</b>' not in r2['html'] and '&lt;b&gt;credito&lt;/b&gt;' in r2['html'] and not r2['xss'], r2['xss'])
     # estorna o resto pelo dialogo e confere o rotulo/botao
     await p.js("document.querySelector('[data-act=estornar]').click()"); await asyncio.sleep(0.3)
     pre = await p.js("dlg.querySelector('form').elements.valor.value + '|' + document.querySelector('#eResumo').textContent")
     T('E35a', 'segundo dialogo vem com o novo saldo (99,50) e o resumo atualizado', pre=='99,50|Total R$ 146,00 · já estornado R$ 46,50 · máximo R$ 99,50', pre)
-    await envia({'motivo':'Resto devolvido'}); await asyncio.sleep(0.3)
+    await envia({'motivo':'Resto devolvido'}, fim=True); await asyncio.sleep(0.3)
     r = await p.js("({st:db.fechamentos[0].status,card:document.querySelector('#view').innerText,btn:!!document.querySelector('[data-act=estornar]'),open:dlg.open})")
     T('E35b', 'estorno do resto: fechamento Estornado, comanda mostra "Estornado" e some o botao', r['st']=='estornado' and 'Estornado' in r['card'] and not r['btn'] and not r['open'], r)
     # ficha do cliente: aba Fechamentos

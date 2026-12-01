@@ -690,7 +690,11 @@ VIEWS.comandas = ({q}) => {
 
 /* ---------- VIEW: Comanda ---------- */
 const estornoRotulo = f => f.status === 'estornado' ? 'Estornado' : (f.estornos?.length ? `Estorno parcial ${brl(fromC(estornadoC(f)))}` : '');
-const textoStatusFech = f => f.status === 'estornado' ? 'Estornado' : f.status === 'pago' ? ['Pago', formaNome(f.forma), estornoRotulo(f)].filter(Boolean).join(' · ') : 'Pendente';
+/* RN-10: selo de estorno (ícone + texto, nunca só cor): "Estornado" (total) ou "Estorno parcial R$ X" */
+const seloEstorno = f => !f.estornos?.length ? '' : `<span class="selo ${f.status === 'estornado' ? 'selo-total' : 'selo-parcial'}">${ICON.undo}${esc(estornoRotulo(f))}</span>`;
+const tagsFech = f => f.status === 'pendente' ? '<span class="muted">Pendente</span>'
+  : `${f.status === 'pago' ? pill('pago') : ''}${seloEstorno(f)}<span class="muted">${formaNome(f.forma)}</span>`;
+const listaEstornos = f => f.estornos?.length ? `<ul class="estornos" aria-label="Estornos deste fechamento">${f.estornos.map(e => `<li><span class="e-val money">Estorno de ${brl(e.valor)}</span><span class="e-meta">${esc(dayText(e.data, true))}, ${esc(e.hora)} · ${formaNome(e.forma)}</span><span class="e-mot">Motivo: ${esc(e.motivo)}</span></li>`).join('')}</ul>` : '';
 function comandaHTML(cid, d, inPanel = false) {
   const c = byId('clientes', cid);
   if (!c) return `<div class="empty"><b>Cliente não encontrado</b></div>`;
@@ -700,7 +704,7 @@ function comandaHTML(cid, d, inPanel = false) {
   const saldo = saldoCliente(cid);
   const fechs = [...new Set(itens.map(a => a.fechamentoId).filter(Boolean))].map(id => byId('fechamentos', id));
   return `<div class="${inPanel ? 'dlg-body' : 'wrap'} stack">
-    <div class="between"><div><div style="font-size:23px;font-weight:900">${esc(c.nome)}</div>
+    <div class="between"><div class="grow nome-cli"><div style="font-size:23px;font-weight:900">${esc(c.nome)}</div>
       <span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-neutral)'}">${brl(saldo)}</span> <span class="muted" style="font-size:14.5px">${dayText(d, true)}</span></div>
       <a class="btn ghost" href="#/cliente/${esc(cid)}" style="min-height:42px;padding:0 14px">Ficha</a></div>
     ${itens.length ? itens.map(a => {
@@ -712,8 +716,9 @@ function comandaHTML(cid, d, inPanel = false) {
         <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
     }).join('') : `<div class="empty"><b>Comanda vazia</b>Adicione um serviço.</div>`}
     ${c.obs ? `<div class="card" style="background:#fffbea;border-color:#f0dc8a"><b>Observação:</b> ${esc(c.obs)}</div>` : ''}
-    ${fechs.map(f => `<div class="card"><div class="between"><span><b>Fechamento nº ${esc(f.numero)}</b><br><span class="muted">${textoStatusFech(f)}</span></span><span class="money" style="font-weight:900">${brl(f.total)}</span></div>
-      ${(f.estornos || []).map(e => `<div class="muted" style="font-size:14.5px;margin-top:8px">Estorno de ${brl(e.valor)} em ${esc(dayText(e.data, true))}, ${esc(e.hora)} · ${formaNome(e.forma)} · ${esc(e.motivo)}</div>`).join('')}
+    ${fechs.map(f => `<div class="card"><div class="fech-top"><b>Fechamento nº ${esc(f.numero)}</b><span class="money fech-total">${brl(f.total)}</span></div>
+      <div class="fech-tags">${tagsFech(f)}</div>
+      ${listaEstornos(f)}
       ${f.status === 'pago' ? `<button class="btn ghost block" style="margin-top:10px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button>` : ''}</div>`).join('')}
     <button class="btn ghost block" data-act="new-ag" data-d="${esc(d)}" data-c="${esc(cid)}">${ICON.plus} Adicionar serviço</button>
     ${abertos.length ? `<a class="btn primary block" href="#/fechamento/${esc(cid)}/${esc(d)}">Fechamento · ${brl(total)}</a>` : ''}
@@ -755,7 +760,10 @@ VIEWS.fechamento = ({params: [cid, d]}) => {
 };
 /* U-25: radiogroup de verdade: só aria-checked, roving tabindex e setas */
 function escolherForma(el) {
-  document.querySelectorAll('.payopt').forEach(b => { const on = b === el; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  const grupo = el.closest('[role="radiogroup"]');
+  grupo.querySelectorAll('.payopt').forEach(b => { const on = b === el; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  const alvo = grupo.parentElement.querySelector('input[type="hidden"][name="forma"]'); // diálogo de estorno: o valor vive num campo oculto
+  if (alvo) { alvo.value = el.dataset.k; estAjudaForma(); return; }
   fechForm.forma = el.dataset.k; $('#fErr').textContent = '';
 }
 document.addEventListener('keydown', e => {
@@ -764,7 +772,7 @@ document.addEventListener('keydown', e => {
   if (k === ' ' || k === 'Enter') { e.preventDefault(); escolherForma(el); return; }
   if (!prox) return;
   e.preventDefault();
-  const l = [...document.querySelectorAll('.payopt:not([disabled])')]; let i = l.indexOf(el);
+  const l = [...el.closest('[role="radiogroup"]').querySelectorAll('.payopt:not([disabled])')]; let i = l.indexOf(el);
   i = (i + prox + l.length) % l.length; l[i].focus(); escolherForma(l[i]);
 });
 function recalcFech() {
@@ -860,8 +868,8 @@ VIEWS.cliente = ({params: [cid], q}) => {
 
 /* lado direito de cada fechamento na ficha do cliente: receber (pendente), pago + estornar, ou estornado */
 const acoesFech = f => f.status === 'pendente' ? `<button class="btn brand" style="min-height:40px" data-act="receber" data-id="${esc(f.id)}">Receber</button>`
-  : f.status === 'estornado' ? `<span class="pill" style="color:var(--status-flag)"><i></i><span style="color:var(--text-primary)">Estornado</span></span>`
-  : `<span class="row" style="gap:8px;flex-wrap:wrap">${pill('pago')}${f.estornos?.length ? `<small class="muted">${esc(estornoRotulo(f))}</small>` : ''}<button class="btn ghost" style="min-height:40px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button></span>`;
+  : f.status === 'estornado' ? `<span class="li-acoes">${seloEstorno(f)}</span>`
+  : `<span class="li-acoes">${pill('pago')}${seloEstorno(f)}<button class="btn ghost" style="min-height:40px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button></span>`;
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
@@ -900,9 +908,11 @@ const dlg = $('#dlg');
 let dlgOrigem = null;
 function openDlg(title, body, foot = '', formAttrs = '') {
   dlgOrigem = focusKey(document.activeElement);
-  dlg.innerHTML = `<form method="dialog" ${formAttrs} novalidate><div class="dlg-head"><h2 id="dlgTitle">${title}</h2><button type="button" class="ibtn" data-act="close-dlg" aria-label="Fechar">${ICON.close}</button></div><div class="dlg-body">${body}</div>${foot ? `<div class="dlg-foot">${foot}</div>` : ''}</form>`;
+  dlg.innerHTML = `<form method="dialog" ${formAttrs} novalidate><div class="dlg-head"><h2 id="dlgTitle" tabindex="-1">${title}</h2><button type="button" class="ibtn" data-act="close-dlg" aria-label="Fechar">${ICON.close}</button></div><div class="dlg-body">${body}</div>${foot ? `<div class="dlg-foot">${foot}</div>` : ''}</form>`;
   dlg.showModal();
-  const f = dlg.querySelector('input:not([type=hidden]),select,textarea'); if (f && !isMobile()) f.focus();
+  /* Foco inicial: no desktop, o primeiro campo. No celular, o título (o teclado não abre sozinho e cobre o diálogo; o leitor de tela lê o contexto em vez de "Fechar") */
+  const f = dlg.querySelector('input:not([type=hidden]),select,textarea');
+  if (f && !isMobile()) f.focus(); else dlg.querySelector('#dlgTitle').focus();
 }
 const closeDlg = () => dlg.open && dlg.close();
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
@@ -911,12 +921,12 @@ dlg.addEventListener('close', () => { if (!document.activeElement || document.ac
 const falha = (msg, campo) => Object.assign(new Error(msg), {campo});
 const dlgErr = (m, campo) => {
   const e = dlg.querySelector('.err'); if (!e) return;
-  dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
+  dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.dataset.desc ? x.setAttribute('aria-describedby', x.dataset.desc) : x.removeAttribute('aria-describedby'); });
   e.id = 'dlgErrMsg';
   const corpo = e.closest('.dlg-body'); if (corpo && corpo.firstElementChild !== e) corpo.prepend(e);
   e.textContent = m;
   const f = (campo && dlg.querySelector(`[name="${campo}"]`)) || [...dlg.querySelectorAll('input[required],select[required],textarea[required]')].find(x => !x.value && !x.closest('[hidden]'));
-  if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'dlgErrMsg'); f.focus(); }
+  if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', ['dlgErrMsg', f.dataset.desc].filter(Boolean).join(' ')); f.focus(); }
   else (corpo || dlg).scrollTo?.({top: 0});
 };
 function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
@@ -997,17 +1007,67 @@ function dlgValor(title, label, formName, attrs, comForma = false, valorIni = ''
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Confirmar</button>`, `data-form="${esc(formName)}" ${attrs}`);
 }
 
-/* RN-10: diálogo de estorno (valor editável, forma, motivo). A confirmação final é feita no envio, depois de validar. */
+/* RN-10: diálogo de estorno em dois passos dentro do próprio <dialog>: 1) valor, forma e motivo; 2) conferência e confirmação final
+   (substitui o confirm() nativo: some em alguns PWAs/celulares e não dá para estilizar nem ler com contexto). */
+const EST_FORMA_SUB = () => 'Vira saldo, não sai do caixa';
+function estAjudaForma() {
+  const k = dlg.querySelector('input[name="forma"]')?.value, el = dlg.querySelector('#eFormaAjuda'); if (!el || !FORMAS[k]) return;
+  el.textContent = k === 'conta' ? 'Crédito do cliente: devolve como saldo na conta corrente do cliente e não sai do caixa.' : `${FORMAS[k].nome}: lança uma saída no caixa de hoje com o valor estornado.`;
+}
+/* "Saldo depois deste estorno", recalculado a cada tecla (em centavos). O leitor de tela recebe o texto só ao sair do campo. */
+function estCalc() {
+  const f = dlg.querySelector('form[data-form="estorno"]'), el = dlg.querySelector('#eSaldo'); if (!f || !el) return;
+  const maxC = Number(f.dataset.maxc), n = parseMoney(f.elements.valor.value || ''), vC = isNaN(n) ? NaN : toC(n);
+  let txt, over = false;
+  if (isNaN(vC) || vC < 1) txt = 'Informe um valor a partir de R$ 0,01.';
+  else if (vC > maxC) { txt = `Passa do máximo em ${brl(fromC(vC - maxC))}.`; over = true; }
+  else if (vC === maxC) txt = 'Estorno total: o fechamento passa a Estornado e não sobra saldo.';
+  else txt = `Saldo depois deste estorno: ${brl(fromC(maxC - vC))}`;
+  el.textContent = txt; el.classList.toggle('over', over);
+}
+function estPasso(f, passo, pl) {
+  const conf = passo === 'confirma', pc = dlg.querySelector('#eConfirma');
+  f.dataset.passo = passo; dlg.querySelector('#eEdit').hidden = conf; pc.hidden = !conf;
+  dlg.querySelector('#dlgTitle').textContent = conf ? 'Confirmar estorno' : f.dataset.titulo;
+  dlg.querySelector('.dlg-foot').innerHTML = conf
+    ? `<button type="button" class="btn ghost" data-act="est-voltar">Voltar e editar</button><button class="btn danger solid" type="submit">Confirmar estorno</button>`
+    : `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger" type="submit">Revisar estorno</button>`;
+  const e = dlg.querySelector('.err'); if (e) e.textContent = '';
+  dlg.scrollTo?.({top: 0});
+  if (conf) {
+    const set = (id, t) => { dlg.querySelector(id).textContent = t; };
+    set('#cVal', brl(fromC(pl.vC))); set('#cForma', FORMAS[pl.forma].nome + (pl.forma === 'conta' ? ' (vira saldo, não sai do caixa)' : ' (sai do caixa de hoje)'));
+    set('#cMot', pl.motivo); set('#cSaldo', brl(fromC(pl.saldoC - pl.vC)));
+    pc.focus();
+  } else (isMobile() ? dlg.querySelector('#dlgTitle') : f.elements.valor).focus();
+}
 function dlgEstorno(fid) {
   const f = byId('fechamentos', fid);
   if (!f || f.status !== 'pago') { toast('Só dá para estornar um fechamento pago.'); return; }
-  const max = saldoEstornavel(f), forma0 = Object.hasOwn(FORMAS, f.forma) ? f.forma : 'pix';
-  openDlg(`Estornar fechamento nº ${esc(f.numero)}`, `<div class="form-grid">
-    <p class="muted" id="eResumo" style="margin:0">Total ${brl(f.total)} · já estornado ${brl(fromC(estornadoC(f)))} · máximo ${brl(max)}</p>
-    <div class="field"><label for="eVal">Valor a estornar (R$)</label><input id="eVal" name="valor" inputmode="decimal" value="${esc(max.toFixed(2).replace('.', ','))}" placeholder="0,00" required aria-describedby="eResumo"></div>
-    <div class="field"><label for="eForma">Devolver como</label><select id="eForma" name="forma">${Object.entries(FORMAS).map(([k, x]) => `<option value="${esc(k)}" ${k === forma0 ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select><span class="hint">Crédito do cliente não mexe no caixa; as outras formas lançam uma saída no caixa de hoje.</span></div>
-    <div class="field"><label for="eMot">Motivo (de 3 a 200 caracteres)</label><textarea id="eMot" name="motivo" maxlength="200" required></textarea></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger" type="submit">Estornar</button>`, `data-form="estorno" data-id="${esc(f.id)}"`);
+  const max = saldoEstornavel(f), forma0 = Object.hasOwn(FORMAS, f.forma) ? f.forma : 'pix', titulo = `Estornar fechamento nº ${esc(f.numero)}`;
+  openDlg(titulo, `<div id="eEdit" class="form-grid">
+    <p class="est-resumo" id="eResumo"><span class="it">Total <b>${brl(f.total)}</b></span><span class="sep" aria-hidden="true"> · </span><span class="it">já estornado <b>${brl(fromC(estornadoC(f)))}</b></span><span class="sep" aria-hidden="true"> · </span><span class="it">máximo <b>${brl(max)}</b></span></p>
+    <div class="field est-valor">
+      <div class="between"><label for="eVal">Valor a estornar (R$)</label><button type="button" class="link" data-act="est-max">Usar o máximo</button></div>
+      <div class="est-input"><input id="eVal" name="valor" inputmode="decimal" autocomplete="off" value="${esc(max.toFixed(2).replace('.', ','))}" placeholder="0,00" required data-act-input="est-calc" data-desc="eValAjuda eSaldo" aria-describedby="eValAjuda eSaldo">${ICON.edit}</div>
+      <span class="hint" id="eValAjuda">Você pode editar. Já vem com o máximo (${brl(max)}); diminua para estornar só uma parte.</span>
+      <span class="est-saldo" id="eSaldo"></span><span class="sr" id="eSaldoLive" role="status" aria-live="polite"></span>
+    </div>
+    <div class="field"><span class="lbl" id="eFormaLbl">Devolver como</span>
+      <div class="paygrid compact" role="radiogroup" aria-labelledby="eFormaLbl" aria-describedby="eFormaAjuda">
+        ${Object.entries(FORMAS).map(([k, x]) => `<button type="button" class="payopt" role="radio" aria-checked="${k === forma0}" tabindex="${k === forma0 ? 0 : -1}" data-act="forma" data-k="${esc(k)}"><b>${esc(x.nome)}</b>${k === 'conta' ? `<small>${EST_FORMA_SUB(k)}</small>` : ''}${k === f.forma ? '<small>Forma do pagamento</small>' : ''}</button>`).join('')}
+      </div>
+      <input type="hidden" name="forma" value="${esc(forma0)}">
+      <p class="est-ajuda" id="eFormaAjuda" role="status"></p>
+    </div>
+    <div class="field"><label for="eMot">Motivo do estorno</label><textarea id="eMot" name="motivo" maxlength="200" required data-act-input="est-mot" data-desc="eMotAj" aria-describedby="eMotAj"></textarea><span class="hint" id="eMotAj">De 3 a 200 caracteres · <span id="eMotCont">0</span>/200</span></div>
+  </div>
+  <div id="eConfirma" role="group" aria-labelledby="dlgTitle" tabindex="-1" class="form-grid" hidden>
+    <dl class="est-dl"><div><dt>Valor</dt><dd id="cVal"></dd></div><div><dt>Devolução</dt><dd id="cForma"></dd></div><div><dt>Motivo</dt><dd id="cMot"></dd></div><div><dt>Saldo do fechamento depois</dt><dd id="cSaldo"></dd></div></dl>
+    <p class="est-aviso">Isso não pode ser desfeito.</p>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger" type="submit">Revisar estorno</button>`, `data-form="estorno" data-id="${esc(f.id)}" data-maxc="${toC(max)}" data-titulo="${esc(titulo)}" data-passo="edita"`);
+  estCalc(); estAjudaForma();
+  if (!isMobile()) dlg.querySelector('#eVal').select();
 }
 
 /* ---------- Eventos (delegação) ---------- */
@@ -1067,6 +1127,8 @@ document.addEventListener('click', e => {
     case 'edit-cli': dlgCliente(ds.id); break;
     case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${esc(ds.id)}"`, true); break;
     case 'estornar': dlgEstorno(ds.id); break;
+    case 'est-max': { const i = el.closest('form').elements.valor; i.value = (Number(el.closest('form').dataset.maxc) / 100).toFixed(2).replace('.', ','); estCalc(); dlg.querySelector('#eSaldoLive').textContent = dlg.querySelector('#eSaldo').textContent; i.focus(); break; }
+    case 'est-voltar': estPasso(el.closest('form'), 'edita'); break;
     case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
@@ -1087,6 +1149,8 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const a = e.target.dataset.actInput; if (!a) return;
   if (a === 'recalc') recalcFech();
+  if (a === 'est-calc') estCalc();
+  if (a === 'est-mot') dlg.querySelector('#eMotCont').textContent = e.target.value.length;
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
   if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
 });
@@ -1094,6 +1158,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'pick-day' && t.value) goDay(t.value);
   if (t.dataset.actChange === 'ag-prof') $('#aServ').innerHTML = optionsServ(t.value);
+  if (t.dataset.actInput === 'est-calc') dlg.querySelector('#eSaldoLive').textContent = dlg.querySelector('#eSaldo').textContent;
   if (t.id === 'aCli') $('#aNovoWrap').hidden = t.value !== '__novo';
 });
 document.addEventListener('submit', e => {
@@ -1180,8 +1245,8 @@ document.addEventListener('submit', e => {
       case 'credito': tx(() => addCreditoCliente(f.dataset.id, parseMoney(v('valor')), v('forma'))); closeDlg(); render(); toast('Crédito adicionado'); break;
       case 'estorno': {
         const dados = {valor: parseMoney(v('valor')), forma: v('forma'), motivo: v('motivo')};
-        const pl = planejarEstorno(f.dataset.id, dados); // valida tudo antes de perguntar
-        if (!confirm(`Estornar ${brl(fromC(pl.vC))} do fechamento nº ${pl.f.numero}?\n\nDevolução: ${FORMAS[pl.forma].nome}.\nIsso não pode ser desfeito.`)) return;
+        const pl = planejarEstorno(f.dataset.id, dados); // valida tudo antes de pedir a confirmação
+        if (f.dataset.passo !== 'confirma') { estPasso(f, 'confirma', pl); return; } // passo 2: conferir dentro do diálogo
         tx(() => estornar(f.dataset.id, dados));
         closeDlg(); render(); toast(`Estorno de ${brl(fromC(pl.vC))} registrado`); break;
       }
