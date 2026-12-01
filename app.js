@@ -50,6 +50,8 @@ const formaNome = k => esc(FORMAS[k]?.nome ?? '');
 /* Valor digitado -> número em reais (2 casas). Vazio vale 0; texto fora do formato vale NaN (nunca adivinha).
    Aceita: "1.234,56", "1234,56", "73,5" (vírgula decimal, ponto só como milhar em grupos de 3), "1.234" (milhar completo)
    e um único ponto decimal sem vírgula com 1 ou 2 casas ("73.5", "73.50"). Sinal "-" e prefixo "R$" são tolerados. */
+const LIMITE_DINHEIRO = 1e9; // mesmo teto do validador (DIN, estorno, caixaInicial): o que passa daqui não pode ser gravado
+const MSG_LIMITE = 'Valor inválido: use um valor de até R$ 1.000.000.000,00.';
 function parseMoney(v) {
   const s = String(v ?? '').trim().replace(/^(-?)\s*R\$\s*/i, '$1');
   if (s === '') return 0;
@@ -59,7 +61,7 @@ function parseMoney(v) {
   else if (/^-?(\d+|\d*\.\d{1,2})$/.test(s)) n = s;
   else return NaN;
   n = Number(n);
-  return isFinite(n) ? fromC(toC(n)) : NaN;
+  return isFinite(n) && Math.abs(n) <= LIMITE_DINHEIRO ? fromC(toC(n)) : NaN; // acima do limite do validador = inválido (QA-B-07)
 }
 const ICON = {
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
@@ -145,7 +147,7 @@ const V = {
   motivo: v => typeof v === 'string' && v.length >= 3 && v.length <= 200,
   lista: max => v => Array.isArray(v) && v.length <= max // só o formato da lista; cada item é limpo em limparEstornos
 };
-const DIN = V.num(-1e9, 1e9);
+const DIN = V.num(-LIMITE_DINHEIRO, LIMITE_DINHEIRO);
 // campo: [validador, padrão]. Sem padrão = obrigatório.
 const ESQUEMA = {
   profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool]},
@@ -357,6 +359,7 @@ function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora =
   if (!(descC >= 0) || descC > subC) throw new Error('Desconto deve estar entre R$ 0,00 e o subtotal.');
   if (!(gorjC >= 0)) throw new Error('Gorjeta inválida.');
   const totalC = subC - descC + gorjC;
+  if (totalC > LIMITE_DINHEIRO * 100) throw new Error('O total do fechamento passa do limite de R$ 1.000.000.000,00.');
   const subtotal = fromC(subC), total = fromC(totalC);
   if (pagarAgora && !FORMAS[forma]) throw new Error('Escolha a forma de pagamento.');
   if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
@@ -401,7 +404,7 @@ function receberPendente(fid, forma) {
   db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${byId('clientes', f.clienteId).nome}`, valor: f.total, forma});
 }
 function addCreditoCliente(cid, valor, forma, desc) {
-  if (!(valor > 0)) throw new Error('Informe um valor maior que zero.');
+  if (!(valor > 0)) throw new Error(isNaN(valor) ? MSG_LIMITE : 'Informe um valor maior que zero.');
   if (!FORMAS[forma] || forma === 'conta') throw new Error('Forma de pagamento inválida.');
   db.contaCliente.push({id: uid(), clienteId: cid, data: today(), hora: nowHHMM(), desc: desc || 'Crédito / sinal', por: autor(), valor, forma});
   db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Crédito', titulo: desc || 'Crédito / sinal', desc: `Cliente: ${byId('clientes', cid).nome}`, valor, forma});
@@ -1237,7 +1240,7 @@ document.addEventListener('submit', e => {
       }
       case 'fechar': {
         const desc = parseMoney(v('desconto') || 0), g = parseMoney(v('gorjeta') || 0);
-        if (isNaN(desc) || isNaN(g)) throw new Error('Valor inválido em desconto ou gorjeta.');
+        if (isNaN(desc) || isNaN(g)) throw new Error('Valor inválido em desconto ou gorjeta (use até R$ 1.000.000.000,00).');
         const fc = tx(() => fechar({clienteId: f.dataset.c, data: f.dataset.d, desconto: desc, gorjeta: g, forma: fechForm.forma}));
         toast(`Fechamento nº ${fc.numero} pago · ${brl(fc.total)}`);
         location.hash = `#/comandas?d=${f.dataset.d}`;
@@ -1267,7 +1270,7 @@ document.addEventListener('submit', e => {
       case 'serv': {
         const preco = parseMoney(v('preco')), profs = fd.getAll('profs');
         if (v('nome').length < 2 || !v('categoria')) throw new Error('Preencha nome e categoria.');
-        if (!(preco > 0)) throw new Error('Preço deve ser maior que zero.');
+        if (!(preco > 0 && preco <= 1e6)) throw new Error('Preço deve ser maior que zero e de até R$ 1.000.000,00.');
         if (!profs.length) throw new Error('Escolha ao menos um profissional.');
         const dados = {nome: v('nome'), categoria: v('categoria'), preco, duracao: Number(v('duracao')), profs};
         tx(() => { if (f.dataset.id) Object.assign(byId('servicos', f.dataset.id), dados); else db.servicos.push({id: uid(), ...dados, ativo: true}); });
@@ -1276,14 +1279,14 @@ document.addEventListener('submit', e => {
       case 'mov': {
         const val = parseMoney(v('valor'));
         if (v('titulo').length < 3) throw new Error('Descreva o lançamento.');
-        if (!(val > 0)) throw new Error('Valor deve ser maior que zero.');
+        if (!(val > 0)) throw new Error(isNaN(val) ? MSG_LIMITE : 'Valor deve ser maior que zero.');
         if (!['entrada', 'saida'].includes(v('tipo')) || !Object.hasOwn(FORMAS, v('forma'))) throw new Error('Tipo ou forma inválidos.');
         tx(() => db.movimentos.push({id: uid(), data: cleanDate(f.dataset.d), hora: nowHHMM(), tipo: v('tipo'), cat: v('tipo') === 'entrada' ? 'Entrada' : 'Saída', titulo: v('titulo'), desc: `Por: ${autor()}`, valor: val, forma: v('forma')}));
         closeDlg(); render(); toast('Lançamento registrado'); break;
       }
       case 'inicial': {
         const val = parseMoney(v('valor') || 0);
-        if (!(val >= 0)) throw new Error('Valor inválido.');
+        if (!(val >= 0)) throw new Error(MSG_LIMITE);
         tx(() => { db.caixaInicial[cleanDate(f.dataset.d)] = val; });
         closeDlg(); render(); break;
       }

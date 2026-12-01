@@ -214,7 +214,7 @@ async def main():
       f.requestSubmit();const err=(dlg.querySelector('.err')||{}).textContent;if(dlg.open)closeDlg();const gravou=db.movimentos.some(m=>m.titulo==='Gigante');
       let reabre='?';try{validarDb(JSON.parse(JSON.stringify(db)));reabre='valido'}catch(e){reabre=e.message}
       return {err,gravou,reabre}})()""")
-    T('P9', 'lancamento de R$ 99.999.999.999,00: ou recusado, ou a base continua valida ao reabrir (senao o app trava na tela de recuperacao)', (not r['gravou']) or r['reabre'] == 'valido', r, conhecido='QA-B-07')
+    T('P9', 'lancamento de R$ 99.999.999.999,00: ou recusado, ou a base continua valida ao reabrir (senao o app trava na tela de recuperacao)', (not r['gravou']) and r['reabre'] == 'valido' and 'R$ 1.000.000.000,00' in (r['err'] or ''), r)
     T('P10', 'nenhum erro de console no reteste', not [e for e in q.erros if e], q.erros[:3])
 
 if __name__ == '__main__':

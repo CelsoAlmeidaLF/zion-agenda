@@ -23,6 +23,7 @@ História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." At�
 - **Confirmar estorno (QA-B-04):** trava de reentrada; dois envios seguidos gravam um estorno só.
 - **Comissão do estorno parcial (QA-B-01):** rateio por profissional, com arredondamento acumulado sobre o total já estornado (desvio de no máximo meio centavo do proporcional exato); o total devolvido continua exato.
 - **Cópia antes da migração:** ao abrir dados v1/v2, o texto original é guardado em `zion-agenda.bak` antes de migrar para a v3.
+- **Valor acima do limite (QA-B-07):** valor de dinheiro acima de R$ 1.000.000.000,00 (limite do validador) é recusado no formulário, em todos os campos, com mensagem clara; o total do fechamento também é conferido contra o limite e o preço do serviço contra R$ 1.000.000,00. Antes o valor gravava e a leitura seguinte caía na tela de recuperação.
 
 ## [0.2.0] — 2026-11-26
 
