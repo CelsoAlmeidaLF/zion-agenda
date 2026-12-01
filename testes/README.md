@@ -26,6 +26,8 @@ Nada é gravado fora de `testes/saida/` (capturas; ignorado pelo git). Sai com c
 | `t4_sw.py` | SW preserva caches de outros apps, remove os antigos do ZION, offline, dados sobrevivem |
 | `t5_atualizacao.py` | **atualização real v0.1.4 → HEAD pelo SW** com dados de uma usuária (commit `237484b`, `ZION_COMMIT_ANTIGO` para trocar) |
 | `t6_estorno.py` | **estorno de fechamento (RN-10)**: parcial/total/varios, recusas, comissao proporcional em centavos (contra referencia independente), forma `conta`, caixa, backup antigo (v1/v2) e validador v3, dialogo (foco, Esc, 360 px, escape de HTML) |
+| `t7_qa_estorno.py` | **QA independente do estorno**: 400 cenarios aleatorios de centavos/comissao (com e sem comissao ja paga), caixa e conta, backup adulterado (15 casos), valores digitados, duplo envio/clique/Enter, estorno repetido, duas abas, a11y e 360 px. Pendencias QA-B-01 a QA-B-06 como XFAIL |
+| `t8_migracao_v020.py` | **atualizacao real v0.2.0 -> HEAD pelo SW** (esquema v2 -> v3) com dados no formato da usuaria; estorno sobre fechamento antigo com comissao ja paga; backup v2 entra, backup v3 e recusado pela v0.2.0 (`ZION_COMMIT_ANTIGO` troca o commit) |
 | `lib.py` / `runner.py` | cliente CDP, ambiente efêmero, relato |
 
 ## Resultado dos casos
