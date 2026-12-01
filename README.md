@@ -1,6 +1,6 @@
 # ZION Agenda
 
-Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/studio-agenda-completo`), que é outro produto e tem outras regras.
+Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/agenda`), que é outro produto e tem outras regras.
 
 Versão atual: **v0.3.0**
 
