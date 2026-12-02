@@ -94,6 +94,7 @@ const ICON = {
   shield: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 2.9 8 7 9.5 4.1-1.5 7-5.1 7-9.5V6z"/><path d="M9.2 12l2 2 3.6-3.8"/></svg>',
   lock: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></svg>',
   info: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/></svg>',
+  table: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;color:var(--text-disabled)"><path d="M9 6l6 6-6 6"/></svg>'
 };
 
@@ -1741,6 +1742,21 @@ function secBackupHTML() {
     <div class="cfg-acoes"><button class="btn primary" data-act="export">${ICON.down} Exportar backup</button><button class="btn ghost" data-act="import">${ICON.up} Importar backup</button>${temBackupAutomatico() ? `<button class="btn ghost" data-act="export-bak" id="bakBtn">${ICON.down} Baixar cópia automática</button>` : ''}</div>
     <div class="field" style="margin-top:14px"><label for="lembDias">Lembrete de backup</label><select id="lembDias" data-act-change="lembrete-dias">${LEMBRETE_OPCOES.map(o => `<option value="${o}" ${o === n ? 'selected' : ''}>${lembreteNome(o)}</option>`).join('')}</select></div></section>`;
 }
+function secPlanilhasHTML() {
+  return `<section class="card" aria-labelledby="secPlan" id="cfgPlanilhas"><h2 id="secPlan">${ICON.table} Importar planilhas</h2>
+    <div class="cfg-acoes">
+      <button class="btn primary" data-act="imp-plan" data-tipo="servicos">${ICON.up} Serviços</button>
+      <button class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Clientes (ZION Clientes)</button>
+      <button class="btn primary" data-act="imp-plan" data-tipo="profissionais">${ICON.up} Profissionais</button>
+    </div>
+    <h3 class="sub">Modelos (Excel e CSV)</h3>
+    <div class="cfg-acoes">
+      <button class="btn ghost" data-act="mod-xlsx">${ICON.down} Modelo Excel (.xlsx)</button>
+      <button class="btn ghost" data-act="mod-csv" data-tipo="servicos">${ICON.down} CSV Serviços</button>
+      <button class="btn ghost" data-act="mod-csv" data-tipo="clientes">${ICON.down} CSV Clientes</button>
+      <button class="btn ghost" data-act="mod-csv" data-tipo="profissionais">${ICON.down} CSV Profissionais</button>
+    </div></section>`;
+}
 function secInstalarHTML() {
   let corpo;
   if (jaInstalado()) corpo = `<p class="row" style="margin:0"><span class="pill" style="color:var(--fin-positive)">${ICON.check} Já instalado</span></p>`;
@@ -1777,7 +1793,7 @@ VIEWS.config = () => {
       <p class="muted" style="margin:6px 0">Intervalo da grade: <b>${h.passo} minutos</b></p>${DIAS_ORDEM.map(linha).join('')}</section>
     <section class="card" aria-labelledby="secCom"><div class="between"><h2 id="secCom" style="margin:0">Pagamento de comissões</h2><button class="link" data-act="periodo-comissao">${ICON.edit} Editar</button></div>
       <p style="margin:6px 0 0">Periodicidade: <b>${esc(PERIODOS_COMISSAO[c.comissaoPeriodo])}</b></p></section>
-    ${secBackupHTML()}${secInstalarHTML()}${secPrivacidadeHTML()}${secSobreHTML()}
+    ${secBackupHTML()}${secPlanilhasHTML()}${secInstalarHTML()}${secPrivacidadeHTML()}${secSobreHTML()}
   </div>`;
 };
 function dlgNovidades() {
@@ -2352,6 +2368,10 @@ document.addEventListener('click', e => {
     case 'excluir-serv': if (confirm('Excluir este serviço de vez? Ele nunca foi usado, então nada do histórico é perdido. Isto não pode ser desfeito.') && act(() => excluirServico(ds.id))) { closeDlg(); toast('Serviço excluído'); } break;
     case 'export': exportar(); break;
     case 'import': $('#fileIn').click(); break;
+    case 'imp-plan': abrirImportarPlanilha(ds.tipo); break;
+    case 'mod-xlsx': baixarModeloExcel(); break;
+    case 'mod-csv': baixarModeloCsv(ds.tipo); break;
+    case 'confirm-plan': confirmarImportacaoPlanilha(); break;
     case 'novidades': dlgNovidades(); break;
     case 'licenca-fonte': dlgLicencaFonte(); break;
     case 'pedir-persistencia': pedirPersistencia(); break;
@@ -2616,11 +2636,505 @@ document.addEventListener('submit', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open) closeMenu(); });
 
 /* ---------- Backup ---------- */
-function baixar(texto, nome) {
-  const blob = new Blob([texto], {type: 'application/json'});
+function baixar(texto, nome, mime = 'application/json') {
+  const blob = new Blob([texto], {type: mime});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/* ---------- Importação em massa (Excel .xlsx / CSV / ZION Clientes) ---------- */
+const PLAN_MAX_BYTES = 10 * 1024 * 1024;
+const PLAN_MAX_LINHAS = 50000;
+const PLAN_MAX_ZIP_ENTRADAS = 200;
+const PLAN_MAX_XML_BYTES = 15 * 1024 * 1024;
+const PALETA_PROF = ['#2a8ad6', '#9a6fd0', '#6aae5c', '#2f9a83', '#c07a2c', '#a85a6e', '#4e8f42'];
+const FORMULA_RE = /^[=+\-@\t\r]/;
+const neutralizarCelula = s => {
+  const v = String(s ?? '');
+  if (!v) return '';
+  return FORMULA_RE.test(v) || FORMULA_RE.test(v.trimStart()) ? "'" + v : v;
+};
+const desneutralizarCelula = s => {
+  const v = String(s ?? '');
+  return v.length >= 2 && v[0] === "'" && FORMULA_RE.test(v.slice(1)) ? v.slice(1) : v;
+};
+const normCab = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const normTxt = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const escXml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+
+/* CSV (RFC-4180, O(n), separador ';' padrão Excel PT-BR, aceita ';' ou ',' na leitura) */
+function gerarCsv(linhas) {
+  const cel = v => {
+    const s = neutralizarCelula(v);
+    return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return '\uFEFF' + linhas.map(l => l.map(cel).join(';')).join('\r\n') + '\r\n';
+}
+function lerCsv(texto) {
+  const s = String(texto ?? '').replace(/^\uFEFF/, '');
+  if (!s.trim()) return [];
+  const q1 = s.indexOf('\n'), l1 = q1 < 0 ? s : s.slice(0, q1);
+  const sep = (l1.match(/;/g) || []).length >= (l1.match(/,/g) || []).length ? ';' : ',';
+  const linhas = [];
+  let linha = [], campo = '', aspas = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (aspas) {
+      if (c === '"') { if (s[i + 1] === '"') { campo += '"'; i++; } else aspas = false; }
+      else campo += c;
+    } else if (c === '"' && !campo.length) aspas = true;
+    else if (c === sep) { linha.push(desneutralizarCelula(campo)); campo = ''; }
+    else if (c === '\r') { /* ignora */ }
+    else if (c === '\n') {
+      linha.push(desneutralizarCelula(campo)); campo = '';
+      if (linha.some(x => x.trim() !== '')) linhas.push(linha);
+      linha = [];
+      if (linhas.length > PLAN_MAX_LINHAS + 1) break;
+    } else campo += c;
+  }
+  if (campo.length || linha.length) {
+    linha.push(desneutralizarCelula(campo));
+    if (linha.some(x => x.trim() !== '')) linhas.push(linha);
+  }
+  return linhas;
+}
+
+/* ZIP mínimo (Store na escrita; Store + Deflate-raw nativo na leitura, com proteção contra zip-bomb) */
+const CRC32_TAB = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[i] = c >>> 0; }
+  return t;
+})();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC32_TAB[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function gerarZip(arqs) {
+  const partes = [], central = [];
+  let offset = 0;
+  for (const {nome, bytes} of arqs) {
+    const nb = enc.encode(nome), crc = crc32(bytes), sz = bytes.length;
+    const lh = new Uint8Array(30 + nb.length), lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, sz, true); lv.setUint32(22, sz, true); lv.setUint16(26, nb.length, true);
+    lh.set(nb, 30); partes.push(lh, bytes);
+    const ch = new Uint8Array(46 + nb.length), cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, sz, true); cv.setUint32(24, sz, true); cv.setUint16(28, nb.length, true); cv.setUint32(42, offset, true);
+    ch.set(nb, 46); central.push(ch);
+    offset += lh.length + sz;
+  }
+  const cdSz = central.reduce((s, x) => s + x.length, 0);
+  const eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, arqs.length, true); ev.setUint16(10, arqs.length, true);
+  ev.setUint32(12, cdSz, true); ev.setUint32(16, offset, true);
+  const total = offset + cdSz + 22, out = new Uint8Array(total);
+  let p = 0;
+  for (const x of [...partes, ...central, eocd]) { out.set(x, p); p += x.length; }
+  return out;
+}
+async function inflarRaw(u8, maxBytes) {
+  if (typeof DecompressionStream !== 'function') throw new Error('Este navegador não suporta leitura de Excel comprimido (.xlsx). Salve a planilha como CSV.');
+  const ds = new DecompressionStream('deflate-raw');
+  const w = ds.writable.getWriter();
+  w.write(u8).catch(() => {}); w.close().catch(() => {});
+  const rd = ds.readable.getReader(), chunks = [];
+  let total = 0;
+  while (true) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) { await rd.cancel().catch(() => {}); throw new Error('Planilha grande demais ao descompactar.'); }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0; for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+async function lerZip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Arquivo Excel (.xlsx) inválido ou corrompido.');
+  const nEnt = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
+  if (nEnt > PLAN_MAX_ZIP_ENTRADAS) throw new Error('Arquivo Excel (.xlsx) excede o limite de entradas.');
+  const mapa = new Map();
+  let pos = cdOff;
+  for (let i = 0; i < nEnt; i++) {
+    if (pos + 46 > u8.length || dv.getUint32(pos, true) !== 0x02014b50) throw new Error('Arquivo Excel (.xlsx) corrompido.');
+    const metodo = dv.getUint16(pos + 10, true), cSz = dv.getUint32(pos + 20, true), uSz = dv.getUint32(pos + 24, true);
+    const nLen = dv.getUint16(pos + 28, true), xLen = dv.getUint16(pos + 30, true), cmLen = dv.getUint16(pos + 32, true), lhOff = dv.getUint32(pos + 42, true);
+    const nome = dec.decode(u8.subarray(pos + 46, pos + 46 + nLen)).replace(/^\/+/, '');
+    pos += 46 + nLen + xLen + cmLen;
+    if (nome.endsWith('/') || !/\.(xml|rels)$/i.test(nome)) continue;
+    if (uSz > PLAN_MAX_XML_BYTES) throw new Error('Planilha excede o limite de tamanho.');
+    if (lhOff + 30 > u8.length || dv.getUint32(lhOff, true) !== 0x04034b50) throw new Error('Arquivo Excel (.xlsx) corrompido.');
+    const lnLen = dv.getUint16(lhOff + 26, true), lxLen = dv.getUint16(lhOff + 28, true);
+    const dOff = lhOff + 30 + lnLen + lxLen;
+    if (dOff + cSz > u8.length) throw new Error('Arquivo Excel (.xlsx) truncado.');
+    const raw = u8.subarray(dOff, dOff + cSz);
+    const dados = metodo === 0 ? raw : metodo === 8 ? await inflarRaw(raw, PLAN_MAX_XML_BYTES) : (() => { throw new Error('Compressão do Excel não suportada.'); })();
+    mapa.set(nome, dados);
+  }
+  return mapa;
+}
+
+/* Excel OOXML (.xlsx) nativo: escrita multi-aba e leitura (sharedStrings + inlineStr + números) */
+function colLetra(idx) { let s = '', n = idx + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+function colIndice(ref) { const m = /^([A-Za-z]+)/.exec(ref || ''); if (!m) return -1; let n = 0; for (const c of m[1].toUpperCase()) n = n * 26 + (c.charCodeAt(0) - 64); return n - 1; }
+function gerarXlsx(abas) {
+  const arqs = [];
+  const overrides = abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+  arqs.push({nome: '[Content_Types].xml', bytes: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}</Types>`)});
+  arqs.push({nome: '_rels/.rels', bytes: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')});
+  const sheetsXml = abas.map((a, i) => `<sheet name="${escXml(a.nome.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
+  arqs.push({nome: 'xl/workbook.xml', bytes: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetsXml}</sheets></workbook>`)});
+  const relsXml = abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('');
+  arqs.push({nome: 'xl/_rels/workbook.xml.rels', bytes: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relsXml}</Relationships>`)});
+  abas.forEach((aba, idx) => {
+    const rows = aba.linhas.map((l, r) => `<row r="${r + 1}">${l.map((v, c) => `<c r="${colLetra(c)}${r + 1}" t="inlineStr"><is><t>${escXml(neutralizarCelula(v))}</t></is></c>`).join('')}</row>`).join('');
+    arqs.push({nome: `xl/worksheets/sheet${idx + 1}.xml`, bytes: enc.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`)});
+  });
+  return gerarZip(arqs);
+}
+function xmlDoc(u8) {
+  const d = new DOMParser().parseFromString(dec.decode(u8), 'application/xml');
+  if (d.querySelector('parsererror')) throw new Error('XML inválido dentro do arquivo Excel (.xlsx).');
+  return d;
+}
+async function lerXlsx(buf) {
+  const zip = await lerZip(buf);
+  const sst = [];
+  if (zip.has('xl/sharedStrings.xml')) {
+    const sd = xmlDoc(zip.get('xl/sharedStrings.xml'));
+    for (const si of sd.getElementsByTagName('si')) {
+      let t = ''; for (const n of si.getElementsByTagName('t')) t += n.textContent || '';
+      sst.push(t);
+    }
+  }
+  const rels = new Map();
+  if (zip.has('xl/_rels/workbook.xml.rels')) {
+    const rd = xmlDoc(zip.get('xl/_rels/workbook.xml.rels'));
+    for (const r of rd.getElementsByTagName('Relationship')) {
+      const id = r.getAttribute('Id'), tgt = r.getAttribute('Target') || '';
+      if (id && tgt) rels.set(id, tgt.startsWith('/') ? tgt.slice(1) : (tgt.startsWith('xl/') ? tgt : 'xl/' + tgt.replace(/^\.?\//, '')));
+    }
+  }
+  const abasInfo = [];
+  if (zip.has('xl/workbook.xml')) {
+    const wd = xmlDoc(zip.get('xl/workbook.xml'));
+    for (const s of wd.getElementsByTagName('sheet')) {
+      const nome = s.getAttribute('name') || 'Planilha';
+      const rid = s.getAttribute('r:id') || s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+      const path = rels.get(rid) || `xl/worksheets/sheet${abasInfo.length + 1}.xml`;
+      if (zip.has(path)) abasInfo.push({nome, path});
+    }
+  }
+  if (!abasInfo.length && zip.has('xl/worksheets/sheet1.xml')) abasInfo.push({nome: 'Planilha1', path: 'xl/worksheets/sheet1.xml'});
+  if (!abasInfo.length) throw new Error('Nenhuma planilha encontrada no arquivo Excel (.xlsx).');
+  const abas = [];
+  for (const {nome, path} of abasInfo) {
+    const doc = xmlDoc(zip.get(path)), linhas = [];
+    for (const row of doc.getElementsByTagName('row')) {
+      const vals = [];
+      let ult = -1;
+      for (const c of row.getElementsByTagName('c')) {
+        let ci = colIndice(c.getAttribute('r'));
+        if (ci < 0) ci = ult + 1;
+        ult = ci;
+        const tipo = c.getAttribute('t') || '';
+        let txt = '';
+        if (tipo === 's') { const idx = Number(c.getElementsByTagName('v')[0]?.textContent ?? -1); txt = sst[idx] ?? ''; }
+        else if (tipo === 'inlineStr') { for (const t of c.getElementsByTagName('t')) txt += t.textContent || ''; }
+        else if (tipo === 'b') txt = (c.getElementsByTagName('v')[0]?.textContent === '1') ? 'sim' : 'nao';
+        else txt = c.getElementsByTagName('v')[0]?.textContent ?? '';
+        while (vals.length < ci) vals.push('');
+        vals[ci] = desneutralizarCelula(txt);
+      }
+      if (vals.some(x => String(x).trim() !== '')) linhas.push(vals);
+      if (linhas.length > PLAN_MAX_LINHAS + 1) break;
+    }
+    abas.push({nome, linhas});
+  }
+  return {abas};
+}
+
+/* Modelos prontos para Excel (.xlsx multi-aba) e CSV */
+const MODELOS_PLANILHA = {
+  profissionais: {
+    aba: 'Profissionais', rotulo: 'Profissionais', arquivo: 'zion-agenda-modelo-profissionais.csv',
+    linhas: [
+      ['nome', 'comissao', 'cor', 'atende', 'folgas', 'almoco_inicio', 'almoco_fim', 'servicos'],
+      ['Ana Paula', '40', '#2f9a83', 'sim', 'dom', '12:00', '13:00', 'Corte feminino, Escova'],
+      ['Bia Santos', '45', '#9a6fd0', 'sim', 'dom,seg', '', '', 'Manicure']
+    ]
+  },
+  servicos: {
+    aba: 'Servicos', rotulo: 'Serviços', arquivo: 'zion-agenda-modelo-servicos.csv',
+    linhas: [
+      ['nome', 'categoria', 'preco', 'duracao', 'profissionais'],
+      ['Corte feminino', 'Cabelos', '90,00', '60', 'Ana Paula'],
+      ['Escova', 'Cabelos', '70,00', '45', 'Ana Paula'],
+      ['Manicure', 'Unhas', '45,00', '30', 'Bia Santos']
+    ]
+  },
+  clientes: {
+    aba: 'Clientes', rotulo: 'Clientes', arquivo: 'zion-agenda-modelo-clientes.csv',
+    linhas: [
+      ['nome', 'celular', 'aniversario', 'observacoes'],
+      ['Maria Oliveira', '(11) 99999-1111', '15/03', 'Prefere atendimento pela manhã'],
+      ['Carla Souza', '(11) 98888-2222', '', '']
+    ]
+  }
+};
+function baixarModeloExcel() {
+  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return; }
+  const bytes = gerarXlsx(['profissionais', 'servicos', 'clientes'].map(k => ({nome: MODELOS_PLANILHA[k].aba, linhas: MODELOS_PLANILHA[k].linhas})));
+  baixar(bytes, 'zion-agenda-modelo.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  toast('Modelo Excel (.xlsx) baixado');
+}
+function baixarModeloCsv(tipo) {
+  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return; }
+  const m = Object.hasOwn(MODELOS_PLANILHA, tipo) ? MODELOS_PLANILHA[tipo] : null;
+  if (!m) return;
+  baixar(gerarCsv(m.linhas), m.arquivo, 'text/csv;charset=utf-8');
+  toast(`Modelo CSV (${m.rotulo}) baixado`);
+}
+
+/* Regras de domínio da importação em massa */
+function normalizarCelularImport(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '');
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  if (d.length < 10 || d.length > 11) return null;
+  const fmt = maskTel(d);
+  return TEL_RE.test(fmt) ? {tel: fmt, dig: d} : null;
+}
+function parseBoolPlan(v, padrao = true) {
+  const s = normTxt(v);
+  if (!s) return padrao;
+  if (['sim', 's', 'true', '1', 'yes', 'y', 'ativo'].includes(s)) return true;
+  if (['nao', 'n', 'false', '0', 'no', 'inativo'].includes(s)) return false;
+  return null;
+}
+const DIA_MAPA = {0: 0, dom: 0, domingo: 0, 1: 1, seg: 1, segunda: 1, 'segunda-feira': 1, 2: 2, ter: 2, terca: 2, 'terca-feira': 2, 3: 3, qua: 3, quarta: 3, 'quarta-feira': 3, 4: 4, qui: 4, quinta: 4, 'quinta-feira': 4, 5: 5, sex: 5, sexta: 5, 'sexta-feira': 5, 6: 6, sab: 6, sabado: 6};
+function parseFolgasPlan(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return [];
+  const out = [];
+  for (const p of s.split(/[,|;]+/).map(x => normTxt(x)).filter(Boolean)) {
+    if (!Object.hasOwn(DIA_MAPA, p)) return null;
+    out.push(DIA_MAPA[p]);
+  }
+  return [...new Set(out)].sort();
+}
+function colIdx(cab, ...aliases) {
+  for (const a of aliases) { const i = cab.indexOf(a); if (i >= 0) return i; }
+  return -1;
+}
+function escolherAbaXlsx(abas, tipo) {
+  if (abas.length === 1) return abas[0];
+  const alvos = {profissionais: ['profissionais', 'equipe', 'profissional'], servicos: ['servicos', 'servico'], clientes: ['clientes', 'cliente', 'zion_clientes']}[tipo] || [];
+  const hit = abas.find(a => alvos.includes(normCab(a.nome)));
+  return hit || abas[0];
+}
+function planejarImportacaoPlanilha(tipo, linhas) {
+  if (!Object.hasOwn(MODELOS_PLANILHA, tipo)) throw new Error('Tipo de importação inválido.');
+  if (!Array.isArray(linhas) || linhas.length < 2) throw new Error('A planilha está vazia ou sem linhas de dados.');
+  const cab = linhas[0].map(normCab);
+  const novos = [], erros = [];
+  let existentes = 0;
+
+  if (tipo === 'clientes') {
+    const iNome = colIdx(cab, 'nome', 'cliente', 'nome_completo');
+    const iCel = colIdx(cab, 'celular', 'telefone', 'tel', 'whatsapp', 'fone');
+    if (iNome < 0 || iCel < 0) throw new Error('Cabeçalho inválido: a planilha de clientes precisa das colunas "nome" e "celular".');
+    const iObs = colIdx(cab, 'observacoes', 'observacao', 'obs', 'notas');
+    const iNiv = colIdx(cab, 'aniversario', 'nascimento', 'data_nascimento');
+    const iCri = colIdx(cab, 'criado_em', 'criadoem');
+    const vistos = new Set(db.clientes.map(c => c.tel.replace(/\D/g, '')));
+    for (let r = 1; r < linhas.length; r++) {
+      const row = linhas[r], ln = r + 1;
+      const nome = String(row[iNome] ?? '').trim();
+      const cel = normalizarCelularImport(row[iCel]);
+      if (nome.length < 2 || nome.length > 120) { erros.push(`Linha ${ln}: nome inválido ("${nome.slice(0, 30)}").`); continue; }
+      if (!cel) { erros.push(`Linha ${ln} (${nome}): celular inválido ("${String(row[iCel] ?? '').slice(0, 25)}").`); continue; }
+      if (vistos.has(cel.dig)) { existentes++; continue; }
+      let obs = iObs >= 0 ? String(row[iObs] ?? '').trim() : '';
+      const niv = iNiv >= 0 ? String(row[iNiv] ?? '').trim() : '';
+      if (niv && !obs.toLowerCase().includes('anivers')) obs = obs ? `${obs} | Aniversário: ${niv}` : `Aniversário: ${niv}`;
+      obs = obs.slice(0, 5000);
+      const criRaw = iCri >= 0 ? String(row[iCri] ?? '').trim().slice(0, 10) : '';
+      vistos.add(cel.dig);
+      novos.push({nome, tel: cel.tel, obs, criadoEm: isDate(criRaw) ? criRaw : today()});
+    }
+  } else if (tipo === 'profissionais') {
+    const iNome = colIdx(cab, 'nome', 'profissional');
+    if (iNome < 0) throw new Error('Cabeçalho inválido: a planilha de profissionais precisa da coluna "nome".');
+    const iCom = colIdx(cab, 'comissao', 'comissao_pct', 'percentual');
+    const iCor = colIdx(cab, 'cor');
+    const iAt = colIdx(cab, 'atende', 'agenda', 'aparece_na_agenda');
+    const iFol = colIdx(cab, 'folgas', 'folga', 'folga_dias');
+    const iAi = colIdx(cab, 'almoco_inicio', 'almoco_ini');
+    const iAf = colIdx(cab, 'almoco_fim');
+    const iSrv = colIdx(cab, 'servicos', 'servicos_que_faz');
+    const vistos = new Set(db.profissionais.map(p => normTxt(p.nome)));
+    const srvPorNome = new Map(db.servicos.filter(s => s.ativo).map(s => [normTxt(s.nome), s.id]));
+    for (let r = 1; r < linhas.length; r++) {
+      const row = linhas[r], ln = r + 1;
+      const nome = String(row[iNome] ?? '').trim();
+      if (nome.length < 2 || nome.length > 120) { erros.push(`Linha ${ln}: nome inválido.`); continue; }
+      const chave = normTxt(nome);
+      if (vistos.has(chave)) { existentes++; continue; }
+      const comRaw = iCom >= 0 ? String(row[iCom] ?? '').trim() : '';
+      const com = comRaw === '' ? 40 : parsePct(comRaw);
+      if (isNaN(com)) { erros.push(`Linha ${ln} (${nome}): comissão inválida ("${comRaw}").`); continue; }
+      const corRaw = iCor >= 0 ? String(row[iCor] ?? '').trim() : '';
+      const cor = COR_RE.test(corRaw) ? corRaw : PALETA_PROF[(db.profissionais.length + novos.length) % PALETA_PROF.length];
+      const atende = iAt >= 0 ? parseBoolPlan(row[iAt], true) : true;
+      if (atende === null) { erros.push(`Linha ${ln} (${nome}): campo "atende" inválido.`); continue; }
+      const folgaDias = iFol >= 0 ? parseFolgasPlan(row[iFol]) : [];
+      if (folgaDias === null) { erros.push(`Linha ${ln} (${nome}): folgas inválidas.`); continue; }
+      const ai = iAi >= 0 ? String(row[iAi] ?? '').trim() : '', af = iAf >= 0 ? String(row[iAf] ?? '').trim() : '';
+      let disp;
+      try {
+        if ((ai === '') !== (af === '')) throw new Error('almoço incompleto');
+        const almoco = ai ? (HORA_RE.test(ai) && HORA_RE.test(af) ? [toMin(ai), toMin(af)] : (() => { throw new Error('horário de almoço inválido (use HH:MM)'); })()) : null;
+        disp = validarDisponibilidade({folgaDias, almoco});
+      } catch (e) { erros.push(`Linha ${ln} (${nome}): ${e.message}`); continue; }
+      const servIds = [];
+      if (iSrv >= 0 && String(row[iSrv] ?? '').trim()) {
+        for (const nm of String(row[iSrv]).split(/[,|]+/).map(normTxt).filter(Boolean)) {
+          if (srvPorNome.has(nm)) servIds.push(srvPorNome.get(nm));
+        }
+      }
+      vistos.add(chave);
+      novos.push({nome, comissao: com, cor, atende, ...disp, servIds: [...new Set(servIds)]});
+    }
+  } else {
+    const iNome = colIdx(cab, 'nome', 'servico');
+    const iCat = colIdx(cab, 'categoria', 'grupo');
+    const iPre = colIdx(cab, 'preco', 'preco_r', 'valor');
+    const iDur = colIdx(cab, 'duracao', 'duracao_min', 'minutos', 'tempo');
+    if (iNome < 0 || iCat < 0 || iPre < 0 || iDur < 0) throw new Error('Cabeçalho inválido: a planilha de serviços precisa das colunas "nome", "categoria", "preco" e "duracao".');
+    const iPro = colIdx(cab, 'profissionais', 'profs', 'quem_executa');
+    const vistos = new Set(db.servicos.map(s => normTxt(s.categoria) + '|' + normTxt(s.nome)));
+    const profPorNome = new Map(db.profissionais.map(p => [normTxt(p.nome), p.id]));
+    for (let r = 1; r < linhas.length; r++) {
+      const row = linhas[r], ln = r + 1;
+      const nome = String(row[iNome] ?? '').trim(), categoria = String(row[iCat] ?? '').trim();
+      if (nome.length < 2 || nome.length > 120) { erros.push(`Linha ${ln}: nome de serviço inválido.`); continue; }
+      if (!categoria || categoria.length > 80) { erros.push(`Linha ${ln} (${nome}): categoria inválida.`); continue; }
+      const chave = normTxt(categoria) + '|' + normTxt(nome);
+      if (vistos.has(chave)) { existentes++; continue; }
+      const preco = parseMoney(row[iPre]);
+      if (isNaN(preco) || !(toC(preco) > 0 && toC(preco) <= LIMITE_PRECO * 100)) { erros.push(`Linha ${ln} (${nome}): preço inválido ("${String(row[iPre] ?? '').slice(0, 20)}").`); continue; }
+      const dur = Number(String(row[iDur] ?? '').trim().replace(/\s*min$/i, ''));
+      if (!Number.isInteger(dur) || dur < 5 || dur > 720 || dur % 5) { erros.push(`Linha ${ln} (${nome}): duração inválida (5 a 720, de 5 em 5).`); continue; }
+      let profs = [];
+      const pRaw = iPro >= 0 ? String(row[iPro] ?? '').trim() : '';
+      if (pRaw) {
+        if (normTxt(pRaw) === 'todos' || pRaw === '*') profs = profsAgenda().map(p => p.id);
+        else {
+          const falt = [];
+          for (const nm of pRaw.split(/[,|]+/).map(x => x.trim()).filter(Boolean)) {
+            const id = profPorNome.get(normTxt(nm));
+            if (id) profs.push(id); else falt.push(nm);
+          }
+          if (falt.length && !profs.length) { erros.push(`Linha ${ln} (${nome}): profissional não encontrado (${falt.join(', ')}).`); continue; }
+        }
+      }
+      vistos.add(chave);
+      novos.push({nome, categoria, preco: fromC(toC(preco)), duracao: dur, profs: [...new Set(profs)]});
+    }
+  }
+  return {tipo, novos, existentes, erros, totalLinhas: linhas.length - 1};
+}
+function aplicarImportacaoPlanilha(plano) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
+  if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
+  if (!plano?.novos?.length) return 0;
+  backupAutomatico('antes-de-importar-planilha');
+  tx(() => {
+    if (plano.tipo === 'clientes') {
+      for (const c of plano.novos) db.clientes.push({id: uid(), nome: c.nome, tel: c.tel, obs: c.obs, criadoEm: c.criadoEm});
+    } else if (plano.tipo === 'profissionais') {
+      for (const p of plano.novos) {
+        const pid = uid();
+        db.profissionais.push({id: pid, nome: p.nome, area: '', cor: p.cor, anel: p.cor, bg: '#f7f7f9', comissao: p.comissao, atende: p.atende, ativo: true, folgaDias: p.folgaDias, almoco: p.almoco});
+        for (const sid of p.servIds) { const s = byId('servicos', sid); if (s && !s.profs.includes(pid)) s.profs.push(pid); }
+      }
+      filtroProfs = null;
+    } else {
+      for (const s of plano.novos) db.servicos.push({id: uid(), categoria: s.categoria, nome: s.nome, preco: s.preco, duracao: s.duracao, profs: s.profs, ativo: true});
+    }
+  });
+  return plano.novos.length;
+}
+async function lerArquivoPlanilha(file, tipo) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
+  if (file.size > PLAN_MAX_BYTES) throw new Error('Arquivo grande demais (máximo 10 MB).');
+  const nm = (file.name || '').toLowerCase();
+  const buf = await file.arrayBuffer();
+  const u8 = new Uint8Array(buf);
+  const ehZip = u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4B && u8[2] === 0x03 && u8[3] === 0x04;
+  if (ehZip || nm.endsWith('.xlsx')) {
+    const {abas} = await lerXlsx(buf);
+    return escolherAbaXlsx(abas, tipo).linhas;
+  }
+  const txt = new TextDecoder('utf-8').decode(u8);
+  const trim = txt.replace(/^\uFEFF/, '').trim();
+  if (tipo === 'clientes' && (trim.startsWith('{') || trim.startsWith('['))) {
+    let o; try { o = JSON.parse(trim); } catch { throw new Error('Arquivo JSON inválido.'); }
+    if (temChaveProibida(o)) throw new Error('Arquivo JSON contém chaves não permitidas.');
+    const lista = Array.isArray(o) ? o : (Array.isArray(o?.clientes) ? o.clientes : null);
+    if (!lista) throw new Error('JSON sem lista de clientes.');
+    const linhas = [['nome', 'celular', 'aniversario', 'observacoes', 'criado_em']];
+    for (const c of lista.slice(0, PLAN_MAX_LINHAS)) {
+      if (!c || typeof c !== 'object') continue;
+      linhas.push([c.nome ?? '', c.celular ?? c.telefone ?? c.tel ?? '', c.aniversario ?? '', c.obs ?? c.observacoes ?? '', c.criadoEm ?? c.criado_em ?? '']);
+    }
+    return linhas;
+  }
+  return lerCsv(txt);
+}
+let planTipoAtivo = null, planPendente = null;
+function abrirImportarPlanilha(tipo) {
+  if (bloqueado || locked || !Object.hasOwn(MODELOS_PLANILHA, tipo)) return;
+  planTipoAtivo = tipo;
+  const inp = $('#planIn');
+  inp.accept = tipo === 'clientes' ? '.xlsx,.csv,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json' : '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
+  inp.click();
+}
+function dlgPreviewPlanilha(plano, nomeArq) {
+  planPendente = plano;
+  const rot = MODELOS_PLANILHA[plano.tipo].rotulo;
+  const amostra = plano.novos.slice(0, 6).map(x => `<li><b>${esc(x.nome)}</b>${x.tel ? ' · ' + esc(x.tel) : ''}${x.categoria ? ' · ' + esc(x.categoria) + ' · ' + brl(x.preco) + ' · ' + x.duracao + ' min' : ''}${x.comissao !== undefined ? ` · ${x.comissao}%` : ''}</li>`).join('');
+  const errosHtml = plano.erros.length ? `<div class="aviso" role="alert"><b>${plano.erros.length} linha${plano.erros.length > 1 ? 's' : ''} ignorada${plano.erros.length > 1 ? 's' : ''} por erro:</b><ul>${plano.erros.slice(0, 8).map(e => `<li>${esc(e)}</li>`).join('')}${plano.erros.length > 8 ? `<li>e mais ${plano.erros.length - 8}</li>` : ''}</ul></div>` : '';
+  openDlg(`Importar ${esc(rot)}`, `<div class="form-grid">
+    <p class="muted" style="margin:0">${esc(nomeArq)}</p>
+    <p class="est-resumo"><span class="it">Novos <b>${plano.novos.length}</b></span><span class="it">Já existentes <b>${plano.existentes}</b></span><span class="it">Erros <b>${plano.erros.length}</b></span></p>
+    ${amostra ? `<div><span class="lbl">Prévia</span><ul class="lista-simples" style="margin-top:6px">${amostra}${plano.novos.length > 6 ? `<li class="muted">e mais ${plano.novos.length - 6}...</li>` : ''}</ul></div>` : '<p class="muted" style="margin:0">Nenhum registro novo para importar.</p>'}
+    ${errosHtml}
+  </div><p class="err" role="alert"></p>`,
+  `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button>${plano.novos.length ? `<button type="button" class="btn primary" data-act="confirm-plan">Importar ${plano.novos.length}</button>` : ''}`);
+}
+function confirmarImportacaoPlanilha() {
+  const plano = planPendente; if (!plano) return;
+  try {
+    const n = aplicarImportacaoPlanilha(plano);
+    planPendente = null; closeDlg(); renderSafe();
+    toast(`${n} ${MODELOS_PLANILHA[plano.tipo].rotulo.toLowerCase()} importado${n > 1 ? 's' : ''}`);
+  } catch (er) { dlgErr(er.message); }
+}
+$('#planIn')?.addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  const tipo = planTipoAtivo; planTipoAtivo = null;
+  if (!file || !tipo) return;
+  try {
+    const linhas = await lerArquivoPlanilha(file, tipo);
+    const plano = planejarImportacaoPlanilha(tipo, linhas);
+    dlgPreviewPlanilha(plano, file.name);
+  } catch (er) { toast(er.message || 'Não foi possível ler a planilha.'); }
+});
 /* Devolve true (backup em claro, sincrono) ou uma Promise<boolean> (backup com senha: depende do diálogo). */
 function exportar() {
   if (locked) { return locked.raw != null ? entregarBackup(locked.raw, `zion-agenda-dados-originais-${today()}.json`) : false; }
@@ -2803,6 +3317,7 @@ dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir
   if (im && !im.feito) im.rej(new ErroBackup('Importação cancelada. Nada foi alterado.', {cancelado: true}));
   if (exportPendente === ex) exportPendente = null;
   if (importPendente === im) importPendente = null;
+  planPendente = null;
 });
 function segBioAlternar() {
   if (bioEmCurso) return;

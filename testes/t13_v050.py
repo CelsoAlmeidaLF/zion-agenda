@@ -56,12 +56,12 @@ async def bloco_ui(w, rotulo):
 
     # ---- 1. secoes na ordem
     s = await secoes(p)
-    T(f'{R}-S01', 'Configuracoes em secoes, na ordem: Identificacao, Horario, Pagamento de comissoes, Backup, Instalar o app, Privacidade e Seguranca, Sobre',
-      s == ['Identificação', 'Horário de funcionamento', 'Pagamento de comissões', 'Backup', 'Instalar o app', 'Privacidade e Segurança', 'Sobre'], s)
+    T(f'{R}-S01', 'Configuracoes em secoes, na ordem: Identificacao, Horario, Pagamento de comissoes, Backup, Importar planilhas, Instalar o app, Privacidade e Seguranca, Sobre',
+      s == ['Identificação', 'Horário de funcionamento', 'Pagamento de comissões', 'Backup', 'Importar planilhas', 'Instalar o app', 'Privacidade e Segurança', 'Sobre'], s)
     r = await p.js("({h:document.documentElement.scrollWidth<=innerWidth,body:document.body.scrollWidth<=innerWidth,view:document.querySelector('#view').scrollWidth<=document.querySelector('#view').clientWidth})")
     T(f'{R}-S02', f'sem rolagem horizontal em {w} px', r['h'] and r['body'] and r['view'], r)
     r = await p.js("({edits:['config','horario','periodo-comissao'].map(a=>!!document.querySelector('#view [data-act='+a+']')),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(document.querySelector('#view').textContent),ic:[...document.querySelectorAll('#view section.card h2')].filter(h=>h.querySelector('svg.i[aria-hidden]')).length})")
-    T(f'{R}-S03', 'Identificacao, Horario e Comissoes mantem os botoes Editar; icones das secoes novas sao SVG (4) e nao ha emoji', all(r['edits']) and r['ic'] == 4 and not r['emoji'], r)
+    T(f'{R}-S03', 'Identificacao, Horario e Comissoes mantem os botoes Editar; icones das secoes novas sao SVG (5) e nao ha emoji', all(r['edits']) and r['ic'] == 5 and not r['emoji'], r)
     r = await p.js("({side:[...document.querySelectorAll('#side [data-act]')].map(e=>e.dataset.act),nav:[...document.querySelectorAll('#side .mi')].map(e=>e.getAttribute('title')),bak:!!document.querySelector('#side #bakBtn'),inst:!!document.querySelector('#installBtn')})")
     T(f'{R}-S04', 'menu lateral sem Exportar, Importar, Baixar copia nem Instalar; Configuracoes continua no menu',
       r['side'] == ['config'] and 'Configurações' in r['nav'] and not any(x in r['nav'] for x in ('Exportar backup', 'Importar backup', 'Instalar app')) and not r['bak'] and not r['inst'], r)
