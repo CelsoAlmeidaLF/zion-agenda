@@ -37,7 +37,14 @@ function dayLabel(s, withYear = false) {
 }
 const dayText = (s, y) => { const l = dayLabel(s, y); return `${l.strong}, ${l.rest}`; };
 const initials = n => { const p = n.trim().split(/\s+/); return p.length > 1 ? (p[0][0] + p[1][0]).toUpperCase() : p[0].slice(0, 2).replace(/^./, c => c.toUpperCase()); };
-const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+const uid = () => {
+  if (globalThis.crypto?.getRandomValues) {
+    const b = crypto.getRandomValues(new Uint8Array(9));
+    let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+};
 const TEL_RE = /^\(\d{2}\) 9?\d{4}-\d{4}$/;
 function maskTel(v) {
   const d = v.replace(/\D/g, '').slice(0, 11);
@@ -46,7 +53,8 @@ function maskTel(v) {
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
-const formaNome = k => esc(FORMAS[k]?.nome ?? '');
+const formaValida = k => typeof k === 'string' && Object.hasOwn(FORMAS, k);
+const formaNome = k => esc(formaValida(k) ? FORMAS[k].nome : '');
 /* Valor digitado -> número em reais (2 casas). Vazio vale 0; texto fora do formato vale NaN (nunca adivinha).
    Aceita: "1.234,56", "1234,56", "73,5" (vírgula decimal, ponto só como milhar em grupos de 3), "1.234" (milhar completo)
    e um único ponto decimal sem vírgula com 1 ou 2 casas ("73.5", "73.50"). Sinal "-" e prefixo "R$" são tolerados. */
@@ -167,6 +175,7 @@ const V = {
   almocoOuNulo: v => v === null || (Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] <= 1440 && v[0] < v[1])
 };
 const DIN = V.num(-LIMITE_DINHEIRO, LIMITE_DINHEIRO);
+const DIN_POS = V.num(0, LIMITE_DINHEIRO);
 // campo: [validador, padrão]. Sem padrão = obrigatório.
 const ESQUEMA = {
   profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool], folgaDias: [V.diasSemana, []], almoco: [V.almocoOuNulo, null]}, // v4 (RN-34): folga e almoço fixos, recorrentes
@@ -175,8 +184,8 @@ const ESQUEMA = {
   // v4: comissaoPct é o % de comissão congelado quando o item fecha (RN-33; nulo = item aberto ou fechado antes da v0.4.0)
   agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null], comissaoPct: [V.pctOuNulo, null]},
   bloqueios: {id: [V.id], data: [V.data], profId: [V.id], inicio: [V.int(0, 1440)], fim: [V.int(0, 1440)], motivo: [V.txt(200), '']},
-  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN], desconto: [DIN], gorjeta: [DIN], total: [DIN], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
-  movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN], forma: [V.em(Object.keys(FORMAS))]},
+  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN_POS], desconto: [DIN_POS], gorjeta: [DIN_POS], total: [DIN_POS], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
+  movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN_POS], forma: [V.em(Object.keys(FORMAS))]},
   contaCliente: {id: [V.id], clienteId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], por: [V.txt(120), ''], valor: [DIN], forma: [V.formaOuNula, null]},
   comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]},
   // v4 (RN-32): % específico de um profissional para um serviço; sobrepõe o % padrão do profissional
@@ -276,16 +285,26 @@ function validarDb(bruto) {
     if (new Set(out[col].map(x => x.id)).size !== out[col].length) invalido(`"${col}" tem ids repetidos`);
   }
   out.fechamentos = out.fechamentos.map((f, i) => limparEstornos(f, `fechamentos[${i}]`)); // copia limpa (e nova) da lista de estornos
+  out.bloqueios.forEach((b, i) => { if (b.inicio >= b.fim) invalido(`bloqueios[${i}]: fim deve ser depois do início`); });
   const ci = d.caixaInicial ?? {};
-  if (!ci || typeof ci !== 'object' || Array.isArray(ci)) invalido('"caixaInicial" inválido');
+  if (!ci || typeof ci !== 'object' || Array.isArray(ci) || Object.keys(ci).length > 50000) invalido('"caixaInicial" inválido');
   for (const [k, v] of Object.entries(ci)) { if (!isDate(k) || !V.num(0, 1e9)(v)) invalido('"caixaInicial" inválido'); out.caixaInicial[k] = v; }
   // integridade referencial: o que a tela dereferencia sem checar
   const ids = col => new Set(out[col].map(x => x.id));
-  const cli = ids('clientes'), prof = ids('profissionais'), srv = ids('servicos');
+  const cli = ids('clientes'), prof = ids('profissionais'), srv = ids('servicos'), ag = ids('agendamentos'), fech = ids('fechamentos');
   const refs = [['agendamentos', 'clienteId', cli], ['agendamentos', 'profId', prof], ['agendamentos', 'servicoId', srv], ['bloqueios', 'profId', prof],
     ['fechamentos', 'clienteId', cli], ['contaCliente', 'clienteId', cli], ['comissoes', 'profId', prof]];
   refs.push(['regrasComissao', 'profId', prof], ['regrasComissao', 'servicoId', srv]);
   for (const [col, campo, set] of refs) out[col].forEach((x, i) => { if (!set.has(x[campo])) invalido(`${col}[${i}]: "${campo}" aponta para um registro que não existe`); });
+  out.agendamentos.forEach((x, i) => { if (x.fechamentoId !== null && !fech.has(x.fechamentoId)) invalido(`agendamentos[${i}]: "fechamentoId" aponta para um fechamento que não existe`); });
+  out.fechamentos.forEach((x, i) => {
+    if (x.itens.some(id => !ag.has(id))) invalido(`fechamentos[${i}]: "itens" aponta para um agendamento que não existe`);
+    x.estornos.forEach((e, j) => { if (e.comissoes.some(c => !prof.has(c.profId))) invalido(`fechamentos[${i}].estornos[${j}]: "profId" aponta para um profissional que não existe`); });
+  });
+  out.servicos.forEach((x, i) => { if (x.profs.some(id => !prof.has(id))) invalido(`servicos[${i}]: "profs" aponta para um profissional que não existe`); });
+  if (new Set(out.fechamentos.map(f => f.numero)).size !== out.fechamentos.length) invalido('"fechamentos" tem números repetidos');
+  const maxNum = out.fechamentos.reduce((m, f) => (/^\d+$/.test(f.numero) ? Math.max(m, Number(f.numero)) : m), 0);
+  if (maxNum > out.seq) out.seq = maxNum;
   if (new Set(out.regrasComissao.map(r => r.profId + '|' + r.servicoId)).size !== out.regrasComissao.length) invalido('"regrasComissao" tem regra repetida para o mesmo profissional e serviço');
   return out;
 }
@@ -464,7 +483,8 @@ const MINUTOS_PADRAO = 5;
 const TENTATIVAS_LIVRES = 5, ESPERAS_S = [30, 60, 300, 900, 1800];
 const SENHA_BACKUP_MIN = 10;
 const SEGURANCA = {disponivel: !!(globalThis.crypto?.subtle), bio: null}; // bio: null = verificando, true/false = o aparelho tem (ou não) biometria
-let bloqueado = false, ultimaAtividade = Date.now(), pinEmConferencia = false;
+let bloqueado = false, ultimaAtividade = Date.now(), pinEmConferencia = false, pinDerivando = false, bioEmCurso = false;
+const segMem = {ativo: false, falhas: 0, ate: 0}; // fallback em memória para impedir bypass do lockout quando localStorage está cheio
 
 /* ---- cripto (WebCrypto, sem dependência externa) ---- */
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal: true});
@@ -495,6 +515,7 @@ function envelopeDe(texto) { // null quando o arquivo não é um backup cifrado 
 }
 function validarEnvelope(o) {
   const ruim = () => new ErroBackup('O arquivo de backup cifrado está corrompido ou usa parâmetros não aceitos. Nada foi alterado.');
+  if (temChaveProibida(o)) throw ruim();
   if (!Number.isInteger(o.versao) || o.versao < 1) throw ruim();
   if (o.versao > 1) throw new ErroBackup('Este backup cifrado foi criado por uma versão mais nova do ZION Agenda. Atualize o app para abri-lo. Nada foi alterado.');
   try {
@@ -529,14 +550,17 @@ function segLer() {
     let pin = null, bio = null;
     if (o.pin != null) { const p = o.pin; if (!p || !Number.isInteger(p.iter) || p.iter < BACKUP_ITER_MIN || p.iter > BACKUP_ITER_MAX || b64d(p.salt).length !== 16 || b64d(p.hash).length !== 32) throw 0; pin = {iter: p.iter, salt: p.salt, hash: p.hash}; }
     if (o.bio != null) { if (typeof o.bio.id !== 'string' || !b64d(o.bio.id).length) throw 0; bio = {id: o.bio.id}; }
+    const falhas = Number.isInteger(o.falhas) && o.falhas >= 0 ? Math.min(o.falhas, 1000) : 0;
+    const ate = Number.isFinite(o.ate) ? o.ate : 0;
     return {v: 1, pin, bio, minutos: MINUTOS_OPCOES.includes(o.minutos) ? o.minutos : MINUTOS_PADRAO, backupSenha: o.backupSenha === true,
-      falhas: Number.isInteger(o.falhas) && o.falhas >= 0 ? Math.min(o.falhas, 1000) : 0, ate: Number.isFinite(o.ate) ? o.ate : 0};
+      falhas: segMem.ativo ? Math.max(falhas, segMem.falhas) : falhas, ate: segMem.ativo ? Math.max(ate, segMem.ate) : ate};
   } catch { return {v: 1, corrompido: true, pin: null, bio: null, minutos: MINUTOS_PADRAO, backupSenha: false, falhas: 0, ate: 0}; } // ilegível: continua trancado (fail-closed); o caminho é "Esqueci o PIN"
 }
 const segNovo = () => ({v: 1, pin: null, bio: null, minutos: MINUTOS_PADRAO, backupSenha: false, falhas: 0, ate: 0});
 function segGravar(est) {
   const {corrompido, ...limpo} = est;
   localStorage.setItem(SEG_KEY, JSON.stringify({v: 1, pin: limpo.pin, bio: limpo.bio, minutos: limpo.minutos, backupSenha: limpo.backupSenha, falhas: limpo.falhas, ate: limpo.ate}));
+  segMem.ativo = false; segMem.falhas = limpo.falhas; segMem.ate = limpo.ate;
 }
 const segurancaAtiva = () => { const e = segLer(); return !!(e && (e.pin || e.corrompido)); };
 const senhaBackupLigada = () => segLer()?.backupSenha === true;
@@ -550,21 +574,25 @@ function validarPinNovo(pin) {
 }
 /* Confere o PIN contando a tentativa. {ok} ou {ok:false, msg}. Compartilhado pela tela de bloqueio, trocar e desligar. */
 async function segConferirPin(pin) {
+  if (pinDerivando) return {ok: false, msg: 'Aguarde a conferência em andamento.'};
   const est = segLer();
   if (!est) return {ok: true};
   if (est.corrompido) return {ok: false, msg: 'A configuração do bloqueio está ilegível neste aparelho. Use "Esqueci o PIN".'};
   if (!est.pin) return {ok: true};
   const espera = segEsperaMs(est);
-  if (espera > 0) return {ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${fmtEspera(espera)} para tentar de novo.`};
+  if (espera > 0) return {ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${fmtEspera(espera)} para tentar de novo.`, curto: 'Muitas tentativas erradas.'};
   if (!/^\d{6}$/.test(pin)) return {ok: false, msg: 'Digite os 6 números do PIN.'};
-  est.falhas += 1;
-  if (est.falhas >= TENTATIVAS_LIVRES) est.ate = Date.now() + ESPERAS_S[Math.min(est.falhas - TENTATIVAS_LIVRES, ESPERAS_S.length - 1)] * 1000;
-  try { segGravar(est); } catch { /* sem espaço: segue contando só na memória desta conferência */ }
-  const h = await derivarBits(pin, b64d(est.pin.salt), est.pin.iter);
-  if (iguais(h, b64d(est.pin.hash))) { try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* idem */ } return {ok: true}; }
-  if (est.falhas < TENTATIVAS_LIVRES) return {ok: false, msg: `PIN incorreto. Mais ${TENTATIVAS_LIVRES - est.falhas} tentativa${TENTATIVAS_LIVRES - est.falhas > 1 ? 's' : ''} antes de uma espera.`};
-  const espera2 = segEsperaMs(est);
-  return {ok: false, espera: espera2, msg: `PIN incorreto. Aguarde ${fmtEspera(espera2)} para tentar de novo.`};
+  pinDerivando = true;
+  try {
+    est.falhas += 1;
+    if (est.falhas >= TENTATIVAS_LIVRES) est.ate = Date.now() + ESPERAS_S[Math.min(est.falhas - TENTATIVAS_LIVRES, ESPERAS_S.length - 1)] * 1000;
+    try { segGravar(est); } catch { segMem.ativo = true; segMem.falhas = Math.max(segMem.falhas, est.falhas); segMem.ate = Math.max(segMem.ate, est.ate); }
+    const h = await derivarBits(pin, b64d(est.pin.salt), est.pin.iter);
+    if (iguais(h, b64d(est.pin.hash))) { segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0; try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* idem */ } return {ok: true}; }
+    if (est.falhas < TENTATIVAS_LIVRES) return {ok: false, msg: `PIN incorreto. Mais ${TENTATIVAS_LIVRES - est.falhas} tentativa${TENTATIVAS_LIVRES - est.falhas > 1 ? 's' : ''} antes de uma espera.`};
+    const espera2 = segEsperaMs(est);
+    return {ok: false, espera: espera2, msg: `PIN incorreto. Aguarde ${fmtEspera(espera2)} para tentar de novo.`, curto: 'PIN incorreto.'};
+  } finally { pinDerivando = false; }
 }
 
 /* ---- biometria (WebAuthn, só atalho da tranca) ---- */
@@ -583,10 +611,12 @@ async function bioCriar() {
   return b64e(new Uint8Array(cred.rawId));
 }
 async function bioVerificar(id) {
-  const challenge = aleatorio(32);
-  const a = await navigator.credentials.get({publicKey: {challenge, allowCredentials: [{type: 'public-key', id: b64d(id), transports: ['internal']}], userVerification: 'required', timeout: 60000}});
+  const challenge = aleatorio(32), credId = b64d(id);
+  const a = await navigator.credentials.get({publicKey: {challenge, allowCredentials: [{type: 'public-key', id: credId, transports: ['internal']}], userVerification: 'required', timeout: 60000}});
   const cd = JSON.parse(dec.decode(a.response.clientDataJSON)), ad = new Uint8Array(a.response.authenticatorData);
-  return cd.type === 'webauthn.get' && cd.origin === location.origin && cd.challenge === b64url(challenge) && (ad[32] & 0x05) === 0x05; // UP + UV
+  if (ad.length < 37 || !a.rawId || !iguais(new Uint8Array(a.rawId), credId)) return false;
+  const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(location.hostname)));
+  return cd.type === 'webauthn.get' && cd.origin === location.origin && cd.crossOrigin !== true && cd.challenge === b64url(challenge) && iguais(ad.subarray(0, 32), rpHash) && (ad[32] & 0x05) === 0x05; // RP + UP + UV
 }
 
 /* ---- tela de bloqueio ---- */
@@ -596,6 +626,7 @@ function segBloquear() {
   bloqueado = true;
   closeDlg(); closeMenu({devolverFoco: false});
   document.body.classList.add('bloqueado'); $('.app').inert = true;
+  document.title = 'ZION Agenda HOM bloqueado';
   segMostrarBloqueio();
 }
 function segLiberar() {
@@ -627,7 +658,7 @@ function segAtualizarEspera() {
   const tick = () => {
     const inp = $('#lockPin'), btn = $('#lockOk'); if (!inp || !btn) { clearInterval(lockTick); return; }
     const ms = segEsperaMs(segLer() || {falhas: 0, ate: 0});
-    if (ms > 0) { inp.disabled = true; btn.disabled = true; $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; if (!$('#lockErr').textContent) $('#lockErr').textContent = 'Muitas tentativas erradas. Aguarde um pouco para tentar de novo.'; }
+    if (ms > 0) { inp.disabled = true; btn.disabled = true; $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; }
     else { clearInterval(lockTick); inp.disabled = false; btn.disabled = false; inp.value = ''; $('#lockEspera').textContent = ''; $('#lockErr').textContent = ''; inp.focus(); }
   };
   tick(); lockTick = setInterval(tick, 1000);
@@ -639,16 +670,27 @@ async function segTentarPinLock(pin) {
     if (!segurancaAtiva()) { segLiberar(); return; } // o PIN foi desligado em outra aba
     const r = await segConferirPin(pin);
     if (r.ok) { segLiberar(); return; }
-    erro(r.msg); const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
+    erro(r.curto || r.msg); // na espera, o tempo aparece uma vez só, na contagem (#lockEspera)
+    const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
     segAtualizarEspera();
   } catch { erro('Não foi possível conferir o PIN agora. Tente de novo.'); }
   finally { pinEmConferencia = false; }
 }
 async function segBioLock() {
-  const est = segLer(); if (!est?.bio) return;
+  if (bioEmCurso) return;
+  const est = segLer(); if (!est?.bio || est.corrompido) return;
+  bioEmCurso = true;
   const erro = m => { const e = $('#lockErr'); if (e) e.textContent = m; };
-  try { if (await bioVerificar(est.bio.id)) { segLiberar(); return; } erro('A biometria não foi confirmada. Use o PIN.'); }
+  try {
+    if (await bioVerificar(est.bio.id)) {
+      segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0;
+      try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* ignora */ }
+      segLiberar(); return;
+    }
+    erro('A biometria não foi confirmada. Use o PIN.');
+  }
   catch (er) { erro(er?.name === 'NotAllowedError' ? 'Biometria cancelada. Use o PIN.' : 'Não foi possível usar a biometria. Use o PIN.'); }
+  finally { bioEmCurso = false; }
 }
 function segChecar() {
   if (bloqueado) return;
@@ -662,6 +704,7 @@ function segurancaAoAbrir() { // chamada no boot, antes do primeiro render: com 
 }
 /* "Esqueci o PIN": não existe recuperação do PIN. Apaga TUDO deste aparelho (inclusive cópia automática e resgates: senão seriam uma porta dos fundos). */
 function apagarTudoPorEsquecimento() {
+  segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0;
   const ks = [];
   for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k.startsWith('zion-agenda-hom.') || k === OLD_KEY)) ks.push(k); }
   ks.forEach(k => localStorage.removeItem(k));
@@ -712,7 +755,10 @@ function segurancaConfigurar() {
       <li><b>Se você esquecer:</b> aquele arquivo de backup nunca mais abre, para ninguém. Anote a senha em um lugar seguro.</li>
       <li><b>É outra senha:</b> não é o PIN. Você a escolhe ao exportar o backup.</li></ul></section>
     <p class="aviso" style="margin:0">Faça um backup antes de continuar: é ele que traz seus dados de volta se você esquecer o PIN. Último backup: <b>${ult ? esc(ult) : 'nenhum ainda'}</b>.</p>
-    <label class="check"><input type="checkbox" name="ciente"> <span>Entendi: o PIN só tranca o app neste celular e não embaralha os dados; se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup; e a senha do backup é outra, e sem ela o arquivo não abre.</span></label>
+    <fieldset class="ciente"><legend>Marque as três caixas para continuar</legend>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que o PIN só tranca o app neste celular e não embaralha os dados.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que, se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que a senha do backup é outra, e sem ela o arquivo de backup não abre.</span></label></fieldset>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Continuar</button>`, 'data-form="seg-ciente"');
 }
 function dlgPinNovo() {
@@ -771,19 +817,21 @@ async function textoDoBackup(file) {
 }
 /* Entrega um arquivo de backup: em claro (sync, devolve true) ou cifrado (abre o diálogo de senha, devolve Promise<boolean>). */
 function entregarBackup(texto, nome, depois) {
+  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return false; }
   if (!senhaBackupLigada()) { baixar(texto, nome); depois?.(false); return true; }
   return dlgSenhaExportar(texto, nome.replace(/\.json$/, '-cifrado.json'), depois);
 }
 
 /* RN-34: folga e almoço fixos (recorrentes) do profissional */
-function validarDisponibilidade({folgaDias, almoco}) {
+function validarDisponibilidade({folgaDias, almoco}, atual = null) {
   const f = [...new Set(folgaDias || [])].sort();
   if (!V.diasSemana(f)) throw new Error('Dias de folga inválidos.');
   let al = almoco ?? null;
   if (al) {
     if (!Number.isInteger(al[0]) || !Number.isInteger(al[1])) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', 'almocoIni');
     if (al[0] >= al[1]) throw falha('O fim do almoço deve ser depois do início.', 'almocoFim');
-    if (al[0] % passoGrade() || al[1] % passoGrade()) throw falha(`O almoço deve usar horários múltiplos de ${passoGrade()} min (intervalo da grade).`, 'almocoIni');
+    const igualAtual = atual && atual[0] === al[0] && atual[1] === al[1]; // RN-47: o almoço já gravado fora da grade pode ser mantido como está
+    if (!igualAtual && (al[0] % passoGrade() || al[1] % passoGrade())) throw falha(`O almoço deve usar horários múltiplos de ${passoGrade()} min (intervalo da grade).`, 'almocoIni');
     al = [al[0], al[1]];
   }
   return {folgaDias: f, almoco: al};
@@ -791,6 +839,35 @@ function validarDisponibilidade({folgaDias, almoco}) {
 // indisponibilidade fixa do profissional num dia: {dia: true} se folga, {almoco: [a,b]} se almoço
 const folgaFixa = (pr, data) => !!pr && (pr.folgaDias || []).includes(dateObj(data).getDay());
 const almocoFixo = pr => (pr && pr.almoco) || null;
+
+/* RN-47: o profissional tem serviços (o vínculo é servicos[].profs, o mesmo de "Quem executa"); o almoço vem da grade de Configurações. */
+const servicosDoProf = pid => db.servicos.filter(s => s.ativo && s.profs.includes(pid)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+// "Corte, Escova +3" (até 2 nomes); sem serviço: "Nenhum serviço" em tom muted
+function resumoServicos(pid) {
+  const l = servicosDoProf(pid);
+  if (!l.length) return '<span class="muted">Nenhum serviço</span>';
+  return esc(l.slice(0, 2).map(s => s.nome).join(', ')) + (l.length > 2 ? ` +${l.length - 2}` : '');
+}
+// marca/desmarca o profissional nos serviços ATIVOS; serviços desativados em que ele já está não são tocados (continuam vinculados)
+function vincularServicos(pid, marcados) {
+  for (const s of db.servicos) {
+    if (!s.ativo) continue;
+    const tem = s.profs.includes(pid), quer = marcados.has(s.id);
+    if (quer && !tem) s.profs.push(pid); else if (!quer && tem) s.profs = s.profs.filter(x => x !== pid);
+  }
+}
+// horários oferecidos para o almoço: do menor horário de entrada ao maior de fechamento dos dias abertos, de passo em passo
+function horasDaGrade() {
+  const abertos = db.config.horario.dias.filter(d => d.aberto), p = passoGrade();
+  const ini = abertos.length ? Math.min(...abertos.map(d => d.entrada)) : 8 * 60, fim = abertos.length ? Math.max(...abertos.map(d => d.saida)) : 20 * 60;
+  const out = []; for (let m = Math.ceil(ini / p) * p; m <= fim; m += p) out.push(m);
+  return out;
+}
+// almoço sugerido para profissional novo: o do estúdio (se os dias abertos têm o mesmo; senão, o do primeiro dia aberto)
+function almocoDoEstudio() {
+  const abertos = DIAS_ORDEM.map(i => db.config.horario.dias[i]).filter(d => d.aberto); // ordem da tela: segunda a domingo
+  return abertos.length ? (abertos[0].almoco ? [abertos[0].almoco[0], abertos[0].almoco[1]] : null) : null;
+}
 
 // RN-01..03: conflitos de horário
 function conflito(ag, ignoreId) {
@@ -808,12 +885,25 @@ function conflito(ag, ignoreId) {
   return null;
 }
 function criarAgendamento(dados) {
+  if (!isDate(dados.data)) throw falha('Data inválida.', 'data');
+  if (!Number.isInteger(dados.inicio) || dados.inicio < 0 || dados.inicio > 1439) throw falha('Horário inválido.', 'inicio');
+  if (!byId('clientes', dados.clienteId)) throw falha('Cliente não encontrado.', 'cliente');
+  const prof = byId('profissionais', dados.profId);
+  if (!prof) throw falha('Profissional não encontrado.', 'prof');
+  if (!prof.ativo) throw falha('Este profissional está inativo.', 'prof');
+  if (!prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
   const s = byId('servicos', dados.servicoId);
-  if (!byId('clientes', dados.clienteId)) throw new Error('Cliente não encontrado.');
-  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: dados.profId, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: dados.status || 'marcado', obs: dados.obs || '', fechamentoId: null, comissaoPct: null};
-  if (ag.inicio % passoGrade()) throw new Error(`Horário fora da grade de ${passoGrade()} min.`);
+  if (!s) throw falha('Serviço não encontrado.', 'servico');
+  if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
+  if (!s.profs.includes(prof.id)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
+  const st = dados.status || 'marcado';
+  if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inicial inválido.');
+  const obs = String(dados.obs ?? '');
+  if (obs.length > 2000) throw new Error('Observação grande demais (máximo de 2000 caracteres).');
+  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: prof.id, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: st, obs, fechamentoId: null, comissaoPct: null};
+  if (ag.inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
   const c = conflito(ag);
-  if (c) throw new Error(c);
+  if (c) throw falha(c, 'inicio');
   db.agendamentos.push(ag);
   return ag;
 }
@@ -837,6 +927,7 @@ function editarAgendamento(id, dados) {
     if (!s.profs.includes(profId)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
   }
   if (profId !== a.profId && !prof.ativo) throw falha('Este profissional está inativo.', 'prof');
+  if (profId !== a.profId && !prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
   // RN-22: data passada é permitida (às vezes acontece); a tela pede confirmação antes de chamar esta função
   let preco = trocouServico ? s.preco : a.preco;
   if (dados.preco !== undefined) {
@@ -863,15 +954,24 @@ function mudarStatus(id, st) {
   if (!a) return;
   if (a.fechamentoId) throw new Error('Item já fechado: o status não pode mais ser alterado.');
   if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inválido.');
+  if (a.status === 'cancelado' && st !== 'cancelado') {
+    const pr = byId('profissionais', a.profId);
+    if (!pr || !pr.ativo) throw new Error('Este profissional está inativo.');
+    const c = conflito(a, a.id);
+    if (c) throw new Error(c);
+  }
   a.status = st;
 }
 
 /* RN-23/24: bloqueio de agenda (folga, almoço). Início e fim no mesmo dia, fim depois do início, motivo até 60 (padrão "Ausência"). */
-function validarBloqueio({profId, data, inicio, fim, motivo}) {
-  if (!byId('profissionais', profId)) throw falha('Escolha o profissional.', 'prof');
+function validarBloqueio({profId, data, inicio, fim, motivo}, atual = null) {
+  const pr = byId('profissionais', profId);
+  if (!pr) throw falha('Escolha o profissional.', 'prof');
+  if ((!atual || atual.profId !== profId) && !pr.ativo) throw falha('Este profissional está inativo.', 'prof');
   if (!isDate(data)) throw falha('Data inválida.', 'data');
   if (!Number.isInteger(inicio) || !Number.isInteger(fim) || inicio < 0 || fim > 1440) throw falha('Horário inválido.', 'inicio');
   if (fim <= inicio) throw falha('O fim do bloqueio deve ser depois do início.', 'fim');
+  if ((!atual || atual.inicio !== inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
   const m = String(motivo ?? '').trim() || MOTIVO_BLOQUEIO_PADRAO;
   if (m.length > 60) throw falha('O motivo pode ter até 60 caracteres.', 'motivo');
   return {profId, data, inicio, fim, motivo: m};
@@ -879,10 +979,10 @@ function validarBloqueio({profId, data, inicio, fim, motivo}) {
 // atendimentos já marcados (não cancelados) dentro do horário do bloqueio: a tela avisa antes de gravar (RN-24)
 const agendamentosNoBloqueio = ({profId, data, inicio, fim}) => db.agendamentos.filter(a => a.data === data && a.profId === profId && a.status !== 'cancelado' && a.inicio < fim && inicio < a.inicio + a.duracao).sort((x, y) => x.inicio - y.inicio);
 function salvarBloqueio(dados, id = null) {
-  const b = validarBloqueio(dados);
-  if (!id) { const novo = {id: uid(), ...b}; db.bloqueios.push(novo); return novo; }
-  const ex = byId('bloqueios', id);
-  if (!ex) throw new Error('Bloqueio não encontrado.');
+  const ex = id ? byId('bloqueios', id) : null;
+  if (id && !ex) throw new Error('Bloqueio não encontrado.');
+  const b = validarBloqueio(dados, ex);
+  if (!ex) { const novo = {id: uid(), ...b}; db.bloqueios.push(novo); return novo; }
   return Object.assign(ex, b);
 }
 function removerBloqueio(id) {
@@ -902,13 +1002,17 @@ const pctEfetivo = (profId, servicoId) => db.regrasComissao.find(r => r.profId =
 function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora = true, dataFech = today(), hora = nowHHMM()}) {
   const itens = itensAbertos(clienteId, data);
   if (!itens.length) throw new Error('Não há itens em aberto nesta comanda.');
+  if (typeof desconto !== 'number' || !isFinite(desconto)) throw new Error('Desconto inválido.');
+  if (typeof gorjeta !== 'number' || !isFinite(gorjeta)) throw new Error('Gorjeta inválida.');
+  if (!isDate(dataFech) || typeof hora !== 'string' || !HORA_RE.test(hora)) throw new Error('Data ou hora do fechamento inválida.');
   const subC = somaC(itens, a => a.preco), descC = toC(desconto), gorjC = toC(gorjeta);
   if (!(descC >= 0) || descC > subC) throw new Error('Desconto deve estar entre R$ 0,00 e o subtotal.');
   if (!(gorjC >= 0)) throw new Error('Gorjeta inválida.');
   const totalC = subC - descC + gorjC;
   if (totalC > LIMITE_DINHEIRO * 100) throw new Error('O total do fechamento passa do limite de R$ 1.000.000.000,00.');
   const subtotal = fromC(subC), total = fromC(totalC);
-  if (pagarAgora && !FORMAS[forma]) throw new Error('Escolha a forma de pagamento.');
+  if (pagarAgora && !formaValida(forma)) throw new Error('Escolha a forma de pagamento.');
+  if (!pagarAgora && totalC === 0) throw new Error('Com total R$ 0,00, finalize sem deixar pendente.');
   if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
   const nomeCli = nomeDe(itens[0]);
   const numero = proxNumero();
@@ -938,6 +1042,7 @@ function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora =
 // n / d arredondado (meio para cima), n >= 0 e d > 0, ambos BigInt
 const rateio2 = (n, d) => Number((2n * n + d) / (2n * d));
 function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
+  if (toC(f.total) <= 0) return;
   if (forma === 'conta') {
     db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `Pagamento com crédito do cliente · nº ${f.numero}`, por: autor(), valor: -f.total, forma: 'conta'});
   } else {
@@ -947,17 +1052,25 @@ function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
 function receberPendente(fid, forma) {
   const f = byId('fechamentos', fid);
   if (!f || f.status !== 'pendente') throw new Error('Fechamento não está pendente.');
-  if (!FORMAS[forma] || forma === 'conta') throw new Error('Escolha uma forma de pagamento válida.');
+  if (!formaValida(forma) || forma === 'conta') throw new Error('Escolha uma forma de pagamento válida.');
   f.status = 'pago'; f.forma = forma;
   f.itens.forEach(id => { const a = byId('agendamentos', id); if (a) a.status = 'pago'; });
   db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: today(), hora: nowHHMM(), desc: `Quitação do fechamento nº ${f.numero}`, por: autor(), valor: f.total, forma});
   db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
 }
 function addCreditoCliente(cid, valor, forma, desc) {
-  if (!(valor > 0)) throw new Error(isNaN(valor) ? MSG_LIMITE : 'Informe um valor maior que zero.');
-  if (!FORMAS[forma] || forma === 'conta') throw new Error('Forma de pagamento inválida.');
-  db.contaCliente.push({id: uid(), clienteId: cid, data: today(), hora: nowHHMM(), desc: desc || 'Crédito / sinal', por: autor(), valor, forma});
-  db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Crédito', titulo: desc || 'Crédito / sinal', desc: `Cliente: ${byId('clientes', cid).nome}`, valor, forma});
+  const cli = byId('clientes', cid);
+  if (!cli) throw new Error('Cliente não encontrado.');
+  if (typeof valor !== 'number' || !isFinite(valor)) throw new Error(MSG_LIMITE);
+  const vC = toC(valor);
+  if (vC < 1) throw new Error('Informe um valor maior que zero.');
+  if (vC > LIMITE_DINHEIRO * 100) throw new Error(MSG_LIMITE);
+  if (!formaValida(forma) || forma === 'conta') throw new Error('Forma de pagamento inválida.');
+  const d = String(desc ?? '').trim() || 'Crédito / sinal';
+  if (d.length > 200) throw new Error('Descrição grande demais (máximo de 200 caracteres).');
+  const v = fromC(vC), data = today(), hora = nowHHMM();
+  db.contaCliente.push({id: uid(), clienteId: cid, data, hora, desc: d, por: autor(), valor: v, forma});
+  db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Crédito', titulo: d, desc: `Cliente: ${cli.nome}`, valor: v, forma});
 }
 /* RN-35: o gestor decide o valor. Valor livre > 0 (até o limite de dinheiro), menor ou maior que o saldo: maior que o saldo é adiantamento
    e deixa o saldo negativo (descontado das próximas comissões). Sem `valor`, paga o saldo inteiro (comportamento antigo; exige saldo positivo). */
@@ -995,7 +1108,9 @@ function comissaoEstorno(f, vC) {
     if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
     else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
   }
-  const totC = toC(f.total), estC = estornadoC(f) + vC, zera = estC >= totC;
+  const totC = toC(f.total);
+  if (totC <= 0) return [];
+  const estC = estornadoC(f) + vC, zera = estC >= totC;
   return [...recebido].map(([profId, recC]) => {
     const dev = devolvido.get(profId) || 0, faltaC = recC - dev;
     const sugC = Math.max(0, Math.min(zera ? faltaC : rateio(recC, estC, totC) - dev, faltaC));
@@ -1046,7 +1161,7 @@ function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
 }
 /* RN-30: inativar e reativar profissional. Inativo some da agenda e das listas de novo agendamento; histórico, comissões e extrato
    continuam. Quem inativa recebe antes a lista de atendimentos futuros ainda abertos (a tela avisa e pede confirmação). */
-const futurosAbertosDoProf = pid => db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => (x.data + pad(x.inicio)).localeCompare(y.data + pad(y.inicio)));
+const futurosAbertosDoProf = pid => db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => x.data.localeCompare(y.data) || x.inicio - y.inicio);
 function inativarProfissional(pid) {
   const p = byId('profissionais', pid);
   if (!p) throw new Error('Profissional não encontrado.');
@@ -1130,7 +1245,7 @@ function resumoCaixa(data) {
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
 function seed() {
   db = emptyDb();
-  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true});
+  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null});
   P('p1', 'Patrícia', 'Gerência', '#2a8ad6', '#2a8ad6', '#e9f3fb', 50);
   P('p2', 'Camila Rocha', 'Estética', '#9a6fd0', '#9a6fd0', '#f6f1fb', 40);
   P('p3', 'Juliana Prado', 'Cabelos', '#6aae5c', '#8cc97e', '#f3f9f1', 40);
@@ -1208,7 +1323,7 @@ function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
   document.querySelector('.menu-btn').style.display = back && isMobile() ? 'none' : '';
   $('#acts').innerHTML = actions;
-  document.title = (title ? title + ' · ' : '') + 'ZION Agenda HOM';
+  document.title = bloqueado ? 'ZION Agenda HOM bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda HOM';
 }
 const profsAgenda = () => db.profissionais.filter(p => p.ativo && p.atende);
 
@@ -1490,9 +1605,9 @@ document.addEventListener('keydown', e => {
 function recalcFech() {
   const sub = Number($('#fSub').dataset.v);
   const desc = parseMoney($('#fDesc').value || 0);
-  const tot = fromC(toC(sub) - (isNaN(desc) ? 0 : toC(desc)));
+  const tot = fromC(toC(sub) - (isNaN(desc) || desc < 0 ? 0 : toC(desc)));
   $('#fTot').textContent = brl(tot);
-  $('#fErr').textContent = desc > sub ? 'O desconto não pode ser maior que o subtotal.' : (isNaN(desc) ? 'Valor inválido.' : '');
+  $('#fErr').textContent = isNaN(desc) ? 'Valor inválido.' : desc < 0 ? 'O desconto não pode ser negativo.' : desc > sub ? 'O desconto não pode ser maior que o subtotal.' : '';
 }
 
 /* ---------- VIEW: Caixa ---------- */
@@ -1547,8 +1662,8 @@ VIEWS.cliente = ({params: [cid], q}) => {
     .map(([k, n]) => `<a class="tab" href="#/cliente/${esc(cid)}?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('');
   const ags = db.agendamentos.filter(a => a.clienteId === cid);
   const t = today();
-  const passadas = ags.filter(a => a.data < t || a.fechamentoId).sort((a, b) => (b.data + b.inicio).localeCompare(a.data + a.inicio));
-  const futuras = ags.filter(a => a.data >= t && !a.fechamentoId && a.status !== 'cancelado').sort((a, b) => (a.data + pad(a.inicio)).localeCompare(b.data + pad(b.inicio)));
+  const passadas = ags.filter(a => (a.data < t || a.fechamentoId) && a.status !== 'cancelado').sort((a, b) => b.data.localeCompare(a.data) || b.inicio - a.inicio);
+  const futuras = ags.filter(a => a.data >= t && !a.fechamentoId && a.status !== 'cancelado').sort((a, b) => a.data.localeCompare(b.data) || a.inicio - b.inicio);
   const visita = (lista, titulo) => {
     if (!lista.length) return `<div class="card"><h3>${titulo}</h3><span class="muted">Nenhuma.</span></div>`;
     const d = lista[0].data, it = lista.filter(a => a.data === d);
@@ -1559,11 +1674,11 @@ VIEWS.cliente = ({params: [cid], q}) => {
   if (tab === 'geral') {
     body = `<div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
       <div class="card"><h3>Dados do cliente</h3><div class="between"><div><div class="muted">Celular</div><div style="font-size:19px">${esc(c.tel)}</div></div>
-        <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${esc(c.tel.replace(/\D/g, ''))}" target="_blank" rel="noopener" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
+        <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${esc(c.tel.replace(/\D/g, ''))}" target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
         ${c.obs ? `<p style="margin:12px 0 0"><b>Obs.:</b> ${esc(c.obs)}</p>` : ''}</div>
       ${visita(passadas, 'Última visita')}${visita(futuras, 'Próxima visita')}</div>`;
   } else if (tab === 'agendamentos') {
-    const all = ags.sort((a, b) => (b.data + pad(b.inicio)).localeCompare(a.data + pad(a.inicio)));
+    const all = ags.slice().sort((a, b) => b.data.localeCompare(a.data) || b.inicio - a.inicio);
     body = all.length ? `<div class="list">${all.map(a => `<button class="li" data-act="open-comanda-route" data-c="${esc(cid)}" data-d="${esc(a.data)}"><span class="grow"><b>${dayText(a.data, true)} · ${hhmm(a.inicio)}</b><small>${esc(byId('servicos', a.servicoId).nome)} · ${esc(byId('profissionais', a.profId).nome)}</small></span><span class="val">${pill(a.status)}<br><span class="money">${brl(a.preco)}</span></span></button>`).join('')}</div>` : `<div class="empty"><b>Sem agendamentos</b></div>`;
   } else if (tab === 'conta') {
     const l = db.contaCliente.filter(x => x.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
@@ -1636,7 +1751,7 @@ function secBackupHTML() {
 function secInstalarHTML() {
   let corpo;
   if (jaInstalado()) corpo = `<p class="row" style="margin:0"><span class="pill" style="color:var(--fin-positive)">${ICON.check} Já instalado</span></p><p class="muted" style="margin:10px 0 0">O app está instalado neste aparelho e abre pelo ícone.</p>`;
-  else if (deferredPrompt) corpo = `<p class="muted" style="margin:0 0 12px">Instale para abrir pelo ícone, em tela cheia e com mais segurança para os dados.</p><button class="btn primary" data-act="install">${ICON.install} Instalar</button>`;
+  else if (deferredPrompt) corpo = `<p class="muted" style="margin:0 0 12px">Instale para abrir pelo ícone, em tela cheia e com menos risco de o navegador apagar os dados.</p><button class="btn primary" data-act="install">${ICON.install} Instalar</button>`;
   else corpo = `<p class="muted" style="margin:0 0 10px">O navegador não ofereceu o botão de instalar agora. Siga o passo a passo do seu aparelho:</p><dl class="passos">${INSTRUCOES_INSTALAR.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
   return `<section class="card" aria-labelledby="secInstalar" id="cfgInstalar"><h2 id="secInstalar">${ICON.install} Instalar o app</h2>${corpo}</section>`;
 }
@@ -1695,6 +1810,7 @@ function dlgApagarTudo() {
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">${ICON.trash} Apagar tudo</button>`, 'data-form="apagar"');
 }
 function apagarTudoDoAparelho(exportado) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.'); // defesa em profundidade: tela trancada não executa ações
   if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
   if (!backupAutomatico('antes-de-apagar-tudo') && !exportado) throw new Error('Sem espaço para a cópia automática. Exporte um backup antes de apagar.');
   const antes = db; db = emptyDb();
@@ -1707,7 +1823,7 @@ function apagarTudoDoAparelho(exportado) {
 VIEWS.equipe = () => {
   setBar({title: 'Equipe'});
   const l = db.profissionais.filter(p => p.ativo), inativos = db.profissionais.filter(p => !p.ativo);
-  const linha = p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão${p.ativo ? '' : ' · inativo'}</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`;
+  const linha = p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${resumoServicos(p.id)} · ${p.comissao}% comissão${p.ativo ? '' : ' · inativo'}</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`;
   const vazio = !l.length ? `<div class="empty"><b>${inativos.length ? 'Nenhum profissional ativo' : 'Nenhum profissional cadastrado'}</b>Toque em + para cadastrar${inativos.length ? ' ou reative um profissional abaixo' : ' o primeiro'}.</div>` : '';
   return `<div class="wrap stack">${vazio}${l.length ? `<div class="grid-cards">${l.map(linha).join('')}</div>` : ''}
     ${inativos.length ? `<div class="sec-title">Inativos (${inativos.length})</div><p class="muted" style="margin:0">Não aparecem na agenda nem ao agendar. O histórico, as comissões e o extrato continuam aqui.</p><div class="grid-cards">${inativos.map(linha).join('')}</div>` : ''}</div>
@@ -1722,7 +1838,7 @@ VIEWS.profissional = ({params: [pid]}) => {
   const per = periodoComissao();
   const regras = db.regrasComissao.filter(r => r.profId === pid).map(r => ({r, s: byId('servicos', r.servicoId)})).sort((x, y) => x.s.nome.localeCompare(y.s.nome, 'pt-BR'));
   return `<div class="wrap stack">
-    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${esc(p.area)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
+    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${resumoServicos(p.id)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
       <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px">Pagar comissões</button></span></div>
     <div class="card" aria-labelledby="perTit"><h3 id="perTit" style="margin:0 0 6px">Comissões do período (${esc(PERIODOS_COMISSAO[db.config.comissaoPeriodo].toLowerCase())})</h3>
       <div class="between"><span class="muted">${esc(dayText(per.ini))} a ${esc(dayText(per.fim))}</span><b class="money">${brl(comissaoDoPeriodo(pid, per))}</b></div>
@@ -1761,7 +1877,9 @@ function openDlg(title, body, foot = '', formAttrs = '') {
   const f = dlg.querySelector('input:not([type=hidden]),select,textarea');
   if (f && !isMobile()) f.focus(); else dlg.querySelector('#dlgTitle').focus();
 }
-const closeDlg = () => dlg.open && dlg.close();
+/* Fechar o diálogo apaga o conteúdo: senha ou PIN digitados não ficam no DOM depois de fechar nem de trancar (B-50-01). */
+function limparDlg() { dlg.querySelectorAll('input').forEach(i => { try { i.value = ''; } catch { /* ignora */ } }); dlg.innerHTML = ''; }
+const closeDlg = () => { if (dlg.open) { dlg.close(); limparDlg(); } };
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
 /* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
@@ -1793,14 +1911,14 @@ function inicioPadrao(d) {
 }
 
 function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
-  const profs = profsAgenda();
-  if (!profs.length || !db.servicos.some(s => s.ativo)) { toast('Cadastre ao menos um profissional e um serviço antes de agendar.'); return; }
-  const p0 = prof || profs[0]?.id;
+  const profs = profsAgenda().filter(x => servicosDoProf(x.id).length); // RN-47: sem serviço marcado, o profissional não é oferecido ao agendar
+  if (!profs.length || !db.servicos.some(s => s.ativo)) { toast(profsAgenda().length && db.servicos.some(s => s.ativo) ? 'Marque os serviços de ao menos um profissional (no cadastro dele) antes de agendar.' : 'Cadastre ao menos um profissional e um serviço antes de agendar.'); return; }
+  const p0 = profs.some(x => x.id === prof) ? prof : profs[0].id;
   const ini = inicio ?? inicioPadrao(d);
   openDlg('Novo agendamento', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
-    <div class="field" id="aNovoWrap" hidden style="grid-column:1/-1"><label for="aNovoNome">Nome do novo cliente</label><input id="aNovoNome" name="novoNome" autocomplete="off"><label for="aNovoTel">Celular</label><input id="aNovoTel" name="novoTel" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel"></div>
-    <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}</option>`).join('')}</select></div>
+    <div class="field" id="aNovoWrap" hidden style="grid-column:1/-1"><label for="aNovoNome">Nome do novo cliente</label><input id="aNovoNome" name="novoNome" maxlength="120" autocomplete="off"><label for="aNovoTel">Celular</label><input id="aNovoTel" name="novoTel" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel"></div>
+    <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
     <div class="field"><label for="aServ">Serviço</label><select id="aServ" name="servico" required>${optionsServ(p0)}</select></div>
     <div class="field"><label for="aData">Data</label><input id="aData" type="date" name="data" value="${esc(d)}" required data-act-change="ag-data"></div>
     <div class="field"><label for="aHora">Início</label><select id="aHora" name="inicio">${optionsHoras(ini, d)}</select></div>
@@ -1820,7 +1938,7 @@ function dlgEditarAgendamento(id) {
   const profs = db.profissionais.filter(x => (x.ativo && x.atende) || x.id === a.profId);
   openDlg('Editar agendamento', `<div class="form-grid two">
     <p class="muted" style="grid-column:1/-1;margin:0"><b>${esc(nomeDe(a))}</b> · ${esc(STATUS[a.status].nome)}</p>
-    <div class="field"><label for="eProf">Profissional</label><select id="eProf" name="prof" data-act-change="ed-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === a.profId ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}${x.ativo ? '' : ' (inativo)'}</option>`).join('')}</select></div>
+    <div class="field"><label for="eProf">Profissional</label><select id="eProf" name="prof" data-act-change="ed-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === a.profId ? 'selected' : ''}>${esc(x.nome)}${x.ativo ? '' : ' (inativo)'}</option>`).join('')}</select></div>
     <div class="field"><label for="eServ">Serviço</label><select id="eServ" name="servico" required data-act-change="ed-serv">${optionsServ(a.profId, a.servicoId)}</select></div>
     <div class="field"><label for="eData">Data</label><input id="eData" type="date" name="data" value="${esc(a.data)}" required data-act-change="ed-data"></div>
     <div class="field"><label for="eHora">Início</label><select id="eHora" name="inicio" data-orig-d="${esc(a.data)}" data-orig-i="${esc(a.inicio)}">${optionsHoras(a.inicio, a.data, a.inicio)}</select></div>
@@ -1915,24 +2033,58 @@ function dlgStatus(id) {
 function dlgCliente(id) {
   const c = id ? byId('clientes', id) : {nome: '', tel: '', obs: ''};
   openDlg(id ? 'Editar cliente' : 'Novo cliente', `<div class="form-grid">
-    <div class="field"><label for="cNome">Nome completo</label><input id="cNome" name="nome" value="${esc(c.nome)}" required autocomplete="off"></div>
+    <div class="field"><label for="cNome">Nome completo</label><input id="cNome" name="nome" value="${esc(c.nome)}" maxlength="120" required autocomplete="off"></div>
     <div class="field"><label for="cTel">Celular</label><input id="cTel" name="tel" value="${esc(c.tel)}" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel" required><span class="hint">Formato (DDD) 9XXXX-XXXX</span></div>
-    <div class="field"><label for="cObs">Observações internas</label><textarea id="cObs" name="obs">${esc(c.obs)}</textarea></div>
+    <div class="field"><label for="cObs">Observações internas</label><textarea id="cObs" name="obs" maxlength="5000">${esc(c.obs)}</textarea></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${esc(id || '')}"`);
 }
+// horários do almoço: os da grade de Configurações; o valor salvo que não cai nela continua marcado, como "(fora da grade)"
+function optionsAlmoco(atual) {
+  const g = horasDaGrade(), l = atual != null && !g.includes(atual) ? [...g, atual].sort((a, b) => a - b) : g;
+  return `<option value="" ${atual == null ? 'selected' : ''}>Sem almoço</option>` + l.map(m => `<option value="${hhmm(m)}" ${m === atual ? 'selected' : ''}>${hhmm(m)}${g.includes(m) ? '' : ' (fora da grade)'}</option>`).join('');
+}
+// "Serviços que faz": chips dos serviços ativos por categoria; com muitos, filtro e "Marcar todos"
+function camposServicosProf(id) {
+  const ativos = db.servicos.filter(s => s.ativo).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const inativos = id ? db.servicos.filter(s => !s.ativo && s.profs.includes(id)).length : 0;
+  const marcados = id ? ativos.filter(s => s.profs.includes(id)).length : 0;
+  const cats = [...new Set(ativos.map(s => s.categoria))];
+  const muitos = ativos.length > 6;
+  const grupos = cats.map(c => `<div class="serv-grupo" data-grupo><b class="serv-cat">${esc(c)}</b><div class="chips" style="flex-wrap:wrap">${ativos.filter(s => s.categoria === c).map(s => `<label class="chip" data-serv-nome="${esc(s.nome.toLowerCase())}"><input type="checkbox" name="servicos" value="${esc(s.id)}" ${id && s.profs.includes(id) ? 'checked' : ''}>${esc(s.nome)}</label>`).join('')}</div></div>`).join('');
+  return `<fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0" id="pServ"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Serviços que faz</legend>
+    ${ativos.length ? `${muitos ? `<div class="serv-ferr"><label class="search">${ICON.search}<span class="sr">Filtrar serviços</span><input type="search" id="pServBusca" placeholder="Filtrar serviços" data-act-input="prof-serv-filtro" autocomplete="off"></label><button type="button" class="btn ghost" data-act="prof-serv-todos">Marcar todos</button><button type="button" class="btn ghost" data-act="prof-serv-nenhum">Limpar</button></div>` : ''}
+    <div class="serv-lista">${grupos}</div><p class="hint serv-vazio" hidden>Nenhum serviço com esse nome.</p>
+    <p class="hint" id="pServCont" aria-live="polite" style="margin:6px 0 0">${marcados} de ${ativos.length} marcado${marcados === 1 ? '' : 's'}</p>` : '<p class="hint" style="margin:0">Nenhum serviço ativo cadastrado. Cadastre em Serviços e volte aqui para marcar.</p>'}
+    ${inativos ? `<p class="hint" style="margin:6px 0 0">Também faz ${inativos} serviço${inativos > 1 ? 's' : ''} desativado${inativos > 1 ? 's' : ''}: o vínculo continua ao salvar.</p>` : ''}</fieldset>`;
+}
 function dlgProf(id) {
-  const p = id ? byId('profissionais', id) : {nome: '', area: 'Manicure', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: null};
+  const p = id ? byId('profissionais', id) : {nome: '', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: almocoDoEstudio()};
+  const al = p.almoco ? p.almoco : [null, null];
   openDlg(id ? 'Editar profissional' : 'Novo profissional', `<div class="form-grid two">
-    <div class="field" style="grid-column:1/-1"><label for="pNome">Nome</label><input id="pNome" name="nome" value="${esc(p.nome)}" required></div>
-    <div class="field"><label for="pArea">Área</label><select id="pArea" name="area">${['Gerência', 'Estética', 'Cabelos', 'Manicure', 'Recepção'].map(a => `<option ${a === p.area ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
-    <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="1" value="${esc(p.comissao)}" required></div>
+    <div class="field" style="grid-column:1/-1"><label for="pNome">Nome</label><input id="pNome" name="nome" value="${esc(p.nome)}" maxlength="120" required></div>
+    ${camposServicosProf(id)}
+    <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="0.01" value="${esc(p.comissao)}" required></div>
     <div class="field"><label for="pCor">Cor do avatar</label><input id="pCor" name="cor" type="color" value="${hex(p.cor)}"></div>
     <div class="field"><label for="pAt">Aparece na agenda?</label><select id="pAt" name="atende"><option value="1" ${p.atende ? 'selected' : ''}>Sim</option><option value="0" ${!p.atende ? 'selected' : ''}>Não</option></select></div>
     <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Folga fixa (dias em que não trabalha)</legend><div class="chips" style="flex-wrap:wrap">${DIAS_ORDEM.map(i => `<label class="chip"><input type="checkbox" name="folga" value="${i}" ${(p.folgaDias || []).includes(i) ? 'checked' : ''}>${esc(NOME_DIA[i].split('-')[0])}</label>`).join('')}</div></fieldset>
-    <div class="field"><label for="pAlI">Almoço: início</label><input id="pAlI" name="almocoIni" type="time" step="${passoGrade() * 60}" value="${p.almoco ? hhmm(p.almoco[0]) : ''}"></div>
-    <div class="field"><label for="pAlF">Almoço: fim</label><input id="pAlF" name="almocoFim" type="time" step="${passoGrade() * 60}" value="${p.almoco ? hhmm(p.almoco[1]) : ''}"></div>
-    <p class="hint" style="grid-column:1/-1;margin:0">Folga e almoço se repetem toda semana: a grade mostra como indisponível e não permite agendar. Para uma folga em um dia só, use Bloquear horário na agenda. Deixe o almoço vazio se não houver.</p>
+    <div class="field"><label for="pAlI">Almoço: início</label><select id="pAlI" name="almocoIni" data-act-change="prof-almoco">${optionsAlmoco(al[0])}</select></div>
+    <div class="field"><label for="pAlF">Almoço: fim</label><select id="pAlF" name="almocoFim" data-act-change="prof-almoco">${optionsAlmoco(al[1])}</select></div>
+    <p class="hint" style="grid-column:1/-1;margin:0">Os horários do almoço seguem a grade de Configurações (${passoGrade()} em ${passoGrade()} min). Folga e almoço se repetem toda semana: a grade mostra como indisponível e não permite agendar. Para uma folga em um dia só, use Bloquear horário na agenda. Escolha Sem almoço se não houver.</p>
+    <div id="dlgAviso" style="grid-column:1/-1"></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${esc(id || '')}"`);
+}
+// filtro por nome na lista de serviços do cadastro do profissional: esconde chips e categorias vazias (os marcados escondidos continuam marcados)
+function profServFiltrar(q) {
+  const t = String(q || '').trim().toLowerCase();
+  dlg.querySelectorAll('#pServ [data-serv-nome]').forEach(l => { l.hidden = !!t && !l.dataset.servNome.includes(t); });
+  let n = 0;
+  dlg.querySelectorAll('#pServ [data-grupo]').forEach(g => { const v = !!g.querySelector('[data-serv-nome]:not([hidden])'); g.hidden = !v; if (v) n++; });
+  const vz = dlg.querySelector('.serv-vazio'); if (vz) vz.hidden = n > 0;
+}
+function profServContar() {
+  const el = dlg.querySelector('#pServCont'); if (!el) return;
+  const todos = dlg.querySelectorAll('#pServ input[name=servicos]'), m = [...todos].filter(c => c.checked).length;
+  el.textContent = `${m} de ${todos.length} marcado${m === 1 ? '' : 's'}`;
 }
 function dlgServ(id) {
   const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: [], ativo: true};
@@ -1998,7 +2150,7 @@ function dlgInativar(pid) {
   const p = byId('profissionais', pid); if (!p || !p.ativo) return;
   const fut = futurosAbertosDoProf(pid);
   openDlg(`Inativar ${esc(p.nome.split(' ')[0])}?`, `<div class="form-grid">
-    ${fut.length ? `<div class="aviso" role="alert"><b>${p.nome.split(' ')[0]} tem ${fut.length} atendimento${fut.length > 1 ? 's' : ''} futuro${fut.length > 1 ? 's' : ''} em aberto:</b><ul>${fut.slice(0, 15).map(a => `<li>${esc(dayText(a.data))} ${hhmm(a.inicio)} · ${esc(nomeDe(a))} · ${esc(byId('servicos', a.servicoId)?.nome || '')}</li>`).join('')}${fut.length > 15 ? `<li>e mais ${fut.length - 15}</li>` : ''}</ul><p>Eles <b>continuam marcados</b> e aparecem nas comandas, mas saem da grade da agenda. Remarque para outro profissional antes, se for o caso.</p></div>` : '<p>Nenhum atendimento futuro em aberto.</p>'}
+    ${fut.length ? `<div class="aviso" role="alert"><b>${esc(p.nome.split(' ')[0])} tem ${fut.length} atendimento${fut.length > 1 ? 's' : ''} futuro${fut.length > 1 ? 's' : ''} em aberto:</b><ul>${fut.slice(0, 15).map(a => `<li>${esc(dayText(a.data))} ${hhmm(a.inicio)} · ${esc(nomeDe(a))} · ${esc(byId('servicos', a.servicoId)?.nome || '')}</li>`).join('')}${fut.length > 15 ? `<li>e mais ${fut.length - 15}</li>` : ''}</ul><p>Eles <b>continuam marcados</b> e aparecem nas comandas, mas saem da grade da agenda. Remarque para outro profissional antes, se for o caso.</p></div>` : '<p>Nenhum atendimento futuro em aberto.</p>'}
     <p class="muted" style="margin:0">${esc(p.nome)} some da agenda e das listas de novo agendamento. O histórico, as comissões e o extrato ficam guardados, e dá para reativar depois.</p>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn danger solid" data-act="confirm-inativar" data-id="${esc(pid)}">${fut.length ? 'Inativar mesmo assim' : 'Inativar'}</button>`);
 }
@@ -2006,13 +2158,13 @@ function dlgInativar(pid) {
 function dlgMov(d) {
   openDlg('Lançar no caixa', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="mTipo">Tipo</label><select id="mTipo" name="tipo"><option value="saida">Saída (despesa)</option><option value="entrada">Entrada avulsa</option></select></div>
-    <div class="field" style="grid-column:1/-1"><label for="mDesc">Descrição</label><input id="mDesc" name="titulo" placeholder="Ex.: Compra de materiais" required></div>
+    <div class="field" style="grid-column:1/-1"><label for="mDesc">Descrição</label><input id="mDesc" name="titulo" maxlength="200" placeholder="Ex.: Compra de materiais" required></div>
     <div class="field"><label for="mVal">Valor (R$)</label><input id="mVal" name="valor" inputmode="decimal" placeholder="0,00" required></div>
     <div class="field"><label for="mForma">Forma</label><select id="mForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${esc(k)}">${formaNome(k)}</option>`).join('')}</select></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Lançar</button>`, `data-form="mov" data-d="${esc(d)}"`);
 }
 function dlgValor(title, label, formName, attrs, comForma = false, valorIni = '') {
-  openDlg(title, `<div class="form-grid"><div class="field"><label for="vVal">${label}</label><input id="vVal" name="valor" inputmode="decimal" value="${esc(valorIni)}" placeholder="0,00" ${comForma === 'only' ? 'hidden' : ''}></div>
+  openDlg(title, `<div class="form-grid"><div class="field"><label for="vVal">${esc(label)}</label><input id="vVal" name="valor" inputmode="decimal" value="${esc(valorIni)}" placeholder="0,00" ${comForma === 'only' ? 'hidden' : ''}></div>
     ${comForma ? `<div class="field"><label for="vForma">Forma de pagamento</label><select id="vForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${esc(k)}">${formaNome(k)}</option>`).join('')}</select></div>` : ''}
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Confirmar</button>`, `data-form="${esc(formName)}" ${attrs}`);
 }
@@ -2021,7 +2173,7 @@ function dlgValor(title, label, formName, attrs, comForma = false, valorIni = ''
    (substitui o confirm() nativo: some em alguns PWAs/celulares e não dá para estilizar nem ler com contexto). */
 const EST_FORMA_SUB = () => 'Vira saldo, não sai do caixa';
 function estAjudaForma() {
-  const k = dlg.querySelector('input[name="forma"]')?.value, el = dlg.querySelector('#eFormaAjuda'); if (!el || !FORMAS[k]) return;
+  const k = dlg.querySelector('input[name="forma"]')?.value, el = dlg.querySelector('#eFormaAjuda'); if (!el || !formaValida(k)) return;
   el.textContent = k === 'conta' ? 'Crédito do cliente: devolve como saldo na conta corrente do cliente e não sai do caixa.' : `${FORMAS[k].nome}: lança uma saída no caixa de hoje com o valor estornado.`;
 }
 /* "Saldo depois deste estorno", recalculado a cada tecla (em centavos). O leitor de tela recebe o texto só ao sair do campo. */
@@ -2139,9 +2291,11 @@ const closeMenu = ({devolverFoco = true} = {}) => {
 };
 function goDay(d) { const q = new URLSearchParams(route.q); q.set('d', d); location.hash = `#/${route.name}?${q}`; }
 
+const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
+  if (bloqueado && !SEG_LOCK_ACTS.has(a)) return;
   switch (a) {
     case 'menu': openMenu(); break;
     case 'close-menu': closeMenu(); break;
@@ -2162,7 +2316,7 @@ document.addEventListener('click', e => {
     case 'new-ag': dlgAgendamento({d: ds.d || today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
-    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); db.agendamentos = db.agendamentos.filter(y => y.id !== ds.id); }); break;
+    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (!x) throw new Error('Agendamento não encontrado.'); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); db.agendamentos = db.agendamentos.filter(y => y.id !== ds.id); }); break;
     case 'new-blk': dlgBloqueio({d: ds.d}); break;
     case 'edit-blk': e.stopPropagation(); dlgBloqueio({id: ds.id}); break;
     case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?') && act(() => removerBloqueio(ds.id))) closeDlg(); break;
@@ -2197,6 +2351,10 @@ document.addEventListener('click', e => {
     }
     case 'est-voltar': estPasso(el.closest('form'), 'edita'); break;
     case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
+    case 'prof-serv-todos': case 'prof-serv-nenhum': {
+      dlg.querySelectorAll('#pServ input[name=servicos]').forEach(c => { if (!c.closest('[hidden]')) c.checked = a === 'prof-serv-todos'; }); // só os listados (respeita o filtro)
+      limparAviso(el.closest('form')); profServContar(); break;
+    }
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
     case 'pay-comm': dlgPagarComissao(ds.id); break;
@@ -2235,6 +2393,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('input', e => {
+  if (bloqueado) return;
   const a = e.target.dataset.actInput; if (!a) return;
   if (a === 'recalc') recalcFech();
   if (a === 'pc-calc') pcCalc();
@@ -2244,7 +2403,9 @@ document.addEventListener('input', e => {
   if (a === 'est-mot') dlg.querySelector('#eMotCont').textContent = e.target.value.length;
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
   if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
+  if (a === 'prof-serv-filtro') profServFiltrar(e.target.value);
 });
+document.addEventListener('input', e => { const fm = e.target.closest?.('form[data-form="prof"]'); if (fm && e.target.id !== 'pServBusca') limparAviso(fm); });
 /* horário de funcionamento: cada campo atualiza o estado em edição (hzEdit) */
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset.hz; if (!k || !hzEdit || !['entrada', 'saida', 'ali', 'alf'].includes(k)) return;
@@ -2253,12 +2414,18 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('input', e => { const fm = e.target.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm); });
 document.addEventListener('change', e => {
+  if (bloqueado) return;
   const t = e.target;
   const fm = t.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm);
   if (t.dataset.hz === 'aberto' || t.dataset.hz === 'almoco') {
     const dia = hzEdit.dias[t.dataset.dia];
     if (t.dataset.hz === 'aberto') dia.aberto = t.checked; else dia.almoco = t.checked ? [12 * 60, 13 * 60] : null;
     hzRender(`[data-hz="${t.dataset.hz}"][data-dia="${t.dataset.dia}"]`);
+  }
+  const fp = t.closest?.('form[data-form="prof"]');
+  if (fp && t.name === 'servicos') { limparAviso(fp); profServContar(); }
+  if (fp && t.dataset.actChange === 'prof-almoco' && t.value === '') { // Sem almoço vale para os dois campos
+    const outro = fp.elements[t.name === 'almocoIni' ? 'almocoFim' : 'almocoIni']; outro.value = '';
   }
   if (t.dataset.actChange === 'lembrete-dias') { if (act(() => salvarLembreteBackup(Number(t.value)))) toast(`Lembrete de backup: ${lembreteNome(Number(t.value)).toLowerCase()}`); }
   if (t.dataset.actChange === 'seg-minutos') { const est = segLer(); if (est?.pin) { try { segGravar({...est, minutos: Number(t.value)}); ultimaAtividade = Date.now(); toast(`Bloqueio: ${minutosNome(Number(t.value)).toLowerCase()}`); } catch { toast('Não foi possível gravar a alteração.'); } } }
@@ -2277,8 +2444,9 @@ document.addEventListener('change', e => {
   if (t.id === 'aCli') { $('#aNovoWrap').hidden = t.value !== '__novo'; if (t.value === '__novo') $('#aNovoNome').focus(); } // cadastro rápido: só nome e celular
 });
 document.addEventListener('submit', e => {
-  const f = e.target, kind = f.dataset.form; if (!kind) return;
+  const f = e.target, kind = f.dataset.form; if (!kind || Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
+  if (bloqueado) return;
   const fd = new FormData(f), v = k => (fd.get(k) || '').toString().trim();
   try {
     switch (kind) {
@@ -2289,8 +2457,10 @@ document.addEventListener('submit', e => {
         if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
         if (cid === '__novo') {
           if (v('novoNome').length < 3) throw falha('Informe o nome do novo cliente.', 'novoNome');
+          if (v('novoNome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'novoNome');
           if (!TEL_RE.test(v('novoTel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'novoTel');
-          const dup = db.clientes.find(c => c.tel === v('novoTel'));
+          const dig = v('novoTel').replace(/\D/g, '');
+          const dup = db.clientes.find(c => c.tel.replace(/\D/g, '') === dig);
           if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         }
         // B-11: hoje em horário que já passou pede confirmação (como a decisão R5 da agenda genérica)
@@ -2327,7 +2497,8 @@ document.addEventListener('submit', e => {
       }
       case 'bloqueio': {
         const dados = {profId: v('prof'), data: v('data'), inicio: Number(v('inicio')), fim: Number(v('fim')), motivo: v('motivo')};
-        const b = validarBloqueio(dados);
+        const atual = f.dataset.id ? byId('bloqueios', f.dataset.id) : null;
+        const b = validarBloqueio(dados, atual);
         const conf = agendamentosNoBloqueio(b);
         if (conf.length && !f.dataset.avisado) { // RN-24: bloquear sobre atendimento marcado é permitido, com aviso
           mostrarAviso(f, `<b>Há ${conf.length} atendimento${conf.length > 1 ? 's' : ''} neste horário:</b>${listaAgs(conf)}<p>Eles continuam marcados. Bloquear mesmo assim?</p>`, 'Bloquear mesmo assim');
@@ -2369,25 +2540,37 @@ document.addEventListener('submit', e => {
         break;
       }
       case 'cliente': {
-        if (v('nome').length < 3) throw new Error('Nome deve ter ao menos 3 caracteres.');
+        if (v('nome').length < 3) throw falha('Nome deve ter ao menos 3 caracteres.', 'nome');
+        if (v('nome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'nome');
+        if (v('obs').length > 5000) throw falha('Observação pode ter até 5000 caracteres.', 'obs');
         if (!TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'tel');
-        const dup = db.clientes.find(c => c.tel === v('tel') && c.id !== f.dataset.id);
+        const dig = v('tel').replace(/\D/g, '');
+        const dup = db.clientes.find(c => c.tel.replace(/\D/g, '') === dig && c.id !== f.dataset.id);
         if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
-        if (f.dataset.id) { tx(() => Object.assign(byId('clientes', f.dataset.id), {nome: v('nome'), tel: v('tel'), obs: v('obs')})); closeDlg(); render(); toast('Cliente atualizado'); }
-        else { const id = uid(); tx(() => db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today()})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
+        if (f.dataset.id) {
+          tx(() => { const cli = byId('clientes', f.dataset.id); if (!cli) throw new Error('Cliente não encontrado.'); Object.assign(cli, {nome: v('nome'), tel: v('tel'), obs: v('obs')}); });
+          closeDlg(); render(); toast('Cliente atualizado');
+        } else { const id = uid(); tx(() => db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today()})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
         break;
       }
       case 'prof': {
         const com = Number(v('comissao'));
         if (v('nome').length < 2) throw falha('Informe o nome.', 'nome');
+        if (v('nome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'nome');
         if (!(com >= 0 && com <= 100) || Math.round(com * 100) / 100 !== com) throw falha('Comissão deve ficar entre 0 e 100%, com até 2 casas decimais.', 'comissao');
         const cor = hex(v('cor')), hm = x => (/^\d{2}:\d{2}$/.test(x) ? toMin(x) : null);
-        if ((v('almocoIni') === '') !== (v('almocoFim') === '')) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', v('almocoIni') === '' ? 'almocoIni' : 'almocoFim');
-        const disp = validarDisponibilidade({folgaDias: fd.getAll('folga').map(Number), almoco: v('almocoIni') === '' ? null : [hm(v('almocoIni')), hm(v('almocoFim'))]});
-        const dados = {nome: v('nome'), area: v('area'), comissao: com, cor, atende: v('atende') === '1', ...disp};
-        tx(() => {
-          if (f.dataset.id) Object.assign(byId('profissionais', f.dataset.id), dados);
-          else db.profissionais.push({id: uid(), ...dados, anel: cor, bg: '#f7f7f9', ativo: true});
+        if ((v('almocoIni') === '') !== (v('almocoFim') === '')) throw falha('Escolha o início e o fim do almoço, ou Sem almoço nos dois.', v('almocoIni') === '' ? 'almocoIni' : 'almocoFim');
+        const atual = f.dataset.id ? byId('profissionais', f.dataset.id)?.almoco ?? null : null;
+        const disp = validarDisponibilidade({folgaDias: fd.getAll('folga').map(Number), almoco: v('almocoIni') === '' ? null : [hm(v('almocoIni')), hm(v('almocoFim'))]}, atual);
+        const marcados = new Set(fd.getAll('servicos'));
+        // sem serviço o profissional não aparece ao agendar: avisa, mas deixa salvar (segundo envio)
+        if (!marcados.size && !f.dataset.avisado) { mostrarAviso(f, '<b>Sem serviços, ele não aparece ao agendar.</b><p>Você pode salvar assim e marcar os serviços depois.</p>', 'Salvar mesmo assim'); return; }
+        const dados = {nome: v('nome'), comissao: com, cor, atende: v('atende') === '1', ...disp};
+        tx(() => { // profissional e vínculos com os serviços na mesma gravação
+          let pid = f.dataset.id;
+          if (pid) { const pr = byId('profissionais', pid); if (!pr) throw new Error('Profissional não encontrado.'); Object.assign(pr, dados); }
+          else { pid = uid(); db.profissionais.push({id: pid, area: '', ...dados, anel: cor, bg: '#f7f7f9', ativo: true}); } // area: só para backups antigos; não é editada nem exibida
+          vincularServicos(pid, marcados);
         });
         if (!f.dataset.id) filtroProfs = null;
         closeDlg(); render(); toast('Profissional salvo'); break;
@@ -2399,9 +2582,10 @@ document.addEventListener('submit', e => {
       }
       case 'mov': {
         const val = parseMoney(v('valor'));
-        if (v('titulo').length < 3) throw new Error('Descreva o lançamento.');
-        if (!(val > 0)) throw new Error(isNaN(val) ? MSG_LIMITE : 'Valor deve ser maior que zero.');
-        if (!['entrada', 'saida'].includes(v('tipo')) || !Object.hasOwn(FORMAS, v('forma'))) throw new Error('Tipo ou forma inválidos.');
+        if (v('titulo').length < 3) throw falha('Descreva o lançamento.', 'titulo');
+        if (v('titulo').length > 200) throw falha('Descrição pode ter até 200 caracteres.', 'titulo');
+        if (!(val > 0)) throw falha(isNaN(val) ? MSG_LIMITE : 'Valor deve ser maior que zero.', 'valor');
+        if (!['entrada', 'saida'].includes(v('tipo')) || !formaValida(v('forma')) || v('forma') === 'conta') throw new Error('Tipo ou forma inválidos.');
         tx(() => db.movimentos.push({id: uid(), data: cleanDate(f.dataset.d), hora: nowHHMM(), tipo: v('tipo'), cat: v('tipo') === 'entrada' ? 'Entrada' : 'Saída', titulo: v('titulo'), desc: `Por: ${autor()}`, valor: val, forma: v('forma')}));
         closeDlg(); render(); toast('Lançamento registrado'); break;
       }
@@ -2483,6 +2667,7 @@ function renderAlertas() {
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
 async function restaurar(file) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
   if (file.size > 20e6) throw new Error('Arquivo grande demais para ser um backup do ZION Agenda.');
   let novo;
   try { novo = validarDb(JSON.parse(await textoDoBackup(file))); }
@@ -2511,7 +2696,7 @@ $('#fileIn').addEventListener('change', async e => {
   try { await restaurar(file); } catch (er) { toast(er.message); }
 });
 function comecarVazio() {
-  if (!locked) return;
+  if (bloqueado || !locked) return;
   if (!confirm('Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.')) return;
   if (locked.raw != null && !locked.resgate) baixar(locked.raw, `zion-agenda-dados-originais-${today()}.json`);
   const l = locked; locked = null; db = emptyDb();
@@ -2560,7 +2745,7 @@ async function gravarPinNovo(pin) {
 }
 const SEG_FORMS = {
   async 'seg-ciente'(f, fd) {
-    if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
+    if (fd.getAll('ciente').length < 3) throw falha('Marque as três caixas para confirmar que você entendeu.', 'ciente');
     dlgPinNovo();
   },
   async 'seg-pin-novo'(f, fd) {
@@ -2586,11 +2771,13 @@ const SEG_FORMS = {
   },
   async 'seg-backup-ciente'(f, fd) {
     if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
-    try { segGravar({...(segLer()?.corrompido ? segNovo() : segLer() || segNovo()), backupSenha: true}); } catch { throw new Error('Não foi possível gravar a alteração.'); }
+    const atual = segLer();
+    if (atual?.corrompido) throw new Error('A configuração do bloqueio está ilegível neste aparelho. Use "Esqueci o PIN".');
+    try { segGravar({...(atual || segNovo()), backupSenha: true}); } catch { throw new Error('Não foi possível gravar a alteração.'); }
     closeDlg(); renderSafe(); toast('Backup com senha ligado');
   },
   async 'seg-exportar'(f, fd) {
-    const s = String(fd.get('senha') || ''), s2 = String(fd.get('senha2') || ''), p = exportPendente; if (!p) return;
+    const s = String(fd.get('senha') || ''), s2 = String(fd.get('senha2') || ''), p = exportPendente; if (!p) throw new Error('Esta janela de senha expirou. Feche e exporte de novo.');
     const m = validarSenhaBackup(s); if (m) throw falha(m, 'senha');
     if (s !== s2) throw falha('As duas senhas não são iguais. Digite de novo.', 'senha2');
     segStatus('Embaralhando o backup... isto leva alguns segundos.');
@@ -2598,7 +2785,7 @@ const SEG_FORMS = {
     baixar(env, p.nome); p.feito = true; closeDlg(); p.depois?.(true); p.res(true);
   },
   async 'seg-importar'(f, fd) {
-    const s = String(fd.get('senha') || ''), p = importPendente; if (!p) return;
+    const s = String(fd.get('senha') || ''), p = importPendente; if (!p) throw new Error('Esta janela de senha expirou. Feche e importe de novo.');
     if (!s) throw falha('Digite a senha do backup.', 'senha');
     segStatus('Abrindo o backup... isto leva alguns segundos.');
     let texto;
@@ -2617,11 +2804,13 @@ document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset?.form; if (!kind || !Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
   if (f.dataset.enviando) return; f.dataset.enviando = '1'; segTrava(f, true);
-  try { await SEG_FORMS[kind](f, new FormData(f)); }
+  try { if (bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
   catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else dlgErr(er.message, er.campo); }
   finally { delete f.dataset.enviando; segTrava(f, false); if (kind === 'seg-lock') segAtualizarEspera(); }
 });
 dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir: exportar devolve false, importar cancela (nada é alterado)
+  if (dlg.open) return; // este close é de um diálogo anterior: já há outro aberto (talvez o da senha), que não pode ser cancelado por ele
+  limparDlg();
   const ex = exportPendente, im = importPendente;
   if (ex && !ex.feito) ex.res(false);
   if (im && !im.feito) im.rej(new ErroBackup('Importação cancelada. Nada foi alterado.', {cancelado: true}));
@@ -2629,14 +2818,19 @@ dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir
   if (importPendente === im) importPendente = null;
 });
 function segBioAlternar() {
-  const est = segLer(); if (!est?.pin) return;
+  if (bioEmCurso) return;
+  const est = segLer(); if (!est?.pin || est.corrompido) return;
   if (est.bio) { try { segGravar({...est, bio: null}); } catch { toast('Não foi possível gravar a alteração.'); return; } renderSafe(); toast('Biometria desligada'); return; }
+  bioEmCurso = true;
   (async () => {
     try {
       const id = await bioCriar();
       if (!(await bioVerificar(id))) throw new Error('não confirmada');
-      segGravar({...segLer(), bio: {id}}); renderSafe(); toast('Biometria ativada. O PIN continua valendo.');
+      const atual = segLer();
+      if (!atual?.pin || atual.corrompido) { toast('O PIN não está mais ativo. Nada foi alterado.'); return; }
+      segGravar({...atual, bio: {id}}); renderSafe(); toast('Biometria ativada. O PIN continua valendo.');
     } catch (er) { toast(er?.name === 'NotAllowedError' ? 'Biometria cancelada. Nada foi alterado.' : 'Não foi possível ativar a biometria neste aparelho. Continue usando o PIN.'); }
+    finally { bioEmCurso = false; }
   })();
 }
 function segBackupSenhaAlternar() {
@@ -2679,7 +2873,7 @@ let lastWide = isWide(), lastHour = hourPx();
 addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
 /* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
 setInterval(() => {
-  if (route.name !== 'agenda' || dlg.open || locked) return;
+  if (bloqueado || route.name !== 'agenda' || dlg.open || locked) return;
   if ($('#agendaScroll')?.contains(document.activeElement)) {
     const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
     return;

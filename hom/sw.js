@@ -7,7 +7,7 @@
  * em app.js e o README; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zionhom-';
-const VERSION = PREFIXO + 'v0.5.0';
+const VERSION = PREFIXO + 'v0.5.0-hom2';
 const SHELL = [
   './', './index.html', './app.js', './app.css', './manifest.webmanifest',
   './icon.svg', './icon-maskable.svg', './fonts/nunito-sans-latin.woff2'
@@ -31,12 +31,12 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Só atende a mesma origem; qualquer outra passa direto para a rede (e a CSP bloqueia no app).
-  if (url.origin !== location.origin) return;
+  // Só atende o escopo deste app na mesma origem; outros apps no mesmo domínio passam direto para a rede.
+  if (url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
   e.respondWith(
     caches.match(req).then((hit) => hit || fetch(req).then((r) => {
-      if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      if (r.ok && r.type === 'basic' && !url.search) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return r;
-    }).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+    }).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : new Response('', { status: 504 }))))
   );
 });
