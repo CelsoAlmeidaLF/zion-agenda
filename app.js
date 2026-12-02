@@ -555,7 +555,7 @@ async function segConferirPin(pin) {
   if (est.corrompido) return {ok: false, msg: 'A configuração do bloqueio está ilegível neste aparelho. Use "Esqueci o PIN".'};
   if (!est.pin) return {ok: true};
   const espera = segEsperaMs(est);
-  if (espera > 0) return {ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${fmtEspera(espera)} para tentar de novo.`};
+  if (espera > 0) return {ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${fmtEspera(espera)} para tentar de novo.`, curto: 'Muitas tentativas erradas.'};
   if (!/^\d{6}$/.test(pin)) return {ok: false, msg: 'Digite os 6 números do PIN.'};
   est.falhas += 1;
   if (est.falhas >= TENTATIVAS_LIVRES) est.ate = Date.now() + ESPERAS_S[Math.min(est.falhas - TENTATIVAS_LIVRES, ESPERAS_S.length - 1)] * 1000;
@@ -564,7 +564,7 @@ async function segConferirPin(pin) {
   if (iguais(h, b64d(est.pin.hash))) { try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* idem */ } return {ok: true}; }
   if (est.falhas < TENTATIVAS_LIVRES) return {ok: false, msg: `PIN incorreto. Mais ${TENTATIVAS_LIVRES - est.falhas} tentativa${TENTATIVAS_LIVRES - est.falhas > 1 ? 's' : ''} antes de uma espera.`};
   const espera2 = segEsperaMs(est);
-  return {ok: false, espera: espera2, msg: `PIN incorreto. Aguarde ${fmtEspera(espera2)} para tentar de novo.`};
+  return {ok: false, espera: espera2, msg: `PIN incorreto. Aguarde ${fmtEspera(espera2)} para tentar de novo.`, curto: 'PIN incorreto.'};
 }
 
 /* ---- biometria (WebAuthn, só atalho da tranca) ---- */
@@ -627,7 +627,7 @@ function segAtualizarEspera() {
   const tick = () => {
     const inp = $('#lockPin'), btn = $('#lockOk'); if (!inp || !btn) { clearInterval(lockTick); return; }
     const ms = segEsperaMs(segLer() || {falhas: 0, ate: 0});
-    if (ms > 0) { inp.disabled = true; btn.disabled = true; $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; if (!$('#lockErr').textContent) $('#lockErr').textContent = 'Muitas tentativas erradas. Aguarde um pouco para tentar de novo.'; }
+    if (ms > 0) { inp.disabled = true; btn.disabled = true; $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; }
     else { clearInterval(lockTick); inp.disabled = false; btn.disabled = false; inp.value = ''; $('#lockEspera').textContent = ''; $('#lockErr').textContent = ''; inp.focus(); }
   };
   tick(); lockTick = setInterval(tick, 1000);
@@ -639,7 +639,8 @@ async function segTentarPinLock(pin) {
     if (!segurancaAtiva()) { segLiberar(); return; } // o PIN foi desligado em outra aba
     const r = await segConferirPin(pin);
     if (r.ok) { segLiberar(); return; }
-    erro(r.msg); const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
+    erro(r.curto || r.msg); // na espera, o tempo aparece uma vez só, na contagem (#lockEspera)
+    const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
     segAtualizarEspera();
   } catch { erro('Não foi possível conferir o PIN agora. Tente de novo.'); }
   finally { pinEmConferencia = false; }
@@ -712,7 +713,10 @@ function segurancaConfigurar() {
       <li><b>Se você esquecer:</b> aquele arquivo de backup nunca mais abre, para ninguém. Anote a senha em um lugar seguro.</li>
       <li><b>É outra senha:</b> não é o PIN. Você a escolhe ao exportar o backup.</li></ul></section>
     <p class="aviso" style="margin:0">Faça um backup antes de continuar: é ele que traz seus dados de volta se você esquecer o PIN. Último backup: <b>${ult ? esc(ult) : 'nenhum ainda'}</b>.</p>
-    <label class="check"><input type="checkbox" name="ciente"> <span>Entendi: o PIN só tranca o app neste celular e não embaralha os dados; se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup; e a senha do backup é outra, e sem ela o arquivo não abre.</span></label>
+    <fieldset class="ciente"><legend>Marque as três caixas para continuar</legend>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que o PIN só tranca o app neste celular e não embaralha os dados.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que, se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que a senha do backup é outra, e sem ela o arquivo de backup não abre.</span></label></fieldset>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Continuar</button>`, 'data-form="seg-ciente"');
 }
 function dlgPinNovo() {
@@ -771,6 +775,7 @@ async function textoDoBackup(file) {
 }
 /* Entrega um arquivo de backup: em claro (sync, devolve true) ou cifrado (abre o diálogo de senha, devolve Promise<boolean>). */
 function entregarBackup(texto, nome, depois) {
+  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return false; }
   if (!senhaBackupLigada()) { baixar(texto, nome); depois?.(false); return true; }
   return dlgSenhaExportar(texto, nome.replace(/\.json$/, '-cifrado.json'), depois);
 }
@@ -1695,6 +1700,7 @@ function dlgApagarTudo() {
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">${ICON.trash} Apagar tudo</button>`, 'data-form="apagar"');
 }
 function apagarTudoDoAparelho(exportado) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.'); // defesa em profundidade: tela trancada não executa ações
   if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
   if (!backupAutomatico('antes-de-apagar-tudo') && !exportado) throw new Error('Sem espaço para a cópia automática. Exporte um backup antes de apagar.');
   const antes = db; db = emptyDb();
@@ -1761,7 +1767,9 @@ function openDlg(title, body, foot = '', formAttrs = '') {
   const f = dlg.querySelector('input:not([type=hidden]),select,textarea');
   if (f && !isMobile()) f.focus(); else dlg.querySelector('#dlgTitle').focus();
 }
-const closeDlg = () => dlg.open && dlg.close();
+/* Fechar o diálogo apaga o conteúdo: senha ou PIN digitados não ficam no DOM depois de fechar nem de trancar (B-50-01). */
+function limparDlg() { dlg.querySelectorAll('input').forEach(i => { try { i.value = ''; } catch { /* ignora */ } }); dlg.innerHTML = ''; }
+const closeDlg = () => { if (dlg.open) { dlg.close(); limparDlg(); } };
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
 /* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
@@ -2483,6 +2491,7 @@ function renderAlertas() {
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
 async function restaurar(file) {
+  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
   if (file.size > 20e6) throw new Error('Arquivo grande demais para ser um backup do ZION Agenda.');
   let novo;
   try { novo = validarDb(JSON.parse(await textoDoBackup(file))); }
@@ -2560,7 +2569,7 @@ async function gravarPinNovo(pin) {
 }
 const SEG_FORMS = {
   async 'seg-ciente'(f, fd) {
-    if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
+    if (fd.getAll('ciente').length < 3) throw falha('Marque as três caixas para confirmar que você entendeu.', 'ciente');
     dlgPinNovo();
   },
   async 'seg-pin-novo'(f, fd) {
@@ -2590,7 +2599,7 @@ const SEG_FORMS = {
     closeDlg(); renderSafe(); toast('Backup com senha ligado');
   },
   async 'seg-exportar'(f, fd) {
-    const s = String(fd.get('senha') || ''), s2 = String(fd.get('senha2') || ''), p = exportPendente; if (!p) return;
+    const s = String(fd.get('senha') || ''), s2 = String(fd.get('senha2') || ''), p = exportPendente; if (!p) throw new Error('Esta janela de senha expirou. Feche e exporte de novo.');
     const m = validarSenhaBackup(s); if (m) throw falha(m, 'senha');
     if (s !== s2) throw falha('As duas senhas não são iguais. Digite de novo.', 'senha2');
     segStatus('Embaralhando o backup... isto leva alguns segundos.');
@@ -2598,7 +2607,7 @@ const SEG_FORMS = {
     baixar(env, p.nome); p.feito = true; closeDlg(); p.depois?.(true); p.res(true);
   },
   async 'seg-importar'(f, fd) {
-    const s = String(fd.get('senha') || ''), p = importPendente; if (!p) return;
+    const s = String(fd.get('senha') || ''), p = importPendente; if (!p) throw new Error('Esta janela de senha expirou. Feche e importe de novo.');
     if (!s) throw falha('Digite a senha do backup.', 'senha');
     segStatus('Abrindo o backup... isto leva alguns segundos.');
     let texto;
@@ -2617,11 +2626,13 @@ document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset?.form; if (!kind || !Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
   if (f.dataset.enviando) return; f.dataset.enviando = '1'; segTrava(f, true);
-  try { await SEG_FORMS[kind](f, new FormData(f)); }
+  try { if (bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
   catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else dlgErr(er.message, er.campo); }
   finally { delete f.dataset.enviando; segTrava(f, false); if (kind === 'seg-lock') segAtualizarEspera(); }
 });
 dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir: exportar devolve false, importar cancela (nada é alterado)
+  if (dlg.open) return; // este close é de um diálogo anterior: já há outro aberto (talvez o da senha), que não pode ser cancelado por ele
+  limparDlg();
   const ex = exportPendente, im = importPendente;
   if (ex && !ex.feito) ex.res(false);
   if (im && !im.feito) im.rej(new ErroBackup('Importação cancelada. Nada foi alterado.', {cancelado: true}));

@@ -27,6 +27,8 @@ Tudo em Configurações > Privacidade e Segurança. **O PIN é uma tranca de tel
 - **Formato versionado (v1):** PBKDF2-SHA256 com 1.000.000 de iterações, sal de 16 bytes, AES-256-GCM com IV de 12 bytes novo a cada exportação, cabeçalho autenticado (AAD) com o formato, a versão e as iterações. O arquivo não revela nada do conteúdo (nem contagens). Antes de entregar, o app decifra de volta para conferir.
 - **Importar** um arquivo cifrado pede a senha; senha errada e arquivo adulterado dão a mesma mensagem (o GCM não os distingue); cancelar não altera nada. Parâmetros fora do aceitável (iterações absurdas, algoritmo trocado, versão mais nova) são recusados antes de pedir a senha. **Backups antigos, sem senha, continuam abrindo** (v1 a v5), mesmo com a opção ligada.
 
+**Ajustes após o QA do Thiago (B-50-01 a B-50-03):** fechar ou trancar apaga o diálogo do DOM (senha e PIN digitados não ficam); o aviso de ciência do PIN virou 3 caixas curtas (até 20 palavras cada); abrir o diálogo de senha logo depois de fechar outro não cancela mais a exportação, e um envio sem exportação pendente mostra mensagem; com o app trancado, apagar tudo, restaurar, exportar e os formulários de segurança recusam; a tela de espera do PIN mostra o tempo uma vez só.
+
 **Dados:** esquema segue **v5** (sem migração: o estado do bloqueio fica fora do db). **Testes:** `testes/t14_seguranca.py` (137 casos).
 
 ### Parte 1 de 2: reorganização de Configurações (João)

@@ -63,7 +63,7 @@ async def espera_dlg(p, parte, t=20):
 async def ativa_pin_ui(p, pin=PIN):
     await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()")
     await espera_dlg(p, 'Antes de ativar')
-    await p.js("document.querySelector('dialog input[name=ciente]').click()")
+    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())")
     await submete(p)
     await espera_dlg(p, 'Criar o PIN')
     await p.preencher('dialog input[name=pin]', pin); await p.preencher('dialog input[name=pin2]', pin)
@@ -94,19 +94,21 @@ async def bloco_ui(w, R):
     await espera_dlg(p, 'Antes de ativar')
     r = await p.js("""(()=>{const d=document.querySelector('dialog[open]'),t=d.textContent;return {pin:t.includes('PIN (6 números)'),bak:t.includes('Senha do backup'),
       esq:/Se você esquecer/.test(t)&&(t.match(/Se você esquecer/g)||[]).length===2,naofaz:t.includes('NÃO faz')&&t.includes('não embaralha os dados'),outra:t.includes('É outra senha'),
-      cb:!!d.querySelector('input[type=checkbox][name=ciente]'),cbMarcada:d.querySelector('input[name=ciente]').checked,ok:!!d.querySelector('button[type=submit]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(t),
+      cb:d.querySelectorAll('input[type=checkbox][name=ciente]').length===3,cbMarcada:d.querySelector('input[name=ciente]').checked,ok:!!d.querySelector('button[type=submit]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(t),
       svg:d.querySelectorAll('svg.i[aria-hidden]').length}})()""")
     T(f'{R}-U03', 'tela explicativa: diferenca PIN x senha do backup, o que acontece se esquecer cada um, o que o PIN NAO faz, caixa de confirmacao desmarcada, sem emoji',
       r['pin'] and r['bak'] and r['esq'] and r['naofaz'] and r['outra'] and r['cb'] and not r['cbMarcada'] and r['ok'] and not r['emoji'] and r['svg'] >= 3, r)
+    pal = await p.js("[...document.querySelectorAll('dialog[open] label.check span')].map(s=>s.textContent.trim().split(/\\s+/).length)")
+    T(f'{R}-U03b', 'as 3 caixas de ciencia sao curtas (ate 20 palavras cada), em linguagem simples', len(pal) == 3 and max(pal) <= 20, pal)
     await submete(p)
     r = await p.js("({t:document.querySelector('dialog[open] h2').textContent,err:document.querySelector('dialog[open] .err').textContent,inv:document.querySelector('dialog[open] input[name=ciente]').getAttribute('aria-invalid'),ativa:segurancaAtiva()})")
-    T(f'{R}-U04', 'sem marcar a caixa nao avanca: "Marque a caixa..." e o PIN nao e criado (so um OK nao basta)', 'Antes de ativar' in r['t'] and 'Marque a caixa' in r['err'] and r['inv'] == 'true' and not r['ativa'], r)
+    T(f'{R}-U04', 'sem marcar a caixa nao avanca: "Marque a caixa..." e o PIN nao e criado (so um OK nao basta)', 'Antes de ativar' in r['t'] and 'Marque as três caixas' in r['err'] and r['inv'] == 'true' and not r['ativa'], r)
     ruins = await p.js(f"({CONTRASTE})('dialog[open]')")
     T(f'{R}-U05', 'tela explicativa: contraste AA (4,5:1) em todos os textos', not ruins, ruins)
     ov = await p.js("document.querySelector('dialog[open]').scrollWidth<=document.querySelector('dialog[open]').clientWidth && document.documentElement.scrollWidth<=innerWidth")
     T(f'{R}-U06', f'tela explicativa sem rolagem horizontal em {w} px', ov)
     await p.foto(f'seg-explicacao-{w}.png')
-    await p.js("document.querySelector('dialog input[name=ciente]').click()"); await submete(p)
+    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())"); await submete(p)
     await espera_dlg(p, 'Criar o PIN')
 
     # ---------- 2. criar PIN
@@ -203,6 +205,48 @@ async def bloco_ui(w, R):
     T(f'{R}-C06', 'sem PIN o app abre direto, sem tela de bloqueio', not await p.js("!!document.querySelector('#lockScr')") and not await p.js("bloqueado"))
     T(f'{R}-X01', 'nenhum erro de console/CSP durante os fluxos de tela', not [e for e in p.erros if 'favicon' not in str(e)], p.erros[:3])
 
+async def correcoes_qa():
+    p = await novo(390, 844)
+    await zera(p)
+    R = 'Z'
+    await semeia(p); await recarrega(p); await desbloqueia(p); await p.js(SETUP)
+    await p.js("(()=>{const e=segLer();e.backupSenha=true;segGravar(e)})()")
+    await abre_config(p)
+    # B-50-01: senha digitada some ao trancar e ao fechar
+    await p.js("document.querySelector('[data-act=export]').click()"); await espera_dlg(p, 'Exportar backup com senha')
+    await p.preencher('dialog input[name=senha]', 'frase secreta do estudio'); await p.preencher('dialog input[name=senha2]', 'frase secreta do estudio')
+    await p.js("segBloquear()"); await p.esperar(LOCK)
+    r = await p.js("({v:[...document.querySelectorAll('#dlg input')].map(i=>i.value),n:document.querySelector('#dlg').innerHTML.length,t:document.querySelector('#dlg').textContent.includes('frase secreta')})")
+    T(f'{R}-01', 'trancar com o dialogo de senha preenchido: campos e conteudo do dialogo sao apagados do DOM', r['v'] == [] and r['n'] == 0 and not r['t'], r)
+    await desbloqueia(p); await abre_config(p)
+    await p.js("document.querySelector('[data-act=export]').click()"); await espera_dlg(p, 'Exportar backup com senha')
+    await p.preencher('dialog input[name=senha]', 'frase secreta do estudio')
+    await p.js("document.querySelector('dialog [data-act=close-dlg]').click()"); await asyncio.sleep(0.3)
+    T(f'{R}-02', 'fechar o dialogo de senha apaga o que foi digitado', await p.js("document.querySelector('#dlg').innerHTML.length") == 0)
+    # B-50-03: fechar um dialogo e abrir o de senha logo em seguida nao cancela a exportacao
+    await p.js("window.__baixados.length=0;openDlg('Qualquer','<p>x</p>','', '');closeDlg();exportar();0")
+    await espera_dlg(p, 'Exportar backup com senha'); await asyncio.sleep(0.3)
+    T(f'{R}-03', 'abrir o dialogo de senha no mesmo instante em que outro fecha NAO cancela a exportacao pendente', await p.js("!!exportPendente") and await p.js("!!document.querySelector('dialog[open] input[name=senha]')"))
+    await p.js("(()=>{const q=n=>document.querySelector('dialog input[name='+n+']');q('senha').value='frase secreta do estudio';q('senha2').value='frase secreta do estudio'})()"); await submete(p)
+    await p.esperar("window.__baixados.length===1", 60)
+    T(f'{R}-04', 'e a exportacao conclui normalmente', json.loads(await p.js("window.__baixados[0].t"))['formato'] == 'zion-agenda-backup-cifrado')
+    # sem pendente: mensagem, nao silencio
+    await p.js("exportPendente=null;document.querySelector('[data-act=export]')&&0")
+    await abre_config(p)
+    await p.js("document.querySelector('[data-act=export]').click()"); await espera_dlg(p, 'Exportar backup com senha')
+    await p.js("exportPendente=null;(()=>{const q=n=>document.querySelector('dialog input[name='+n+']');q('senha').value='frase secreta do estudio';q('senha2').value='frase secreta do estudio'})()"); await submete(p)
+    await p.esperar("document.querySelector('dialog[open] .err').textContent.length>0", 10)
+    T(f'{R}-05', 'senha enviada sem exportacao pendente: mostra mensagem em vez de ficar em silencio', 'expirou' in await erro_dlg(p), await erro_dlg(p))
+    # defesa em profundidade com o app trancado
+    await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
+    await p.js("segBloquear()"); await p.esperar(LOCK)
+    r = await p.js("""(async()=>{const o={};try{apagarTudoDoAparelho(false);o.apagar='executou'}catch(e){o.apagar=e.message}
+      try{await restaurar(new File(['{}'],'b.json'));o.rest='executou'}catch(e){o.rest=e.message}
+      o.exp=exportar();o.cli=db.clientes.length;return o})()""")
+    T(f'{R}-06', 'com o app trancado, apagar tudo, restaurar e exportar recusam (defesa em profundidade); dados intactos',
+      'trancado' in r['apagar'] and 'trancado' in r['rest'] and r['exp'] is False and r['cli'] == 1, r)
+    await desbloqueia(p)
+
 async def principal():
     for w, R in ((360, 'W360'), (1440, 'W1440')):
         await bloco_ui(w, R)
@@ -263,7 +307,7 @@ async def tempo_e_tentativas():
     await p.preencher('#lockPin', '000000')
     await p.esperar("document.querySelector('#lockPin').disabled", 20)
     r = await p.js("({err:document.querySelector('#lockErr').textContent,esp:document.querySelector('#lockEspera').textContent,btn:document.querySelector('#lockOk').disabled,s:segLer()})")
-    T(f'{R}-E02', '5o erro seguido impoe espera de 30 s: campo e botao desativados, aviso e contagem', 'Aguarde 30 s' in r['err'] and 'Tente de novo em' in r['esp'] and r['btn'] and r['s']['falhas'] == 5 and 29000 < r['s']['ate'] - await p.js("Date.now()") <= 30000, r)
+    T(f'{R}-E02', '5o erro seguido impoe espera de 30 s: campo e botao desativados, aviso e contagem', r['err'] == 'PIN incorreto.' and 'Tente de novo em 30 s' in r['esp'] and 'Aguarde' not in r['err'] and r['btn'] and r['s']['falhas'] == 5 and 29000 < r['s']['ate'] - await p.js("Date.now()") <= 30000, r)
     # PIN certo durante a espera nao entra (via funcao: o campo esta desativado)
     r = await p.js(f"(async()=>{{const x=await segConferirPin({json.dumps(PIN)});return {{ok:x.ok,msg:x.msg,f:segLer().falhas}}}})()")
     T(f'{R}-E03', 'durante a espera nem o PIN certo e aceito (e a conferencia nem conta tentativa)', r['ok'] is False and 'Aguarde' in r['msg'] and r['f'] == 5, r)
@@ -275,7 +319,7 @@ async def tempo_e_tentativas():
     await p.preencher('#lockPin', '000000')
     await p.esperar("document.querySelector('#lockPin').disabled && segLer().falhas===6", 20)
     r = await p.js("({err:document.querySelector('#lockErr').textContent,s:segLer()})")
-    T(f'{R}-E05', 'terminada a espera, o proximo erro impoe espera MAIOR (1 min)', 'Aguarde 1 min' in r['err'] and 59000 < r['s']['ate'] - await p.js("Date.now()") <= 60000, r)
+    T(f'{R}-E05', 'terminada a espera, o proximo erro impoe espera MAIOR (1 min)', 'Tente de novo em 1 min' in await p.js("document.querySelector('#lockEspera').textContent") and 59000 < r['s']['ate'] - await p.js("Date.now()") <= 60000, r)
     await p.js("(()=>{const e=segLer();e.falhas=40;e.ate=Date.now()+99*3600*1000;segGravar(e)})()")
     r = await p.js("segEsperaMs(segLer())")
     T(f'{R}-E06', 'relogio adiantado ou contador gigante: a espera nunca passa de 30 min', r <= 1800000, r)
@@ -534,6 +578,7 @@ async def biometria():
 
 async def main():
     await principal()
+    await correcoes_qa()
     await tempo_e_tentativas()
     await esqueci_demo_abas()
     await backup_senha()

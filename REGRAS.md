@@ -162,7 +162,7 @@ Item fechado não se edita (usa-se o estorno); item cancelado também não.
 **Exemplo:** esqueceu o PIN e tem o backup de ontem: "Esqueci o PIN", confirma, importa o backup. Perde só o que foi feito depois do backup.
 
 ### RN-45: Tela explicativa antes de ativar o PIN  *(decisão do Celso, 02/12/2026)*
-**Descrição:** antes de criar o PIN, uma tela explica em linguagem simples a diferença entre o PIN e a senha do backup, o que acontece se esquecer cada um e o que o PIN não faz. A Fabiane precisa **marcar a caixa "Entendi..."**; só um botão OK não basta. A mesma exigência vale ao ligar o backup com senha.
+**Descrição:** antes de criar o PIN, uma tela explica em linguagem simples a diferença entre o PIN e a senha do backup, o que acontece se esquecer cada um e o que o PIN não faz. A Fabiane precisa **marcar três caixas curtas "Entendi..."** (o PIN só tranca; esquecer o PIN exige apagar e importar backup; a senha do backup é outra); só um botão OK não basta. A mesma exigência vale ao ligar o backup com senha.
 
 ### RN-46: Backup com senha  *(decisão do Celso, 02/12/2026)*
 **Descrição:** opcional, em Privacidade e Segurança. Ligado, Exportar pede uma senha (mínimo de 10 caracteres, repetida, não só números nem um caractere repetido) e o arquivo sai cifrado (PBKDF2-SHA256 de 1.000.000 de iterações, AES-256-GCM, sal e IV aleatórios, formato `zion-agenda-backup-cifrado` versão 1, cabeçalho autenticado). A cópia automática e os dados originais da recuperação também saem cifrados. **A senha não é guardada em lugar nenhum e não existe recuperação:** esquecida a senha, o arquivo não abre para ninguém. Importar pede a senha; senha errada e arquivo adulterado dão a mesma mensagem; backups antigos sem senha (v1 a v5) abrem normalmente.
