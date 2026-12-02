@@ -110,7 +110,19 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 
 /* ===================== COMPONENTES ===================== */
 .card{background:var(--surface-0);border:1.5px solid var(--border-card);border-radius:var(--radius-lg);padding:16px 18px}
-.card h3{margin:0 0 10px;font-size:19px;font-weight:900;display:flex;align-items:center;gap:10px}
+.card h3,.card h2{margin:0 0 10px;font-size:19px;font-weight:900;display:flex;align-items:center;gap:10px}
+.card h3.sub{font-size:16px;margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--border-default);color:var(--text-secondary)}
+.cfg-acoes{display:flex;flex-wrap:wrap;gap:10px}
+.cfg-acoes .btn{flex:1 1 200px}
+.passos{margin:0}
+.passos dt{font-weight:900;margin-top:10px}
+.passos dd{margin:2px 0 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.reservado{margin-top:20px;padding:14px 16px;border:2px dashed var(--border-block);border-radius:var(--radius-md);background:var(--surface-1)}
+.reservado h3{flex-wrap:wrap;margin:0 0 8px;font-size:17px}
+.reservado ul{margin:0;padding-left:20px}
+.check{display:flex;align-items:flex-start;gap:10px;min-height:44px;font-weight:700;font-size:15.5px;color:var(--text-primary);padding-top:8px}
+.check input{width:22px;height:22px;flex:none;margin:0}
+.lista-simples{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
 .stack{display:flex;flex-direction:column;gap:14px}
 .row{display:flex;align-items:center;gap:12px}
 .between{display:flex;align-items:center;justify-content:space-between;gap:12px}

@@ -125,7 +125,7 @@ async def main():
     await q.js(f"localStorage.setItem('zion-agenda.v1',{json.dumps(base)});localStorage.setItem('zion-agenda.bak',JSON.stringify({{em:'2026-11-30T10:00:00Z',motivo:'antes-de-restaurar',dados:'COPIA-ANTERIOR'}}))")
     await reabrir(q)
     bak = await q.js("JSON.parse(localStorage.getItem('zion-agenda.bak'))")
-    T('R15', 'v2 sem rev abre normal (rev 0), nao grava ao abrir, e a 1a gravacao vira v4 com rev 1', await q.js("db.v")==4 and await q.js("JSON.parse(localStorage.getItem('zion-agenda.v1')).v")==2 and await q.js(f"({ESC})('mig')")=='ok' and (await q.js(RAW))['rev']==1 and (await q.js(RAW))['v']==4)
+    T('R15', 'v2 sem rev abre normal (rev 0), nao grava ao abrir, e a 1a gravacao vira v5 com rev 1', await q.js("db.v")==5 and await q.js("JSON.parse(localStorage.getItem('zion-agenda.v1')).v")==2 and await q.js(f"({ESC})('mig')")=='ok' and (await q.js(RAW))['rev']==1 and (await q.js(RAW))['v']==5)
     T('R16', 'migracao v2->v3 guarda o texto v2 em zion-agenda.bak byte a byte', bak['dados'] == base and bak['motivo'] == 'migracao-esquema-v2', bak['motivo'])
     print('  [info] R17: a copia da migracao substitui o .bak anterior (antes-de-restaurar):', bak['dados'] != 'COPIA-ANTERIOR', flush=True)
     # desempenho do save com a leitura extra do disco

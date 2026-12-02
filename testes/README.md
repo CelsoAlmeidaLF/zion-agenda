@@ -32,6 +32,7 @@ Nada é gravado fora de `testes/saida/` (capturas; ignorado pelo git). Sai com c
 | `t10_v040.py` | **v0.4.0**: horário do estúdio e grade, bloqueios pela tela, editar/remarcar, folga e almoço fixos, inativar profissional, serviços, comissão por serviço, fechamento sem gorjeta (histórico preservado), pagamento livre, periodicidade, backup v3/v4; regressões B-40-01 (salvar Identificação) e B-40-02 (dia fechado) |
 | `t11_migracao_v030.py` | **atualização real v0.3.0 → v0.4.0 pelo SW** (esquema v3 → v4) com gorjeta e estorno parcial; cópia automática, backup v3 entra, backup v4 recusado pela v0.3.0, offline |
 | `t12_qa_v040.py` | **QA independente da v0.4.0** (Thiago): 185 casos adversariais sobre horário, edição, bloqueios, comissões, estorno e migração |
+| `t13_v050.py` | **v0.5.0 (parte 1)**: Configurações em seções (ordem, 360 e 1440 px), Backup (exportar, importar com cópia automática, data do último backup, lembrete 7/15/30/desligado), Instalar o app (prompt, standalone, instruções), Sobre, Privacidade (armazenamento persistente, apagar tudo com backup + APAGAR + cópia automática, bloco reservado e ponto de extensão do Pedro), contraste AA e teclado nos diálogos, esquema v5 e migração v4 → v5 (e v1 a v3), validador do backup |
 | `lib.py` / `runner.py` | cliente CDP, ambiente efêmero, relato |
 
 ## Resultado dos casos

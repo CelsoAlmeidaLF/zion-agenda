@@ -39,7 +39,7 @@ async def main():
 
     # ================= RN-11: horario de funcionamento =================
     r = await p.js("({passo:db.config.horario.passo,dias:db.config.horario.dias.every(d=>d.aberto&&d.entrada===480&&d.saida===1200&&d.almoco===null),v:db.v})")
-    T('H01', 'padrao = comportamento antigo: 08:00-20:00 todos os dias, sem almoco, grade 15 min, esquema v4', r['passo'] == 15 and r['dias'] and r['v'] == 4, r)
+    T('H01', 'padrao = comportamento antigo: 08:00-20:00 todos os dias, sem almoco, grade 15 min, esquema v5 (v4 + campos da 0.5.0)', r['passo'] == 15 and r['dias'] and r['v'] == 5, r)
     r = await tenta(p, f"criarAgendamento({{data:'{seg}',clienteId:'c1',profId:'p1',servicoId:'s1',inicio:19*60+45}})")
     T('H02', 'padrao: 19:45 com servico de 30 min recusado (fora do expediente)', not r['ok'] and 'expediente' in r['msg'] and r['igual'], r)
     r = await tenta(p, f"criarAgendamento({{data:'{seg}',clienteId:'c1',profId:'p1',servicoId:'s1',inicio:19*60+30}})")
@@ -445,17 +445,17 @@ async def main():
       o.movimentos=[{id:'m1',data:'2026-11-20',hora:'10:00',tipo:'entrada',cat:'Fechamento',titulo:'Fechamento nº 000001',desc:'Cliente: Cris',valor:100,forma:'pix'},{id:'m2',data:'2026-11-21',hora:'09:00',tipo:'saida',cat:'Estorno',titulo:'Estorno do fechamento nº 000001',desc:'Devolucao parcial',valor:30,forma:'pix'}];
       o.seq=1;return o})()"""
     r = await p.js(f"(()=>{{const v3={V3};const n=validarDb(v3);return {{v:n.v,h:n.config.horario,per:n.config.comissaoPeriodo,pf:n.profissionais[0],ag:n.agendamentos[0].comissaoPct,regras:n.regrasComissao,est:n.fechamentos[0].estornos.length,saldo:toC(40-12)}}}})()")
-    T('V01', 'backup v3 (com estorno parcial) migra para v4: horario padrao 08-20, comissao mensal, profissional sem folga/almoco, % congelado nulo, regras vazias, estorno preservado',
-      r['v'] == 4 and r['h']['passo'] == 15 and all(d == {'aberto': True, 'entrada': 480, 'almoco': None, 'saida': 1200} for d in r['h']['dias']) and r['per'] == 'mensal'
+    T('V01', 'backup v3 (com estorno parcial) migra (v3 -> v4 -> v5): horario padrao 08-20, comissao mensal, profissional sem folga/almoco, % congelado nulo, regras vazias, estorno preservado',
+      r['v'] == 5 and r['h']['passo'] == 15 and all(d == {'aberto': True, 'entrada': 480, 'almoco': None, 'saida': 1200} for d in r['h']['dias']) and r['per'] == 'mensal'
       and r['pf']['folgaDias'] == [] and r['pf']['almoco'] is None and r['ag'] is None and r['regras'] == [] and r['est'] == 1, r)
     r = await p.js(f"(async()=>{{const txt=JSON.stringify({V3});const f=new File([txt],'b.json');const dt=new DataTransfer();dt.items.add(f);const i=document.querySelector('#fileIn');i.files=dt.files;i.dispatchEvent(new Event('change'));await new Promise(r=>setTimeout(r,500));"
                    "const f1=byId('fechamentos','f1');return {toast:document.querySelector('#toast').textContent,v:db.v,saldo:saldoProf('p1'),status:f1.status,restante:saldoEstornavel(f1)}})()")
-    T('V02', 'importar o backup v3 pela tela: restaurado em v4, estorno anterior preservado (saldo estornavel 70,00) e comissao (28,00)', 'restaurado' in r['toast'].lower() and r['v'] == 4 and r['status'] == 'pago' and r['restante'] == 70 and r['saldo'] == 28, r)
+    T('V02', 'importar o backup v3 pela tela: restaurado (esquema v5), estorno anterior preservado (saldo estornavel 70,00) e comissao (28,00)', 'restaurado' in r['toast'].lower() and r['v'] == 5 and r['status'] == 'pago' and r['restante'] == 70 and r['saldo'] == 28, r)
     r = await p.js("tenta(()=>estornar('f1',{valor:70,forma:'pix',motivo:'Resto do estorno'}))")
     r2 = await p.js("({st:byId('fechamentos','f1').status,saldo:saldoProf('p1')})")
     T('V03', 'estorno novo sobre fechamento migrado: comissao devolvida pela comissao lancada (40 - 12 = 28 volta a 0), fechamento Estornado', r['ok'] and r2 == {'st': 'estornado', 'saldo': 0}, (r, r2))
-    r = await p.js(f"(()=>{{const x={V3};x.v=5;return tenta(()=>validarDb(x))}})()")
-    T('V04', 'backup de esquema futuro (v5) recusado ("mais nova")', not r['ok'] and 'mais nova' in r['msg'], r)
+    r = await p.js(f"(()=>{{const x={V3};x.v=6;return tenta(()=>validarDb(x))}})()")
+    T('V04', 'backup de esquema futuro (v6) recusado ("mais nova")', not r['ok'] and 'mais nova' in r['msg'], r)
     r = await p.js("(()=>{const x=JSON.parse(JSON.stringify(db));x.config.horario.dias[2].almoco=[900,800];return tenta(()=>validarDb(x))})()")
     T('V05', 'backup v4 com horario inconsistente e recusado', not r['ok'], r)
     r = await p.js("(()=>{const x=JSON.parse(JSON.stringify(db));x.regrasComissao=[{id:'r1',profId:'p1',servicoId:'s1',pct:10},{id:'r2',profId:'p1',servicoId:'s1',pct:20}];return tenta(()=>validarDb(x))})()")

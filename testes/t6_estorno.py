@@ -143,10 +143,10 @@ async def main():
     antigo['v'] = 2
     for f in antigo['fechamentos']: f.pop('estornos', None)
     r = await importa(json.dumps(antigo))
-    T('E20a', 'backup antigo v2 (fechamento sem `estornos`) importa normalmente, migra para v3 com lista vazia', 'restaurado' in r['toast'].lower() and r['v']==4 and r['n']==1 and r['estornos']==[[]], r)
+    T('E20a', 'backup antigo v2 (fechamento sem `estornos`) importa normalmente, migra para v3 com lista vazia', 'restaurado' in r['toast'].lower() and r['v']==5 and r['n']==1 and r['estornos']==[[]], r)
     antigo['v'] = 1; antigo.pop('config', None)
     r = await importa(json.dumps(antigo))
-    T('E20b', 'backup antigo v1 (sem config nem estornos) importa e chega a v3', 'restaurado' in r['toast'].lower() and r['v']==4 and r['estornos']==[[]], r)
+    T('E20b', 'backup antigo v1 (sem config nem estornos) importa e chega a v3', 'restaurado' in r['toast'].lower() and r['v']==5 and r['estornos']==[[]], r)
     # backup v3 com estornos faz ida e volta sem perda
     await p.js("estornar(db.fechamentos[0].id,{valor:20,forma:'pix',motivo:'Ida e volta'})")
     exportado = await p.js("JSON.stringify(db)")
@@ -266,7 +266,7 @@ async def main():
     # persistencia: recarregar mantem estornos
     await p.cmd('Page.reload'); await asyncio.sleep(1.2)
     r = await p.js("({ok:typeof db!=='undefined'&&!locked,n:db.fechamentos.map(f=>f.estornos.length),v:db.v})")
-    T('E40', 'depois do F5 os estornos continuam gravados (esquema v3) e o app abre sem tela de recuperacao', r['ok'] and r['n'][0]==2 and r['v']==4, r)
+    T('E40', 'depois do F5 os estornos continuam gravados (esquema v3) e o app abre sem tela de recuperacao', r['ok'] and r['n'][0]==2 and r['v']==5, r)
 
     # ===== RN-10 revisada (0.4.0): o gestor decide a comissao devolvida por profissional; o proporcional e so a sugestao =====
     await p.js(SETUP)

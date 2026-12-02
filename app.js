@@ -81,6 +81,11 @@ const ICON = {
   wa: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5 5.3 16A8 8 0 1 1 8 18.7z"/></svg>',
   block: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
   trash: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  archive: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>',
+  install: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 8v7M9 12l3 3 3-3"/></svg>',
+  shield: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 2.9 8 7 9.5 4.1-1.5 7-5.1 7-9.5V6z"/><path d="M9.2 12l2 2 3.6-3.8"/></svg>',
+  lock: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></svg>',
+  info: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;color:var(--text-disabled)"><path d="M9 6l6 6-6 6"/></svg>'
 };
 
@@ -105,8 +110,8 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.4.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
-const SCHEMA = 4;                   // versão do esquema dos dados, gravada em db.v (B-13)
+const APP_VERSION = '0.5.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
 const BAK_KEY = 'zion-agenda.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
@@ -120,6 +125,9 @@ let locked = null;       // {motivo, raw, erro, resgate}: leitura falhou, grava�
 let saveFailed = false;  // última gravação falhou (B-06)
 let oldPendente = false; // chave antiga ainda a remover
 let lembreteAdiado = false;
+/* v0.5.0: frequência do lembrete de backup, em dias (0 = desligado). O padrão (7) é o comportamento das versões anteriores. */
+const LEMBRETE_OPCOES = [0, 7, 15, 30];
+const LEMBRETE_PADRAO = 7;
 
 /* RN-11: horário de funcionamento. dias[0] = domingo ... dias[6] = sábado (Date.getDay). Faixas em minutos desde 00:00, [início, fim).
    Cada dia: aberto, entrada, almoço opcional [início, fim] e saída (fechamento), em minutos desde 00:00. Faixas atendíveis: entrada–almoço e almoço–saída.
@@ -128,7 +136,7 @@ const PASSOS_GRADE = [15, 30, 60];
 const PERIODOS_COMISSAO = {semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal'};
 const horarioPadrao = () => ({passo: 15, dias: Array.from({length: 7}, () => ({aberto: true, entrada: 8 * 60, almoco: null, saida: 20 * 60}))});
 function emptyDb() {
-  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal'}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
+  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal', lembreteBackupDias: LEMBRETE_PADRAO, seguranca: segurancaPadrao()}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
 }
 
 /* ---------- validação e migração dos dados (S-02, S-04, B-03, B-13) ---------- */
@@ -221,6 +229,11 @@ const MIGRACOES = [
       profissionais: cada(d.profissionais, p => ({...p, folgaDias: p.folgaDias ?? [], almoco: p.almoco ?? null})),
       agendamentos: cada(d.agendamentos, a => ({...a, comissaoPct: a.comissaoPct ?? null})),
       regrasComissao: d.regrasComissao ?? []};
+  }},
+  // v4 -> v5 (v0.5.0): frequência do lembrete de backup (7 dias = comportamento antigo) e estado do bloqueio do app (desligado).
+  {de: 4, aplicar: d => {
+    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, lembreteBackupDias: d.config.lembreteBackupDias ?? LEMBRETE_PADRAO, seguranca: d.config.seguranca ?? segurancaPadrao()} : d.config;
+    return {...d, v: 5, config: cfg};
   }}
 ];
 /* RN-11: confere o horário de funcionamento inteiro (passo da grade, 7 dias, faixas ordenadas e sem sobreposição). */
@@ -254,7 +267,8 @@ function validarDb(bruto) {
   const cfg = d.config;
   if (!cfg || typeof cfg !== 'object' || !V.txt(60)(cfg.estabelecimento ?? '') || !V.txt(60)(cfg.usuario ?? '')) invalido('configuração inválida');
   if (!Object.hasOwn(PERIODOS_COMISSAO, cfg.comissaoPeriodo)) invalido('periodicidade das comissões inválida');
-  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || '', horario: limparHorario(cfg.horario), comissaoPeriodo: cfg.comissaoPeriodo};
+  if (!LEMBRETE_OPCOES.includes(cfg.lembreteBackupDias)) invalido('frequência do lembrete de backup inválida (use 0, 7, 15 ou 30 dias)');
+  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || '', horario: limparHorario(cfg.horario), comissaoPeriodo: cfg.comissaoPeriodo, lembreteBackupDias: cfg.lembreteBackupDias, seguranca: limparSeguranca(cfg.seguranca)};
   for (const [col, esq] of Object.entries(ESQUEMA)) {
     const lista = d[col] ?? [];
     if (!Array.isArray(lista) || lista.length > 200000) invalido(`"${col}" inválido`);
@@ -417,6 +431,34 @@ function salvarPeriodoComissao(tipo) {
   if (!Object.hasOwn(PERIODOS_COMISSAO, tipo)) throw new Error('Escolha semanal, quinzenal ou mensal.');
   db.config.comissaoPeriodo = tipo;
 }
+function salvarLembreteBackup(dias) {
+  if (!LEMBRETE_OPCOES.includes(dias)) throw new Error('Escolha 7, 15 ou 30 dias, ou desligue o lembrete.');
+  db.config.lembreteBackupDias = dias;
+}
+
+/* ===== PONTO DE EXTENSÃO: Bloqueio do app (v0.5.0 parte 2, Pedro: PIN, biometria, tempo até bloquear, backup com senha) =====
+   A parte 1 deixa só a estrutura. Estado em db.config.seguranca (entra no esquema v5 e no backup exportado), hoje sempre desligado.
+   Para implementar, o Pedro mexe SÓ nestes pontos, marcados com "PEDRO:":
+   1. segurancaPadrao() e limparSeguranca(): campos novos de db.config.seguranca (o validador descarta o que não for listado aqui).
+      Campo novo OBRIGATÓRIO exige migração v5 -> v6 (MIGRACOES) com o valor padrão; campo opcional não precisa.
+      Nunca guarde o PIN em claro: só o resultado do KDF + sal + parâmetros.
+   2. SEGURANCA.disponivel: troque para true quando houver o que mostrar; blocoBloqueioHTML() então deve renderizar os controles.
+   3. segurancaAoAbrir(): chamada no boot, antes do primeiro render; se ativo, mostrar a tela de bloqueio e só liberar o app depois do desbloqueio.
+   4. segurancaConfigurar() / segurancaDesativar(): ações dos botões "Configurar" e "Desligar" do bloco (data-act="seguranca-config" e "seguranca-desligar").
+   5. serializarBackup() e textoDoBackup(): exportar() e restaurar() passam por elas; é o gancho do backup com senha (cifrar ao exportar, decifrar ao importar).
+   Fora daqui nada precisa mudar: o resto do app só lê db.config.seguranca.ativo. */
+function segurancaPadrao() { return {ativo: false}; }
+function limparSeguranca(s) { // PEDRO: acrescente a validação dos campos novos
+  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.ativo !== 'boolean') invalido('configuração de segurança inválida');
+  return {ativo: s.ativo};
+}
+const SEGURANCA = {disponivel: false};
+const segurancaAtiva = () => db.config.seguranca.ativo === true;
+function segurancaAoAbrir() { /* PEDRO: tela de bloqueio no boot quando segurancaAtiva() */ }
+function segurancaConfigurar() { /* PEDRO: definir PIN, biometria e tempo até bloquear */ }
+function segurancaDesativar() { /* PEDRO: pedir o PIN e desligar */ }
+const serializarBackup = dados => JSON.stringify(dados, null, 2);   // PEDRO: cifrar quando "backup com senha" estiver ligado
+const textoDoBackup = async file => file.text();                    // PEDRO: decifrar (pedir a senha) quando o arquivo for cifrado
 
 /* RN-34: folga e almoço fixos (recorrentes) do profissional */
 function validarDisponibilidade({folgaDias, almoco}) {
@@ -878,7 +920,6 @@ function renderChrome() {
   $('#whoAv').textContent = initials(c.usuario || c.estabelecimento || 'ZION');
   $('#whoNome').textContent = c.usuario || 'Identificar quem usa';
   $('#ver').textContent = `ZION Agenda v${APP_VERSION}`;
-  $('#bakBtn').hidden = !temBackupAutomatico();
 }
 function recuperacaoHTML() {
   setBar({title: 'Recuperação de dados'});
@@ -1228,19 +1269,129 @@ const acoesFech = f => f.status === 'pendente' ? `<button class="btn brand" styl
   : `<span class="li-acoes">${pill('pago')}${seloEstorno(f)}<button class="btn ghost" style="min-height:40px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button></span>`;
 
 /* ---------- VIEW: Configurações ---------- */
+/* v0.5.0: em seções. Ordem fixa: Identificação, Horário de funcionamento, Pagamento de comissões, Backup, Instalar o app,
+   Privacidade e Segurança, Sobre. O que é do estúdio e do gestor fica aqui. */
+const NOVIDADES = [  // resumo embutido do CHANGELOG da versão atual (funciona offline; o .md não vai para o celular)
+  'Configurações agora tem seções: Backup, Instalar o app, Privacidade e Segurança e Sobre.',
+  'Exportar e importar backup saíram do menu lateral e ficam em Configurações > Backup, com a data do último backup.',
+  'Lembrete de backup configurável: a cada 7, 15 ou 30 dias, ou desligado.',
+  'Instalar o app: botão de instalar quando o navegador permite, "Já instalado" quando já está instalado e passo a passo para Android, iPhone e computador.',
+  'Privacidade: mostra onde ficam os dados, se o armazenamento é protegido contra limpeza automática (com botão para pedir) e permite apagar todos os dados do aparelho, só depois de um backup e digitando APAGAR.',
+  'Novo esquema de dados (v5). Backups de versões anteriores continuam abrindo.',
+  'Em breve (próxima parte): bloqueio do app com PIN e biometria, tempo até bloquear e backup com senha.'
+];
+const INSTRUCOES_INSTALAR = [
+  ['Android (Chrome)', 'Abra o endereço do app, toque no menu de três pontos e depois em "Instalar app" ou "Adicionar à tela inicial".'],
+  ['iPhone (Safari)', 'Abra o endereço, toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, use sempre pelo ícone instalado: o Safari pode apagar os dados de sites que ficam muito tempo sem uso.'],
+  ['Computador (Chrome ou Edge)', 'Abra o endereço e clique no ícone de instalar na barra de endereço.']
+];
+const jaInstalado = () => { try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true; } catch { return false; } };
+let persistente = null; // null = ainda não lido; true/false = navigator.storage.persisted(); 'indisponivel' = o navegador não tem a API
+async function lerPersistencia() {
+  let novo;
+  try { novo = navigator.storage?.persisted ? await navigator.storage.persisted() : 'indisponivel'; } catch { novo = 'indisponivel'; }
+  if (novo !== persistente) { persistente = novo; if (route?.name === 'config' && !locked) renderSafe(); }
+}
+async function pedirPersistencia() {
+  try {
+    if (!navigator.storage?.persist) { toast('Este navegador não permite pedir proteção do armazenamento.'); return; }
+    const ok = await navigator.storage.persist();
+    persistente = ok; if (route?.name === 'config') renderSafe();
+    toast(ok ? 'Armazenamento protegido.' : 'O navegador não concedeu. Instalar o app e usá-lo com frequência ajuda.');
+  } catch { toast('Não foi possível pedir a proteção do armazenamento.'); }
+}
+function dataBackupTexto() {
+  const m = lerMeta(); if (!m.lastBackup) return null;
+  const d = new Date(m.lastBackup); if (isNaN(d)) return null;
+  const dias = Math.round((dateObj(today()) - dateObj(iso(d))) / 864e5);
+  return `${dayText(iso(d), true)} às ${pad(d.getHours())}:${pad(d.getMinutes())} (${dias <= 0 ? 'hoje' : dias === 1 ? 'ontem' : `há ${dias} dias`})`;
+}
+const lembreteNome = n => (n === 0 ? 'Desligado' : `A cada ${n} dias`);
+function secBackupHTML() {
+  const ult = dataBackupTexto(), n = db.config.lembreteBackupDias;
+  return `<section class="card" aria-labelledby="secBackup" id="cfgBackup"><h2 id="secBackup">${ICON.archive} Backup</h2>
+    <p class="muted" style="margin:0 0 10px">Os dados ficam só neste aparelho. O backup é o arquivo que traz tudo de volta se o celular quebrar ou o navegador apagar os dados.</p>
+    <p style="margin:0 0 12px">Último backup: <b id="ultBackup">${ult ? esc(ult) : 'nenhum ainda'}</b></p>
+    <div class="cfg-acoes"><button class="btn primary" data-act="export">${ICON.down} Exportar backup</button><button class="btn ghost" data-act="import">${ICON.up} Importar backup</button>${temBackupAutomatico() ? `<button class="btn ghost" data-act="export-bak" id="bakBtn">${ICON.down} Baixar cópia automática</button>` : ''}</div>
+    <p class="hint" style="margin:10px 0 0">Importar substitui todos os dados atuais, depois de validar o arquivo inteiro e guardar uma cópia automática da base atual.</p>
+    <div class="field" style="margin-top:14px"><label for="lembDias">Lembrete de backup</label><select id="lembDias" data-act-change="lembrete-dias">${LEMBRETE_OPCOES.map(o => `<option value="${o}" ${o === n ? 'selected' : ''}>${lembreteNome(o)}</option>`).join('')}</select><span class="hint">O aviso aparece no alto da tela quando o último backup passa desse prazo.</span></div></section>`;
+}
+function secInstalarHTML() {
+  let corpo;
+  if (jaInstalado()) corpo = `<p class="row" style="margin:0"><span class="pill" style="color:var(--fin-positive)">${ICON.check} Já instalado</span></p><p class="muted" style="margin:10px 0 0">O app está instalado neste aparelho e abre pelo ícone.</p>`;
+  else if (deferredPrompt) corpo = `<p class="muted" style="margin:0 0 12px">Instale para abrir pelo ícone, em tela cheia e com mais segurança para os dados.</p><button class="btn primary" data-act="install">${ICON.install} Instalar</button>`;
+  else corpo = `<p class="muted" style="margin:0 0 10px">O navegador não ofereceu o botão de instalar agora. Siga o passo a passo do seu aparelho:</p><dl class="passos">${INSTRUCOES_INSTALAR.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
+  return `<section class="card" aria-labelledby="secInstalar" id="cfgInstalar"><h2 id="secInstalar">${ICON.install} Instalar o app</h2>${corpo}</section>`;
+}
+/* Reservado para a parte 2 (Pedro): ver "PONTO DE EXTENSÃO: Bloqueio do app" acima. */
+function blocoBloqueioHTML() {
+  if (SEGURANCA.disponivel) return ''; // PEDRO: renderizar PIN, biometria, tempo até bloquear e backup com senha (data-act="seguranca-config" / "seguranca-desligar")
+  return `<div class="reservado" id="blocoBloqueio" role="group" aria-labelledby="bloqTit"><h3 id="bloqTit">${ICON.lock} Bloqueio do app <span class="pill" style="color:var(--text-muted)">Em breve</span></h3>
+    <p class="muted" style="margin:0 0 8px">Ainda desligado. Vem na próxima atualização:</p>
+    <ul class="muted"><li>PIN para abrir o app</li><li>Biometria (digital ou rosto), quando o aparelho permitir</li><li>Tempo até bloquear sozinho</li><li>Backup protegido com senha</li></ul></div>`;
+}
+function secPrivacidadeHTML() {
+  const est = persistente === true ? `<span class="pill" style="color:var(--fin-positive)">${ICON.check} Protegido</span> <span class="muted">O navegador não apaga os dados sozinho para liberar espaço.</span>`
+    : persistente === false ? `<span class="pill" style="color:#8a5a00">Não protegido</span> <span class="muted">O navegador pode apagar os dados do site se faltar espaço. Faça backup e peça a proteção.</span>`
+    : persistente === 'indisponivel' ? `<span class="muted">Este navegador não informa se o armazenamento é protegido. Faça backup com frequência.</span>`
+    : `<span class="muted">Verificando...</span>`;
+  return `<section class="card" aria-labelledby="secPriv" id="cfgPrivacidade"><h2 id="secPriv">${ICON.shield} Privacidade e Segurança</h2>
+    <h3 class="sub">Onde ficam os dados</h3>
+    <p style="margin:0 0 10px">Só <b>neste aparelho e neste navegador</b>. Nada é enviado para a internet, não há conta nem servidor.</p>
+    <p id="persEstado" style="margin:0 0 10px" class="row" aria-live="polite"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>Armazenamento:</b> ${est}</span></p>
+    ${persistente === false ? `<button class="btn ghost" data-act="pedir-persistencia" id="persBtn">${ICON.shield} Proteger o armazenamento</button>` : ''}
+    <h3 class="sub">Apagar todos os dados</h3>
+    <p class="muted" style="margin:0 0 10px">Remove clientes, agendamentos, caixa, comissões e configurações deste aparelho. Exige um backup antes.</p>
+    <button class="btn danger" data-act="apagar-tudo" id="apagarBtn">${ICON.trash} Apagar todos os dados deste aparelho</button>
+    ${blocoBloqueioHTML()}</section>`;
+}
+function secSobreHTML() {
+  return `<section class="card" aria-labelledby="secSobre" id="cfgSobre"><h2 id="secSobre">${ICON.info} Sobre</h2>
+    <p style="margin:0 0 4px"><b>ZION Agenda</b> · versão <b id="sobreVersao">${esc(APP_VERSION)}</b></p>
+    <p style="margin:0 0 10px">Agenda de atendimentos, comandas, caixa e comissões para o estúdio. Funciona no celular e no computador, mesmo sem internet.</p>
+    <p class="muted" style="margin:0 0 12px">Feito pela Systekna para o ZION.</p>
+    <div class="cfg-acoes"><button class="btn ghost" data-act="novidades">Novidades da versão ${esc(APP_VERSION)}</button><button class="btn ghost" data-act="licenca-fonte">Licença da fonte (OFL)</button></div>
+    <p class="muted" style="margin:12px 0 0"><b>Privacidade:</b> os dados ficam só neste aparelho. Sem conta, sem servidor e sem rastreamento.</p></section>`;
+}
 VIEWS.config = () => {
   setBar({title: 'Configurações'});
+  lerPersistencia();
   const h = db.config.horario, c = db.config;
   const linha = i => { const d = h.dias[i]; return `<div class="between" style="padding:6px 0;border-top:1px solid var(--border-default)"><span style="text-transform:capitalize">${esc(NOME_DIA[i])}</span><span class="money">${!d.aberto ? 'Fechado' : `${hhmm(d.entrada)} às ${hhmm(d.saida)}${d.almoco ? ` · almoço ${hhmm(d.almoco[0])}–${hhmm(d.almoco[1])}` : ''}`}</span></div>`; };
   return `<div class="wrap stack">
-    <div class="card"><div class="between"><h3 style="margin:0">Identificação</h3><button class="link" data-act="config">${ICON.edit} Editar</button></div>
-      <p style="margin:6px 0 0"><b>${esc(c.estabelecimento)}</b><br><span class="muted">${c.usuario ? 'Quem usa: ' + esc(c.usuario) : 'Quem usa: não identificado'}</span></p></div>
-    <div class="card"><div class="between"><h3 style="margin:0">Horário de funcionamento</h3><button class="link" data-act="horario">${ICON.edit} Editar</button></div>
-      <p class="muted" style="margin:6px 0">Intervalo da grade: <b>${h.passo} minutos</b></p>${DIAS_ORDEM.map(linha).join('')}</div>
-    <div class="card"><div class="between"><h3 style="margin:0">Pagamento de comissões</h3><button class="link" data-act="periodo-comissao">${ICON.edit} Editar</button></div>
-      <p style="margin:6px 0 0">Periodicidade: <b>${esc(PERIODOS_COMISSAO[c.comissaoPeriodo])}</b></p></div>
+    <section class="card" aria-labelledby="secId"><div class="between"><h2 id="secId" style="margin:0">Identificação</h2><button class="link" data-act="config">${ICON.edit} Editar</button></div>
+      <p style="margin:6px 0 0"><b>${esc(c.estabelecimento)}</b><br><span class="muted">${c.usuario ? 'Quem usa: ' + esc(c.usuario) : 'Quem usa: não identificado'}</span></p></section>
+    <section class="card" aria-labelledby="secHor"><div class="between"><h2 id="secHor" style="margin:0">Horário de funcionamento</h2><button class="link" data-act="horario">${ICON.edit} Editar</button></div>
+      <p class="muted" style="margin:6px 0">Intervalo da grade: <b>${h.passo} minutos</b></p>${DIAS_ORDEM.map(linha).join('')}</section>
+    <section class="card" aria-labelledby="secCom"><div class="between"><h2 id="secCom" style="margin:0">Pagamento de comissões</h2><button class="link" data-act="periodo-comissao">${ICON.edit} Editar</button></div>
+      <p style="margin:6px 0 0">Periodicidade: <b>${esc(PERIODOS_COMISSAO[c.comissaoPeriodo])}</b></p></section>
+    ${secBackupHTML()}${secInstalarHTML()}${secPrivacidadeHTML()}${secSobreHTML()}
   </div>`;
 };
+function dlgNovidades() {
+  openDlg(`Novidades da versão ${esc(APP_VERSION)}`, `<ul class="lista-simples">${NOVIDADES.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, `<button type="button" class="btn primary" data-act="close-dlg">Fechar</button>`);
+}
+function dlgLicencaFonte() {
+  openDlg('Licença da fonte', `<p style="margin:0 0 10px">O texto do app usa a fonte <b>Nunito Sans</b>, copyright 2016 The Nunito Sans Project Authors, distribuída com o app (nada é baixado da internet).</p>
+    <p style="margin:0 0 10px">Licença: <b>SIL Open Font License, versão 1.1 (OFL)</b>. Ela permite usar, estudar, copiar e redistribuir a fonte, inclusive junto com programas, desde que o aviso de copyright e a licença acompanhem a fonte e ela não seja vendida sozinha. O texto completo está no arquivo <code>fonts/OFL.txt</code> do código do app e em <b>openfontlicense.org</b>.</p>`, `<button type="button" class="btn primary" data-act="close-dlg">Fechar</button>`);
+}
+/* Apagar tudo: exige backup (exportado agora ou declarado) e a palavra APAGAR. Guarda a cópia automática antes (BAK_KEY). */
+function dlgApagarTudo() {
+  openDlg('Apagar todos os dados', `<div class="form-grid">
+    <p style="margin:0">Isto remove <b>tudo</b> o que o app guarda neste aparelho: clientes, agendamentos, caixa, comissões e configurações. <b>Não pode ser desfeito</b> pelo app, a não ser importando um backup.</p>
+    <div class="field"><span class="lbl">1. Garanta o backup</span><button type="button" class="btn ghost" data-act="apagar-exportar">${ICON.down} Exportar backup agora</button><span class="hint" id="apagarBk" aria-live="polite">Nenhum backup exportado nesta janela.</span>
+      <label class="check"><input type="checkbox" name="jaTenho"> Já tenho um backup recente guardado fora do aparelho</label></div>
+    <div class="field"><label for="apagarTxt">2. Digite APAGAR para confirmar</label><input id="apagarTxt" name="confirma" autocomplete="off" autocapitalize="characters" spellcheck="false" data-desc="apagarDica" aria-describedby="apagarDica"><span class="hint" id="apagarDica">Em letras maiúsculas. Uma cópia automática da base atual fica guardada no aparelho.</span></div>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">${ICON.trash} Apagar tudo</button>`, 'data-form="apagar"');
+}
+function apagarTudoDoAparelho(exportado) {
+  if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
+  if (!backupAutomatico('antes-de-apagar-tudo') && !exportado) throw new Error('Sem espaço para a cópia automática. Exporte um backup antes de apagar.');
+  const antes = db; db = emptyDb();
+  if (!save()) { if (!conflitoAba) db = antes; throw Object.assign(new Error(conflitoAba ? MSG_OUTRA_ABA : 'Não foi possível apagar os dados. Nada foi alterado.'), {falhaGravacao: true}); }
+  gravarMeta({since: today(), lastBackup: undefined});
+  lembreteAdiado = false; filtroProfs = null; detailSel = null;
+}
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
@@ -1746,12 +1897,19 @@ document.addEventListener('click', e => {
     case 'excluir-serv': if (confirm('Excluir este serviço de vez? Ele nunca foi usado, então nada do histórico é perdido. Isto não pode ser desfeito.') && act(() => excluirServico(ds.id))) { closeDlg(); toast('Serviço excluído'); } break;
     case 'export': exportar(); break;
     case 'import': $('#fileIn').click(); break;
+    case 'novidades': dlgNovidades(); break;
+    case 'licenca-fonte': dlgLicencaFonte(); break;
+    case 'pedir-persistencia': pedirPersistencia(); break;
+    case 'apagar-tudo': dlgApagarTudo(); break;
+    case 'apagar-exportar': if (exportar()) { el.closest('form').dataset.exportado = '1'; dlg.querySelector('#apagarBk').textContent = 'Backup exportado. Confira o arquivo na pasta de downloads.'; } break;
+    case 'seguranca-config': segurancaConfigurar(); break;
+    case 'seguranca-desligar': segurancaDesativar(); break;
     case 'config': dlgConfig(); break;
     case 'export-bak': exportarBackupAutomatico(); break;
     case 'dismiss-lembrete': lembreteAdiado = true; renderAlertas(); break;
     case 'rescue-export': if (locked?.raw != null) baixar(locked.raw, `zion-agenda-dados-originais-${today()}.json`); break;
     case 'rescue-empty': comecarVazio(); break;
-    case 'install': if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; $('#installBtn').hidden = true; } break;
+    case 'install': instalarApp(); break;
   }
 });
 document.addEventListener('input', e => {
@@ -1780,6 +1938,7 @@ document.addEventListener('change', e => {
     if (t.dataset.hz === 'aberto') dia.aberto = t.checked; else dia.almoco = t.checked ? [12 * 60, 13 * 60] : null;
     hzRender(`[data-hz="${t.dataset.hz}"][data-dia="${t.dataset.dia}"]`);
   }
+  if (t.dataset.actChange === 'lembrete-dias') { if (act(() => salvarLembreteBackup(Number(t.value)))) toast(`Lembrete de backup: ${lembreteNome(Number(t.value)).toLowerCase()}`); }
   if (t.dataset.actChange === 'hz-passo') { hzEdit.passo = Number(t.value); hzRender('#hzPasso'); }
   if (t.dataset.actChange === 'ag-data' || t.dataset.actChange === 'ed-data') {
     const hSel = t.dataset.actChange === 'ag-data' ? $('#aHora') : $('#eHora'), ant = Number(hSel.value);
@@ -1861,6 +2020,13 @@ document.addEventListener('submit', e => {
         tx(() => salvarHorario(hzEdit));
         const fora = db.agendamentos.filter(a => a.data >= today() && !a.fechamentoId && a.status !== 'cancelado' && foraDoHorario(a.data, a.inicio, a.inicio + a.duracao)).length;
         closeDlg(); render(); toast(fora ? `Horário salvo. ${fora} atendimento${fora > 1 ? 's' : ''} futuro${fora > 1 ? 's' : ''} ficam fora do novo horário e continuam na agenda.` : 'Horário de funcionamento salvo');
+        break;
+      }
+      case 'apagar': {
+        if (f.dataset.exportado !== '1' && !fd.get('jaTenho')) throw falha('Exporte um backup agora ou marque "Já tenho um backup recente".', 'jaTenho');
+        if (v('confirma') !== 'APAGAR') throw falha('Digite APAGAR, em letras maiúsculas, para confirmar.', 'confirma');
+        apagarTudoDoAparelho(f.dataset.exportado === '1');
+        closeDlg(); location.hash = '#/agenda'; renderSafe(); toast('Todos os dados deste aparelho foram apagados');
         break;
       }
       case 'periodo': tx(() => salvarPeriodoComissao(v('periodo'))); closeDlg(); render(); toast('Periodicidade salva'); break;
@@ -1962,10 +2128,12 @@ function baixar(texto, nome) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function exportar() {
-  if (locked) { if (locked.raw != null) baixar(locked.raw, `zion-agenda-dados-originais-${today()}.json`); return; }
-  baixar(JSON.stringify(db, null, 2), `zion-agenda-backup-${today()}.json`);
+  if (locked) { if (locked.raw != null) baixar(locked.raw, `zion-agenda-dados-originais-${today()}.json`); return false; }
+  baixar(serializarBackup(db), `zion-agenda-backup-${today()}.json`);
   gravarMeta({lastBackup: new Date().toISOString()});
   lembreteAdiado = true; renderAlertas(); toast('Backup exportado');
+  if (route?.name === 'config' && !dlg.open) renderSafe(); // atualiza "Último backup"
+  return true;
 }
 function exportarBackupAutomatico() {
   try {
@@ -1973,27 +2141,27 @@ function exportarBackupAutomatico() {
     baixar(typeof b.dados === 'string' ? b.dados : JSON.stringify(b.dados), `zion-agenda-copia-automatica-${String(b.em).slice(0, 10)}.json`);
   } catch { toast('Nenhuma cópia automática disponível.'); }
 }
-/* N-03: lembrete discreto se o último backup tem mais de 7 dias (ou, sem nenhum, desde o primeiro uso com dados) */
+/* N-03: lembrete discreto se o último backup tem mais de N dias (N = db.config.lembreteBackupDias; 0 desliga) ou, sem nenhum, desde o primeiro uso com dados */
 function lembreteBackup() {
-  if (locked || lembreteAdiado) return false;
+  if (locked || lembreteAdiado || !db.config.lembreteBackupDias) return false;
   if (!(db.clientes.length || db.agendamentos.length || db.movimentos.length)) return false;
   const m = lerMeta(), ref = m.lastBackup ? m.lastBackup.slice(0, 10) : m.since;
   if (!isDate(ref)) return false;
   const [y1, m1, d1] = ref.split('-').map(Number), [y2, m2, d2] = today().split('-').map(Number);
-  return (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5 > 7;
+  return (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5 > db.config.lembreteBackupDias;
 }
 function renderAlertas() {
   const el = $('#alertas'); if (!el) return;
   let html = '';
   if (saveFailed && !locked) html = `<div class="alerta erro" role="alert"><span class="grow"><b>Não foi possível salvar no aparelho.</b> As últimas alterações podem se perder ao recarregar. Exporte um backup agora.</span><button class="btn ghost" data-act="export">Exportar backup</button></div>`;
-  else if (lembreteBackup()) html = `<div class="alerta" role="status"><span class="grow">Faz mais de 7 dias desde o último backup.</span><button class="link" data-act="export">Exportar backup</button><button class="link muted" data-act="dismiss-lembrete">Depois</button></div>`;
+  else if (lembreteBackup()) html = `<div class="alerta" role="status"><span class="grow">Faz mais de ${db.config.lembreteBackupDias} dias desde o último backup.</span><button class="link" data-act="export">Exportar backup</button><button class="link muted" data-act="dismiss-lembrete">Depois</button></div>`;
   el.innerHTML = html;
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
 async function restaurar(file) {
   if (file.size > 20e6) throw new Error('Arquivo grande demais para ser um backup do ZION Agenda.');
   let novo;
-  try { novo = validarDb(JSON.parse(await file.text())); }
+  try { novo = validarDb(JSON.parse(await textoDoBackup(file))); }
   catch (er) { throw new Error(er instanceof DadosInvalidos ? `Backup recusado: ${er.message}. Nada foi alterado.` : 'Arquivo de backup inválido. Nada foi alterado.'); }
   const resumo = `${novo.clientes.length} clientes, ${novo.agendamentos.length} agendamentos, ${novo.fechamentos.length} fechamentos`;
   if (!confirm(`Restaurar este backup (${resumo})?\n\nTODOS os dados atuais serão substituídos. Antes, uma cópia da base atual é guardada automaticamente no aparelho.`)) return;
@@ -2040,7 +2208,15 @@ function carregarDemo() {
 
 /* ---------- PWA ---------- */
 let deferredPrompt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; $('#installBtn').hidden = false; });
+const reRenderConfig = () => { if (route?.name === 'config' && !locked) renderSafe(); };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; reRenderConfig(); });
+addEventListener('appinstalled', () => { deferredPrompt = null; toast('App instalado'); reRenderConfig(); });
+async function instalarApp() {
+  if (!deferredPrompt) return;
+  const p = deferredPrompt; deferredPrompt = null;
+  try { await p.prompt(); await p.userChoice; } catch { /* o navegador recusou o pedido: as instruções manuais aparecem */ }
+  reRenderConfig();
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
@@ -2067,6 +2243,7 @@ setInterval(() => {
   renderSafe();
 }, 60000);
 if (!locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
+segurancaAoAbrir();
 renderSafe();
 // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
 try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }

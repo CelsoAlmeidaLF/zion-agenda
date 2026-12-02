@@ -27,7 +27,7 @@ async def main():
     r = await p.js("({cli:db.clientes.length,ag:db.agendamentos.length,prof:db.profissionais.length,v:db.v,ver:document.querySelector('#ver').textContent,side:document.querySelector('.side').textContent,reset:!!document.querySelector('[data-act=reset]'),meta:!!document.querySelector('meta[http-equiv=Content-Security-Policy]'),ls:Object.keys(localStorage)})")
     T('B-01', 'primeira abertura vazia, sem seed, sem Patricia', r['cli']==0 and r['ag']==0 and r['prof']==0 and 'Patrícia' not in r['side'] and 'Gerência' not in r['side'], r)
     T('B-02', 'menu sem "Dados de exemplo" / reset', not r['reset'] and 'exemplo' not in r['side'].lower(), r)
-    T('B-13a', 'rodape = v0.4.0 e esquema v4', r['ver']=='ZION Agenda v0.4.0' and r['v']==4, r)
+    T('B-13a', 'rodape = v0.5.0 e esquema v5', r['ver']=='ZION Agenda v0.5.0' and r['v']==5, r)
     T('N-01a', 'nome do estabelecimento ZION no menu', 'ZION' in r['side'], r['side'][:120])
     T('T-04a', 'primeira abertura nao grava a chave antiga', 'studioAgenda.v1' not in r['ls'], r['ls'])
     T('T-04b', 'navigator.storage.persist() chamado', await p.js("window.__persist||0")>=1)
@@ -138,7 +138,7 @@ async def main():
     await p.js("localStorage.removeItem('zion-agenda.bak')")
     r = await importa(v1)
     st = await p.js("({v:db.v,n:db.clientes[0].nome,cfg:db.config,conf:__confirms.length,bak:JSON.parse(localStorage.getItem('zion-agenda.bak')||'null'),ls:JSON.parse(localStorage.getItem('zion-agenda.v1')).v})")
-    T('S-04/ok', 'backup v1 valido restaura, migra p/ v4, pede confirmacao e guarda copia da base anterior', 'restaurado' in r['toast'].lower() and st['v']==4 and st['n']=='Restaurada Silva' and st['conf']==1 and st['bak'] and st['bak']['motivo']=='antes-de-restaurar' and st['ls']==4, (r, st['conf'], st['v']))
+    T('S-04/ok', 'backup v1 valido restaura, migra p/ v5, pede confirmacao e guarda copia da base anterior', 'restaurado' in r['toast'].lower() and st['v']==5 and st['n']=='Restaurada Silva' and st['conf']==1 and st['bak'] and st['bak']['motivo']=='antes-de-restaurar' and st['ls']==5, (r, st['conf'], st['v']))
     # render falha -> reverte
     ok_antes = await p.js("JSON.stringify(db)")
     await p.js("window.__r=render;window.render=function(){throw new Error('boom')}")
@@ -196,7 +196,7 @@ async def main():
     await p.js(f"localStorage.setItem('studioAgenda.v1',{json.dumps(json.dumps(antigo))})")
     await recarregar(p)
     st = await p.js("({keys:Object.keys(localStorage).sort(),nome:db.clientes[0].nome,v:JSON.parse(localStorage.getItem('zion-agenda.v1')).v,bak:JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')?.motivo})")
-    T('T-04c', 'migra studioAgenda.v1 -> zion-agenda.v1 (esquema v3), remove a antiga so depois e guarda copia', 'studioAgenda.v1' not in st['keys'] and 'zion-agenda.v1' in st['keys'] and st['nome']=='Da Chave Antiga' and st['v']==4 and st['bak']=='migracao-chave-antiga', st)
+    T('T-04c', 'migra studioAgenda.v1 -> zion-agenda.v1 (esquema v5), remove a antiga so depois e guarda copia', 'studioAgenda.v1' not in st['keys'] and 'zion-agenda.v1' in st['keys'] and st['nome']=='Da Chave Antiga' and st['v']==5 and st['bak']=='migracao-chave-antiga', st)
     # antiga invalida: nao remove
     await p.js("Object.keys(localStorage).forEach(k=>localStorage.removeItem(k));localStorage.setItem('studioAgenda.v1','{lixo')")
     await recarregar(p)

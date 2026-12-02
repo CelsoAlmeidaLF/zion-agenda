@@ -1,13 +1,13 @@
 ---
 tipo: regras-de-negocio
 data: 2026-12-02
-autor: Paulo (Tech Lead); atualizado por João na v0.4.0
-status: vigente (v0.4.0), sem regra a confirmar
+autor: Paulo (Tech Lead); atualizado por João na v0.5.0
+status: vigente (v0.5.0), sem regra a confirmar
 ---
 
-# Regras de negócio — ZION Agenda (v0.4.0)
+# Regras de negócio — ZION Agenda (v0.5.0)
 
-Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-37 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
+Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-40 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
 
 Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 
@@ -128,6 +128,24 @@ Item fechado não se edita (usa-se o estorno); item cancelado também não.
 **Exemplo:** fechamento de R$ 135,00 pago no Pix, com Ana recebendo R$ 36,00 e Bia R$ 22,50. Estorno de R$ 67,50 (metade): saída de R$ 67,50 no caixa e sugestão de Ana devolver R$ 18,00 e Bia R$ 11,25; o gestor aceita a Ana e toca em "Não devolver" na Bia. Estorno do resto: fechamento "Estornado"; a sugestão de cada uma é o que ainda falta.
 
 > Observação: o comentário do código agrupa "RN-05..09" num bloco só (fechamento, pagamento, comissão). A divisão de RN-05 a RN-09 acima é a leitura deste documento sobre esse bloco. Se o código ganhar comentários por regra, eles devem seguir esta numeração.
+
+---
+
+## Configurações, backup e dados do aparelho (v0.5.0)
+
+### RN-38: Lembrete de backup configurável  *(decisão do Celso, 02/12/2026)*
+**Descrição:** em Configurações > Backup, o lembrete aparece quando o último backup tem **mais de N dias**, com N = **7, 15 ou 30**, ou **desligado**. O padrão é 7 (o comportamento anterior). Sem nenhum backup, a contagem parte do primeiro uso com dados. "Depois" adia o aviso só até recarregar o app.
+**Exemplo:** frequência 15 e último backup há 10 dias: sem aviso. Há 16 dias: aviso "Faz mais de 15 dias desde o último backup".
+
+### RN-39: Apagar todos os dados do aparelho  *(decisão do Celso, 02/12/2026)*
+**Descrição:** só em Configurações > Privacidade e Segurança. Exige **exportar um backup naquela janela** (ou marcar "Já tenho um backup recente") **e digitar APAGAR** em maiúsculas. Antes de apagar, o app guarda a cópia automática (`zion-agenda.bak`, motivo `antes-de-apagar-tudo`); se não houver espaço para ela, só apaga com o backup exportado na hora.
+**Ação:** a base volta ao estado de primeira abertura (identificação, horário e periodicidade também voltam ao padrão). A cópia automática continua no aparelho e pode ser baixada em Backup.
+
+### RN-40: Importar e exportar ficam em Configurações  *(decisão do Celso, 02/12/2026)*
+**Descrição:** exportar e importar backup, instalar o app, sobre e privacidade ficam em Configurações (o que é do estúdio e do gestor). Não há mais atalho no menu lateral. O aviso fixo de falha de gravação e o lembrete continuam oferecendo "Exportar backup" no alto da tela.
+
+### Bloqueio do app (reservado)
+PIN, biometria, tempo até bloquear e backup com senha são da **parte 2** (Pedro). O esquema v5 já tem `config.seguranca` (hoje `{ativo: false}`), sem regra de negócio ainda.
 
 ---
 

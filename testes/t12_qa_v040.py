@@ -363,7 +363,7 @@ async def extras(w):
     await p.ir('#/config'); await p.clicar('[data-act=config]'); await dlg_aberto(p)
     await p.preencher('dialog [name=usuario]', 'Fabiane'); await salvar(p)
     cfg = await p.js("Object.keys(JSON.parse(localStorage.getItem('zion-agenda.v1')).config).sort()")
-    T(W + 'X01', 'salvar "Identificacao" preserva horario e periodicidade e o dialogo fecha sem erro', await dlg_fechado(p) and cfg == ['comissaoPeriodo', 'estabelecimento', 'horario', 'usuario'], (cfg, await erro_dlg(p)))
+    T(W + 'X01', 'salvar "Identificacao" preserva horario e periodicidade e o dialogo fecha sem erro', await dlg_fechado(p) and cfg == ['comissaoPeriodo', 'estabelecimento', 'horario', 'lembreteBackupDias', 'seguranca', 'usuario'], (cfg, await erro_dlg(p)))
     await p.cmd('Page.reload'); await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     t = await p.js("document.body.innerText")
     await p.ir('#/config'); await p.clicar('[data-act=horario]'); await dlg_aberto(p); await p.preencher('#hzPasso', '30'); await salvar(p)

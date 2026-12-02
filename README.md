@@ -2,7 +2,7 @@
 
 Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/agenda`), que é outro produto e tem outras regras.
 
-Versão atual: **v0.4.0**
+Versão atual: **v0.5.0**
 
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`
@@ -42,9 +42,9 @@ O app é um site que pode ser instalado como aplicativo (PWA). Não precisa de l
 
 Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, for trocado ou o navegador limpar os dados do site, tudo se perde, a não ser que exista um backup.
 
-- **Fazer backup:** menu, depois **Exportar backup**. O arquivo `.json` vai para a pasta de downloads. Guarde uma cópia fora do celular (e-mail para si mesma, Google Drive, computador).
+- **Fazer backup:** menu, **Configurações**, seção **Backup**, **Exportar backup**. O arquivo `.json` vai para a pasta de downloads. Guarde uma cópia fora do celular (e-mail para si mesma, Google Drive, computador).
 - **Com que frequência:** pelo menos uma vez por semana. O app mostra um aviso quando o último backup passa de 7 dias.
-- **Restaurar:** menu, depois **Importar backup**, e escolha o arquivo. O app confere o arquivo inteiro antes de usar. Se ele estiver estragado, nada muda. Antes de substituir, o app guarda uma cópia automática dos dados atuais no aparelho.
+- **Restaurar:** menu, **Configurações**, seção **Backup**, **Importar backup**, e escolha o arquivo. O app confere o arquivo inteiro antes de usar. Se ele estiver estragado, nada muda. Antes de substituir, o app guarda uma cópia automática dos dados atuais no aparelho.
 - **Trocar de aparelho:** exporte no aparelho antigo e importe no novo.
 
 > **Atenção:** o arquivo de backup **não é protegido por senha**. Quem tiver o arquivo consegue ler nomes, telefones e valores. Guarde-o como guardaria um caderno de clientes.

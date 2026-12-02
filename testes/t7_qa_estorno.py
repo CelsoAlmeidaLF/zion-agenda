@@ -195,7 +195,7 @@ async def main():
     # ida e volta do backup real: exporta -> restaura -> exporta igual
     r = await p.js("""(async()=>{const a=JSON.stringify(db);const file=new File([JSON.stringify(db,null,2)],'b.json');const dt=new DataTransfer();dt.items.add(file);const i=document.querySelector('#fileIn');i.files=dt.files;i.dispatchEvent(new Event('change'));
       await new Promise(r=>setTimeout(r,400));return {igual:JSON.stringify(db)===a,v:db.v,toast:document.querySelector('#toast').textContent}})()""")
-    T('Q4p', 'exportar (JSON indentado) e restaurar devolve a base identica byte a byte (com estornos)', r['igual'] and r['v']==4, r)
+    T('Q4p', 'exportar (JSON indentado) e restaurar devolve a base identica byte a byte (com estornos)', r['igual'] and r['v']==5, r)
 
     # ------------------------------------------------------------------ Q5: adversariais de interface
     await p.js(SETUP)

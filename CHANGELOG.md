@@ -3,6 +3,22 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.5.0] — 2026-12-02 (parte 1 de 2: reorganização de Configurações)
+
+Decisão do Celso de 02/12/2026: Configurações reúne Backup (exportar e importar), Instalação do app, Sobre o app e Privacidade e Segurança. A parte 2 (PIN, biometria, tempo até bloquear e backup com senha, do Pedro) vem depois; aqui fica só a estrutura.
+
+### Configurações em seções
+- Ordem: Identificação, Horário de funcionamento, Pagamento de comissões (como na 0.4.0), depois **Backup**, **Instalar o app**, **Privacidade e Segurança** e **Sobre**.
+- **Backup:** Exportar backup, Importar backup (mesma validação do arquivo inteiro e cópia automática antes de substituir), data do último backup, **Baixar cópia automática** (quando existe) e **lembrete configurável** (7, 15 ou 30 dias, ou desligado; padrão 7, como antes). O aviso fixo de falha de gravação e o lembrete continuam chamando a exportação. **Exportar backup, Importar backup, Baixar cópia automática e Instalar app saíram do menu lateral.**
+- **Instalar o app:** botão "Instalar" quando o navegador oferece (`beforeinstallprompt`); "Já instalado" em modo standalone; sem o prompt, instruções curtas para Android (Chrome), iPhone (Safari) e computador.
+- **Sobre:** versão, o que o app faz, "Feito pela Systekna para o ZION", novidades da versão (resumo embutido deste changelog, funciona offline), licença da fonte (OFL) e privacidade (dados só no aparelho, sem conta, sem servidor, sem rastreamento).
+- **Privacidade e Segurança:** onde ficam os dados; estado do armazenamento persistente (`navigator.storage.persisted`) com botão para pedir (`persist`) quando não está; **Apagar todos os dados deste aparelho** (exige exportar um backup agora ou marcar "Já tenho um backup" e digitar APAGAR; guarda a cópia automática `antes-de-apagar-tudo`); bloco reservado "Bloqueio do app" (em breve), sem implementação.
+- **Ponto de extensão para a parte 2** (comentário "PONTO DE EXTENSÃO: Bloqueio do app" em `app.js`): `db.config.seguranca` (hoje `{ativo: false}`), `segurancaPadrao`, `limparSeguranca`, `SEGURANCA.disponivel`, `blocoBloqueioHTML`, `segurancaAoAbrir`, `segurancaConfigurar`, `segurancaDesativar`, e os ganchos de backup `serializarBackup` / `textoDoBackup`.
+
+### Dados
+- Esquema **v5**: `config.lembreteBackupDias` (0, 7, 15 ou 30) e `config.seguranca`. Backup v1 a v4 importam e ganham os padrões (cópia automática antes de migrar a base guardada); backup v5 com lembrete ou segurança inválidos é recusado inteiro; backup v5 não abre na v0.4.0 (recusado como "versão mais nova").
+- Testes: `testes/t13_v050.py` (itens da parte 1, 360 e 1440 px, e migração v4 para v5); testes antigos ajustados (versão 0.5.0, esquema v5).
+
 ## [0.4.0] — 2026-12-02
 
 Decisões do Celso de 02/12/2026. Regra geral: o que é do estúdio e do gestor fica em **Configurações**; o que é de um profissional fica na **tela de edição do profissional**. Nada do que a Fabiane já tinha é apagado: dados da v0.3.0 abrem sozinhos (esquema **v4**) e uma cópia automática é guardada antes (`zion-agenda.bak`).
