@@ -722,22 +722,17 @@ function campoSenhaHTML({id, name, rotulo, pin = false, auto = 'off', hint = ''}
 }
 const minutosNome = m => (m === 0 ? 'Nunca (só ao abrir o app)' : m === 1 ? '1 minuto' : `${m} minutos`);
 function blocoBloqueioHTML() {
-  if (!SEGURANCA.disponivel) return `<div class="reservado" id="blocoBloqueio" role="group" aria-labelledby="bloqTit"><h3 id="bloqTit">${ICON.lock} Bloqueio do app <span class="pill" style="color:var(--text-muted)">Indisponível</span></h3>
-    <p class="muted" style="margin:0">Este navegador não oferece a criptografia necessária (WebCrypto), que só existe em endereço seguro (https) ou no app instalado. Abra o ZION Agenda pelo endereço oficial para usar o PIN e o backup com senha.</p></div>`;
+  if (!SEGURANCA.disponivel) return `<div id="blocoBloqueio" role="group" aria-labelledby="bloqTit"><h3 class="sub" id="bloqTit">Bloqueio do app com PIN <span class="pill" style="color:var(--text-muted)">Indisponível</span></h3></div>`;
   const est = segLer() || segNovo(), ativo = !!(est.pin || est.corrompido);
-  const pill = (on, t1, t2) => `<span class="pill" style="color:${on ? 'var(--fin-positive)' : 'var(--text-muted)'}">${on ? ICON.check : ''} ${t1}</span>`;
-  const bioLinha = ativo && SEGURANCA.bio === true ? `<div class="field"><span class="lbl">Biometria do celular</span>
-      <p class="muted" style="margin:0">Digital ou rosto, no lugar de digitar o PIN. Quem confirma é o próprio celular; o app só recebe "sim" ou "não" e não guarda sua digital nem seu rosto. É um atalho da tranca: o PIN continua valendo e continua sendo o jeito de recuperar o acesso.</p>
+  const pill = (on, t1) => `<span class="pill" style="color:${on ? 'var(--fin-positive)' : 'var(--text-muted)'}">${on ? ICON.check : ''} ${t1}</span>`;
+  const bioLinha = ativo && SEGURANCA.bio === true ? `<div class="field"><span class="lbl">Biometria</span>
       <div class="row">${est.bio ? `${pill(true, 'Ligada')}<button class="btn ghost" data-act="seguranca-bio" id="bioBtn">Desligar biometria</button>` : `<button class="btn ghost" data-act="seguranca-bio" id="bioBtn">${ICON.fingerprint} Ativar biometria</button>`}</div></div>` : '';
-  const pinParte = !ativo ? `<p style="margin:0 0 10px">O PIN de 6 números impede que outra pessoa abra o ZION Agenda neste celular. <b>Ele é uma tranca na porta do app: não embaralha os dados guardados.</b></p>
-      <button class="btn primary" data-act="seguranca-config" id="pinAtivar">${ICON.lock} Ativar PIN</button>`
-    : `<p style="margin:0 0 12px">O app abre trancado e pede o PIN. Se esquecer o PIN, não há como recuperá-lo: é preciso apagar os dados deste celular e importar um backup.</p>
-      <div class="field"><label for="segMin">Bloquear sozinho depois de</label><select id="segMin" data-act-change="seg-minutos">${MINUTOS_OPCOES.map(m => `<option value="${m}" ${m === est.minutos ? 'selected' : ''}>${minutosNome(m)}</option>`).join('')}</select><span class="hint">Conta o tempo sem usar o app, inclusive com ele em segundo plano. "Nunca" só pede o PIN quando o app é aberto do zero.</span></div>
+  const pinParte = !ativo ? `<button class="btn primary" data-act="seguranca-config" id="pinAtivar">${ICON.lock} Ativar PIN</button>`
+    : `<div class="field"><label for="segMin">Bloquear sozinho depois de</label><select id="segMin" data-act-change="seg-minutos">${MINUTOS_OPCOES.map(m => `<option value="${m}" ${m === est.minutos ? 'selected' : ''}>${minutosNome(m)}</option>`).join('')}</select></div>
       ${bioLinha}
       <div class="cfg-acoes" style="margin-top:12px"><button class="btn ghost" data-act="seguranca-bloquear" id="pinBloquear">${ICON.lock} Bloquear agora</button><button class="btn ghost" data-act="seguranca-trocar" id="pinTrocar">Trocar PIN</button><button class="btn danger" data-act="seguranca-desligar" id="pinDesligar">Desligar o PIN</button></div>`;
   return `<div id="blocoBloqueio" role="group" aria-labelledby="bloqTit"><h3 class="sub" id="bloqTit">Bloqueio do app com PIN ${ativo ? pill(true, 'Ligado') : `<span class="pill" style="color:var(--text-muted)">Desligado</span>`}</h3>${pinParte}
     <h3 class="sub" id="bakSenhaTit">Backup com senha ${est.backupSenha ? pill(true, 'Ligado') : `<span class="pill" style="color:var(--text-muted)">Desligado</span>`}</h3>
-    <p style="margin:0 0 10px">${est.backupSenha ? 'Os backups saem embaralhados (AES-256) e pedem a senha para abrir. A senha é outra, escolhida por você a cada exportação. Quem esquecer a senha perde aquele arquivo: ninguém consegue abri-lo.' : 'Opcional. Com ela ligada, o arquivo de backup sai embaralhado (AES-256) e só abre com uma senha que você escolhe. Backups antigos, sem senha, continuam abrindo normalmente.'}</p>
     <button class="btn ghost" data-act="seguranca-backup-senha" id="bakSenhaBtn">${est.backupSenha ? 'Desligar backup com senha' : `${ICON.lock} Ativar backup com senha`}</button></div>`;
 }
 function segurancaConfigurar() {
@@ -1713,9 +1708,9 @@ const NOVIDADES = [  // resumo embutido do CHANGELOG da versão atual (funciona 
   'Backup com senha (opcional): o arquivo sai cifrado (AES-256) e pede a senha ao importar. Backups antigos, sem senha, continuam abrindo. Esquecer a senha do backup ou o PIN não tem recuperação: o MANUAL explica o que fazer.'
 ];
 const INSTRUCOES_INSTALAR = [
-  ['Android (Chrome)', 'Abra o endereço do app, toque no menu de três pontos e depois em "Instalar app" ou "Adicionar à tela inicial".'],
-  ['iPhone (Safari)', 'Abra o endereço, toque em Compartilhar e depois em "Adicionar à Tela de Início". No iPhone, use sempre pelo ícone instalado: o Safari pode apagar os dados de sites que ficam muito tempo sem uso.'],
-  ['Computador (Chrome ou Edge)', 'Abra o endereço e clique no ícone de instalar na barra de endereço.']
+  ['Android (Chrome)', 'Menu > Instalar app'],
+  ['iPhone (Safari)', 'Compartilhar > Adicionar à Tela de Início'],
+  ['Computador (Chrome/Edge)', 'Ícone de instalar na barra de endereço']
 ];
 const jaInstalado = () => { try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true; } catch { return false; } };
 let persistente = null; // null = ainda não lido; true/false = navigator.storage.persisted(); 'indisponivel' = o navegador não tem a API
@@ -1742,41 +1737,33 @@ const lembreteNome = n => (n === 0 ? 'Desligado' : `A cada ${n} dias`);
 function secBackupHTML() {
   const ult = dataBackupTexto(), n = db.config.lembreteBackupDias;
   return `<section class="card" aria-labelledby="secBackup" id="cfgBackup"><h2 id="secBackup">${ICON.archive} Backup</h2>
-    <p class="muted" style="margin:0 0 10px">Os dados ficam só neste aparelho. O backup é o arquivo que traz tudo de volta se o celular quebrar ou o navegador apagar os dados.</p>
     <p style="margin:0 0 12px">Último backup: <b id="ultBackup">${ult ? esc(ult) : 'nenhum ainda'}</b></p>
     <div class="cfg-acoes"><button class="btn primary" data-act="export">${ICON.down} Exportar backup</button><button class="btn ghost" data-act="import">${ICON.up} Importar backup</button>${temBackupAutomatico() ? `<button class="btn ghost" data-act="export-bak" id="bakBtn">${ICON.down} Baixar cópia automática</button>` : ''}</div>
-    <p class="hint" style="margin:10px 0 0">Importar substitui todos os dados atuais, depois de validar o arquivo inteiro e guardar uma cópia automática da base atual.</p>
-    <div class="field" style="margin-top:14px"><label for="lembDias">Lembrete de backup</label><select id="lembDias" data-act-change="lembrete-dias">${LEMBRETE_OPCOES.map(o => `<option value="${o}" ${o === n ? 'selected' : ''}>${lembreteNome(o)}</option>`).join('')}</select><span class="hint">O aviso aparece no alto da tela quando o último backup passa desse prazo.</span></div></section>`;
+    <div class="field" style="margin-top:14px"><label for="lembDias">Lembrete de backup</label><select id="lembDias" data-act-change="lembrete-dias">${LEMBRETE_OPCOES.map(o => `<option value="${o}" ${o === n ? 'selected' : ''}>${lembreteNome(o)}</option>`).join('')}</select></div></section>`;
 }
 function secInstalarHTML() {
   let corpo;
-  if (jaInstalado()) corpo = `<p class="row" style="margin:0"><span class="pill" style="color:var(--fin-positive)">${ICON.check} Já instalado</span></p><p class="muted" style="margin:10px 0 0">O app está instalado neste aparelho e abre pelo ícone.</p>`;
-  else if (deferredPrompt) corpo = `<p class="muted" style="margin:0 0 12px">Instale para abrir pelo ícone, em tela cheia e com menos risco de o navegador apagar os dados.</p><button class="btn primary" data-act="install">${ICON.install} Instalar</button>`;
-  else corpo = `<p class="muted" style="margin:0 0 10px">O navegador não ofereceu o botão de instalar agora. Siga o passo a passo do seu aparelho:</p><dl class="passos">${INSTRUCOES_INSTALAR.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
+  if (jaInstalado()) corpo = `<p class="row" style="margin:0"><span class="pill" style="color:var(--fin-positive)">${ICON.check} Já instalado</span></p>`;
+  else if (deferredPrompt) corpo = `<button class="btn primary" data-act="install">${ICON.install} Instalar</button>`;
+  else corpo = `<dl class="passos">${INSTRUCOES_INSTALAR.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
   return `<section class="card" aria-labelledby="secInstalar" id="cfgInstalar"><h2 id="secInstalar">${ICON.install} Instalar o app</h2>${corpo}</section>`;
 }
 function secPrivacidadeHTML() {
-  const est = persistente === true ? `<span class="pill" style="color:var(--fin-positive)">${ICON.check} Protegido</span> <span class="muted">O navegador não apaga os dados sozinho para liberar espaço.</span>`
-    : persistente === false ? `<span class="pill" style="color:#8a5a00">Não protegido</span> <span class="muted">O navegador pode apagar os dados do site se faltar espaço. Faça backup e peça a proteção.</span>`
-    : persistente === 'indisponivel' ? `<span class="muted">Este navegador não informa se o armazenamento é protegido. Faça backup com frequência.</span>`
+  const est = persistente === true ? `<span class="pill" style="color:var(--fin-positive)">${ICON.check} Protegido</span>`
+    : persistente === false ? `<span class="pill" style="color:#8a5a00">Não protegido</span>`
+    : persistente === 'indisponivel' ? `<span class="pill" style="color:var(--text-muted)">Indisponível</span>`
     : `<span class="muted">Verificando...</span>`;
   return `<section class="card" aria-labelledby="secPriv" id="cfgPrivacidade"><h2 id="secPriv">${ICON.shield} Privacidade e Segurança</h2>
-    <h3 class="sub">Onde ficam os dados</h3>
-    <p style="margin:0 0 10px">Só <b>neste aparelho e neste navegador</b>. Nada é enviado para a internet, não há conta nem servidor.</p>
     <p id="persEstado" style="margin:0 0 10px" class="row" aria-live="polite"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>Armazenamento:</b> ${est}</span></p>
     ${persistente === false ? `<button class="btn ghost" data-act="pedir-persistencia" id="persBtn">${ICON.shield} Proteger o armazenamento</button>` : ''}
-    <h3 class="sub">Apagar todos os dados</h3>
-    <p class="muted" style="margin:0 0 10px">Remove clientes, agendamentos, caixa, comissões e configurações deste aparelho. Exige um backup antes.</p>
-    <button class="btn danger" data-act="apagar-tudo" id="apagarBtn">${ICON.trash} Apagar todos os dados deste aparelho</button>
-    ${blocoBloqueioHTML()}</section>`;
+    ${blocoBloqueioHTML()}
+    <h3 class="sub">Apagar dados</h3>
+    <button class="btn danger" data-act="apagar-tudo" id="apagarBtn">${ICON.trash} Apagar todos os dados deste aparelho</button></section>`;
 }
 function secSobreHTML() {
   return `<section class="card" aria-labelledby="secSobre" id="cfgSobre"><h2 id="secSobre">${ICON.info} Sobre</h2>
-    <p style="margin:0 0 4px"><b>ZION Agenda</b> · versão <b id="sobreVersao">${esc(APP_VERSION)}</b></p>
-    <p style="margin:0 0 10px">Agenda de atendimentos, comandas, caixa e comissões para o estúdio. Funciona no celular e no computador, mesmo sem internet.</p>
-    <p class="muted" style="margin:0 0 12px">Feito pela Systekna para o ZION.</p>
-    <div class="cfg-acoes"><button class="btn ghost" data-act="novidades">Novidades da versão ${esc(APP_VERSION)}</button><button class="btn ghost" data-act="licenca-fonte">Licença da fonte (OFL)</button></div>
-    <p class="muted" style="margin:12px 0 0"><b>Privacidade:</b> os dados ficam só neste aparelho. Sem conta, sem servidor e sem rastreamento.</p></section>`;
+    <p style="margin:0 0 6px"><b>ZION Agenda</b> · versão <b id="sobreVersao">${esc(APP_VERSION)}</b></p>
+    <p class="muted" style="margin:0">Agenda de atendimentos, comandas, caixa e comissões para o estúdio.</p></section>`;
 }
 VIEWS.config = () => {
   setBar({title: 'Configurações'});
