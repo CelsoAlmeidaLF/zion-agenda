@@ -79,11 +79,12 @@ const ICON = {
   down: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M6 13l6 6 6-6"/></svg>',
   up: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg>',
   wa: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5 5.3 16A8 8 0 1 1 8 18.7z"/></svg>',
+  block: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+  trash: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;color:var(--text-disabled)"><path d="M9 6l6 6-6 6"/></svg>'
 };
 
 /* ---------- constantes de domínio ---------- */
-const EXPEDIENTE = {inicio: 8 * 60, fim: 20 * 60, passo: 15};
 const STATUS = {
   marcado:    {nome: 'Marcado',    cor: 'var(--status-marcado)'},
   confirmado: {nome: 'Confirmado', cor: 'var(--status-confirmado)'},
@@ -104,8 +105,8 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.3.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
-const SCHEMA = 3;                   // versão do esquema dos dados, gravada em db.v (B-13)
+const APP_VERSION = '0.4.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const SCHEMA = 4;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
 const BAK_KEY = 'zion-agenda.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
@@ -120,8 +121,14 @@ let saveFailed = false;  // última gravação falhou (B-06)
 let oldPendente = false; // chave antiga ainda a remover
 let lembreteAdiado = false;
 
+/* RN-11: horário de funcionamento. dias[0] = domingo ... dias[6] = sábado (Date.getDay). Faixas em minutos desde 00:00, [início, fim).
+   Cada dia: aberto, entrada, almoço opcional [início, fim] e saída (fechamento), em minutos desde 00:00. Faixas atendíveis: entrada–almoço e almoço–saída.
+   O padrão é o comportamento da v0.3.0: 08:00-20:00 todos os dias, sem almoço, grade de 15 min. */
+const PASSOS_GRADE = [15, 30, 60];
+const PERIODOS_COMISSAO = {semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal'};
+const horarioPadrao = () => ({passo: 15, dias: Array.from({length: 7}, () => ({aberto: true, entrada: 8 * 60, almoco: null, saida: 20 * 60}))});
 function emptyDb() {
-  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: ''}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], caixaInicial: {}};
+  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal'}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
 }
 
 /* ---------- validação e migração dos dados (S-02, S-04, B-03, B-13) ---------- */
@@ -145,23 +152,31 @@ const V = {
   em: lista => v => lista.includes(v),
   formaOuNula: v => v === null || (typeof v === 'string' && Object.hasOwn(FORMAS, v)),
   motivo: v => typeof v === 'string' && v.length >= 3 && v.length <= 200,
-  lista: max => v => Array.isArray(v) && v.length <= max // só o formato da lista; cada item é limpo em limparEstornos
+  lista: max => v => Array.isArray(v) && v.length <= max, // só o formato da lista; cada item é limpo em limparEstornos
+  pct: v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 100) / 100 === v, // percentual com até 2 casas
+  pctOuNulo: v => v === null || V.pct(v),
+  diasSemana: v => Array.isArray(v) && v.length <= 7 && v.every(x => Number.isInteger(x) && x >= 0 && x <= 6) && new Set(v).size === v.length,
+  almocoOuNulo: v => v === null || (Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] <= 1440 && v[0] < v[1])
 };
 const DIN = V.num(-LIMITE_DINHEIRO, LIMITE_DINHEIRO);
 // campo: [validador, padrão]. Sem padrão = obrigatório.
 const ESQUEMA = {
-  profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool]},
+  profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool], folgaDias: [V.diasSemana, []], almoco: [V.almocoOuNulo, null]}, // v4 (RN-34): folga e almoço fixos, recorrentes
   servicos: {id: [V.id], categoria: [V.txt(80)], nome: [V.txt(120)], preco: [V.num(0, 1e6)], duracao: [V.int(1, 1440)], profs: [V.ids], ativo: [V.bool]},
   clientes: {id: [V.id], nome: [V.txt(120)], tel: [V.txt(30)], obs: [V.txt(5000), ''], criadoEm: [V.dataOuVazia, '']},
-  agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null]},
+  // v4: comissaoPct é o % de comissão congelado quando o item fecha (RN-33; nulo = item aberto ou fechado antes da v0.4.0)
+  agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null], comissaoPct: [V.pctOuNulo, null]},
   bloqueios: {id: [V.id], data: [V.data], profId: [V.id], inicio: [V.int(0, 1440)], fim: [V.int(0, 1440)], motivo: [V.txt(200), '']},
   fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN], desconto: [DIN], gorjeta: [DIN], total: [DIN], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
   movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN], forma: [V.em(Object.keys(FORMAS))]},
   contaCliente: {id: [V.id], clienteId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], por: [V.txt(120), ''], valor: [DIN], forma: [V.formaOuNula, null]},
-  comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]}
+  comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]},
+  // v4 (RN-32): % específico de um profissional para um serviço; sobrepõe o % padrão do profissional
+  regrasComissao: {id: [V.id], profId: [V.id], servicoId: [V.id], pct: [V.pct]}
 };
 // RN-10: cada estorno guardado no fechamento
-const ESQUEMA_ESTORNO = {id: [V.id], data: [V.data], hora: [V.hora], valor: [V.num(0.01, 1e9)], forma: [V.em(Object.keys(FORMAS))], motivo: [V.motivo], por: [V.txt(120), '']};
+const ESQUEMA_ESTORNO = {id: [V.id], data: [V.data], hora: [V.hora], valor: [V.num(0.01, 1e9)], forma: [V.em(Object.keys(FORMAS))], motivo: [V.motivo], por: [V.txt(120), ''], comissoes: [V.lista(50), []]};
+const ESQUEMA_COM_ESTORNO = {profId: [V.id], valor: [V.num(0.01, 1e9)]}; // v4: comissão devolvida por profissional neste estorno
 const COLECOES_OBRIGATORIAS = ['profissionais', 'servicos', 'clientes', 'agendamentos'];
 const invalido = msg => { throw new DadosInvalidos(msg); };
 
@@ -184,7 +199,7 @@ function limparItem(item, esquema, onde) {
 }
 /* Estornos: limpa cada item e confere a coerência com o fechamento (soma <= total; pendente não tem estorno; "estornado" = soma igual ao total). */
 function limparEstornos(f, onde) {
-  const estornos = f.estornos.map((e, j) => limparItem(e, ESQUEMA_ESTORNO, `${onde}.estornos[${j}]`));
+  const estornos = f.estornos.map((e, j) => { const x = limparItem(e, ESQUEMA_ESTORNO, `${onde}.estornos[${j}]`); x.comissoes = x.comissoes.map((c, k) => limparItem(c, ESQUEMA_COM_ESTORNO, `${onde}.estornos[${j}].comissoes[${k}]`)); return x; });
   if (new Set(estornos.map(x => x.id)).size !== estornos.length) invalido(`${onde}: estornos com ids repetidos`);
   const somaE = somaC(estornos, e => e.valor), totalC = toC(f.total);
   if (somaE > totalC) invalido(`${onde}: estornos somam mais que o total do fechamento`);
@@ -196,8 +211,31 @@ function limparEstornos(f, onde) {
 const MIGRACOES = [
   {de: 1, aplicar: d => ({...d, v: 2, config: d.config ?? {estabelecimento: 'ZION', usuario: ''}})},
   // v2 -> v3: fechamentos ganham a lista de estornos (RN-10). Backup antigo importa com lista vazia.
-  {de: 2, aplicar: d => ({...d, v: 3, fechamentos: Array.isArray(d.fechamentos) ? d.fechamentos.map(f => (f && typeof f === 'object' && !Array.isArray(f) ? {...f, estornos: f.estornos ?? []} : f)) : d.fechamentos})}
+  {de: 2, aplicar: d => ({...d, v: 3, fechamentos: Array.isArray(d.fechamentos) ? d.fechamentos.map(f => (f && typeof f === 'object' && !Array.isArray(f) ? {...f, estornos: f.estornos ?? []} : f)) : d.fechamentos})},
+  // v3 -> v4 (v0.4.0): horário de funcionamento e periodicidade (padrões = comportamento antigo), folga/almoço fixos do profissional,
+  // % de comissão congelado (nulo nos itens já fechados: o que valeu na época está nos lançamentos de comissão) e regras de comissão.
+  {de: 3, aplicar: d => {
+    const cada = (l, fn) => (Array.isArray(l) ? l.map(x => (x && typeof x === 'object' && !Array.isArray(x) ? fn(x) : x)) : l);
+    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, horario: d.config.horario ?? horarioPadrao(), comissaoPeriodo: d.config.comissaoPeriodo ?? 'mensal'} : d.config;
+    return {...d, v: 4, config: cfg,
+      profissionais: cada(d.profissionais, p => ({...p, folgaDias: p.folgaDias ?? [], almoco: p.almoco ?? null})),
+      agendamentos: cada(d.agendamentos, a => ({...a, comissaoPct: a.comissaoPct ?? null})),
+      regrasComissao: d.regrasComissao ?? []};
+  }}
 ];
+/* RN-11: confere o horário de funcionamento inteiro (passo da grade, 7 dias, faixas ordenadas e sem sobreposição). */
+function limparHorario(h) {
+  if (!h || typeof h !== 'object' || Array.isArray(h)) invalido('horário de funcionamento inválido');
+  if (!PASSOS_GRADE.includes(h.passo)) invalido('horário de funcionamento: intervalo da grade deve ser 15, 30 ou 60 min');
+  if (!Array.isArray(h.dias) || h.dias.length !== 7) invalido('horário de funcionamento: faltam os 7 dias da semana');
+  const dias = h.dias.map((dia, i) => {
+    if (!dia || typeof dia !== 'object' || typeof dia.aberto !== 'boolean' || !V.int(0, 1440)(dia.entrada) || !V.int(0, 1440)(dia.saida) || dia.entrada >= dia.saida) invalido(`horário de funcionamento: dia ${i} inválido`);
+    const al = dia.almoco ?? null;
+    if (!V.almocoOuNulo(al) || (al && (al[0] <= dia.entrada || al[1] >= dia.saida))) invalido(`horário de funcionamento: almoço inválido no dia ${i}`);
+    return {aberto: dia.aberto, entrada: dia.entrada, almoco: al ? [al[0], al[1]] : null, saida: dia.saida};
+  });
+  return {passo: h.passo, dias};
+}
 function migrar(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) invalido('o arquivo não é um backup do ZION Agenda');
   if (!Number.isInteger(d.v) || d.v < 1) invalido('versão de esquema ausente');
@@ -215,7 +253,8 @@ function validarDb(bruto) {
   out.seq = Number.isInteger(d.seq) && d.seq >= 0 ? d.seq : invalido('contador "seq" inválido');
   const cfg = d.config;
   if (!cfg || typeof cfg !== 'object' || !V.txt(60)(cfg.estabelecimento ?? '') || !V.txt(60)(cfg.usuario ?? '')) invalido('configuração inválida');
-  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || ''};
+  if (!Object.hasOwn(PERIODOS_COMISSAO, cfg.comissaoPeriodo)) invalido('periodicidade das comissões inválida');
+  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || '', horario: limparHorario(cfg.horario), comissaoPeriodo: cfg.comissaoPeriodo};
   for (const [col, esq] of Object.entries(ESQUEMA)) {
     const lista = d[col] ?? [];
     if (!Array.isArray(lista) || lista.length > 200000) invalido(`"${col}" inválido`);
@@ -231,7 +270,9 @@ function validarDb(bruto) {
   const cli = ids('clientes'), prof = ids('profissionais'), srv = ids('servicos');
   const refs = [['agendamentos', 'clienteId', cli], ['agendamentos', 'profId', prof], ['agendamentos', 'servicoId', srv], ['bloqueios', 'profId', prof],
     ['fechamentos', 'clienteId', cli], ['contaCliente', 'clienteId', cli], ['comissoes', 'profId', prof]];
+  refs.push(['regrasComissao', 'profId', prof], ['regrasComissao', 'servicoId', srv]);
   for (const [col, campo, set] of refs) out[col].forEach((x, i) => { if (!set.has(x[campo])) invalido(`${col}[${i}]: "${campo}" aponta para um registro que não existe`); });
+  if (new Set(out.regrasComissao.map(r => r.profId + '|' + r.servicoId)).size !== out.regrasComissao.length) invalido('"regrasComissao" tem regra repetida para o mesmo profissional e serviço');
   return out;
 }
 
@@ -319,23 +360,145 @@ const byId = (col, id) => db[col].find(x => x.id === id);
 const autor = () => db.config.usuario || db.config.estabelecimento || 'ZION';
 
 /* ---------- domínio / regras de negócio ---------- */
+const NOME_DIA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const MOTIVO_BLOQUEIO_PADRAO = 'Ausência';
+const nomeDe = x => byId('clientes', x.clienteId)?.nome ?? ''; // nome do cliente do agendamento ou do fechamento
+
+// RN-11: horário de funcionamento por dia da semana (aberto/fechado, uma ou mais faixas) e intervalo da grade
+const passoGrade = () => db.config.horario.passo;
+const faixasDoDia = data => { const d = db.config.horario.dias[dateObj(data).getDay()]; return !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]; };
+const fmtFaixas = fx => fx.map(([i, e]) => `${hhmm(i)}–${hhmm(e)}`).join(' e ');
+function foraDoHorario(data, ini, fim) {
+  const fx = faixasDoDia(data);
+  if (!fx.length) return `Fechado neste dia (${NOME_DIA[dateObj(data).getDay()]}).`;
+  return fx.some(([a, b]) => ini >= a && fim <= b) ? null : `Fora do expediente (${fmtFaixas(fx)}).`;
+}
+/* Janela da grade do dia: as faixas do dia (dia fechado: o menor e o maior horário da semana) ESTENDIDA para cobrir qualquer
+   agendamento ou bloqueio já gravado, para que nada fique invisível depois de mudar o horário (RN-11). Alinhada em horas cheias. */
+function janelaDoDia(data) {
+  let fx = faixasDoDia(data);
+  if (!fx.length) fx = db.config.horario.dias.flatMap(d => !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]);
+  if (!fx.length) fx = [[8 * 60, 20 * 60]];
+  let ini = Math.min(...fx.map(f => f[0])), fim = Math.max(...fx.map(f => f[1]));
+  for (const a of db.agendamentos) if (a.data === data) { ini = Math.min(ini, a.inicio); fim = Math.max(fim, a.inicio + a.duracao); }
+  for (const b of db.bloqueios) if (b.data === data) { ini = Math.min(ini, b.inicio); fim = Math.max(fim, b.fim); }
+  return {ini: Math.floor(ini / 60) * 60, fim: Math.min(1440, Math.ceil(fim / 60) * 60)};
+}
+// pontos de início possíveis no dia (faixas abertas, de passo em passo)
+function iniciosDoDia(data) {
+  const out = [], p = passoGrade();
+  for (const [a, b] of faixasDoDia(data)) for (let m = a; m < b; m += p) out.push(m);
+  return out;
+}
+function salvarHorario(h) {
+  if (!h || !PASSOS_GRADE.includes(h.passo)) throw falha('Escolha o intervalo da grade: 15, 30 ou 60 minutos.', 'passo');
+  if (!Array.isArray(h.dias) || h.dias.length !== 7) throw new Error('Horário incompleto: faltam dias da semana.');
+  const ok = Number.isInteger, hh = m => (ok(m) ? hhmm(m) : '?');
+  const dias = h.dias.map((d, i) => {
+    const nome = NOME_DIA[i], {entrada, saida} = d, al = d.almoco ?? null;
+    if (d.aberto) {
+      if (!ok(entrada) || !ok(saida)) throw new Error(`${nome}: preencha a entrada e o fechamento, ou marque o dia como fechado.`);
+      if (entrada < 0 || saida > 1440 || entrada >= saida) throw new Error(`${nome}: o fechamento (${hh(saida)}) deve ser depois da entrada (${hh(entrada)}), no mesmo dia.`);
+      if (al) {
+        if (!ok(al[0]) || !ok(al[1])) throw new Error(`${nome}: preencha o início e o fim do almoço, ou retire o almoço.`);
+        if (al[0] >= al[1]) throw new Error(`${nome}: o fim do almoço (${hh(al[1])}) deve ser depois do início (${hh(al[0])}).`);
+        if (al[0] <= entrada || al[1] >= saida) throw new Error(`${nome}: o almoço deve ficar entre a entrada (${hh(entrada)}) e o fechamento (${hh(saida)}).`);
+      }
+      for (const m of [entrada, saida, ...(al || [])]) if (m % h.passo) throw new Error(`${nome}: os horários devem ser múltiplos de ${h.passo} min (intervalo da grade).`);
+    }
+    // dia fechado guarda os valores anteriores (ou o padrão) para o caso de reabrir
+    const v = d.aberto ? {entrada, saida, almoco: al ? [al[0], al[1]] : null} : {entrada: ok(entrada) && ok(saida) && entrada < saida ? entrada : 8 * 60, saida: ok(entrada) && ok(saida) && entrada < saida ? saida : 20 * 60, almoco: null};
+    return {aberto: !!d.aberto, ...v};
+  });
+  db.config.horario = limparHorario({passo: h.passo, dias});
+  return db.config.horario;
+}
+function salvarPeriodoComissao(tipo) {
+  if (!Object.hasOwn(PERIODOS_COMISSAO, tipo)) throw new Error('Escolha semanal, quinzenal ou mensal.');
+  db.config.comissaoPeriodo = tipo;
+}
+
+/* RN-34: folga e almoço fixos (recorrentes) do profissional */
+function validarDisponibilidade({folgaDias, almoco}) {
+  const f = [...new Set(folgaDias || [])].sort();
+  if (!V.diasSemana(f)) throw new Error('Dias de folga inválidos.');
+  let al = almoco ?? null;
+  if (al) {
+    if (!Number.isInteger(al[0]) || !Number.isInteger(al[1])) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', 'almocoIni');
+    if (al[0] >= al[1]) throw falha('O fim do almoço deve ser depois do início.', 'almocoFim');
+    if (al[0] % passoGrade() || al[1] % passoGrade()) throw falha(`O almoço deve usar horários múltiplos de ${passoGrade()} min (intervalo da grade).`, 'almocoIni');
+    al = [al[0], al[1]];
+  }
+  return {folgaDias: f, almoco: al};
+}
+// indisponibilidade fixa do profissional num dia: {dia: true} se folga, {almoco: [a,b]} se almoço
+const folgaFixa = (pr, data) => !!pr && (pr.folgaDias || []).includes(dateObj(data).getDay());
+const almocoFixo = pr => (pr && pr.almoco) || null;
+
 // RN-01..03: conflitos de horário
 function conflito(ag, ignoreId) {
   const fim = ag.inicio + ag.duracao;
-  if (ag.inicio < EXPEDIENTE.inicio || fim > EXPEDIENTE.fim) return `Fora do expediente (${hhmm(EXPEDIENTE.inicio)}–${hhmm(EXPEDIENTE.fim)}).`;
+  const fora = foraDoHorario(ag.data, ag.inicio, fim);
+  if (fora) return fora;
   const choque = db.agendamentos.find(a => a.id !== ignoreId && a.data === ag.data && a.profId === ag.profId && a.status !== 'cancelado' && a.inicio < fim && ag.inicio < a.inicio + a.duracao);
-  if (choque) return `Conflito com ${byId('clientes', choque.clienteId)?.nome || 'outro cliente'} às ${hhmm(choque.inicio)}.`;
+  if (choque) return `Conflito com ${nomeDe(choque) || 'outro cliente'} às ${hhmm(choque.inicio)}.`;
   const b = db.bloqueios.find(x => x.data === ag.data && x.profId === ag.profId && x.inicio < fim && ag.inicio < x.fim);
   if (b) return `Profissional bloqueado: ${b.motivo} (${hhmm(b.inicio)}–${hhmm(b.fim)}).`;
+  const pr = byId('profissionais', ag.profId); // RN-34: folga e almoço fixos
+  if (folgaFixa(pr, ag.data)) return `Profissional bloqueado: folga fixa (${NOME_DIA[dateObj(ag.data).getDay()]}).`;
+  const al = almocoFixo(pr);
+  if (al && al[0] < fim && ag.inicio < al[1]) return `Profissional bloqueado: almoço (${hhmm(al[0])}–${hhmm(al[1])}).`;
   return null;
 }
 function criarAgendamento(dados) {
   const s = byId('servicos', dados.servicoId);
-  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: dados.profId, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: dados.status || 'marcado', obs: dados.obs || '', fechamentoId: null};
+  if (!byId('clientes', dados.clienteId)) throw new Error('Cliente não encontrado.');
+  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: dados.profId, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: dados.status || 'marcado', obs: dados.obs || '', fechamentoId: null, comissaoPct: null};
+  if (ag.inicio % passoGrade()) throw new Error(`Horário fora da grade de ${passoGrade()} min.`);
   const c = conflito(ag);
   if (c) throw new Error(c);
   db.agendamentos.push(ag);
   return ag;
+}
+const LIMITE_PRECO = 1e6; // teto do preço de serviço e de agendamento (o validador recusa acima disso)
+/* RN-19..22: editar/remarcar um agendamento ainda aberto. `dados`: {data, inicio, profId, servicoId, preco} (o que faltar fica como está).
+   Duração e preço ficam congelados; só mudam se trocar o serviço (preço/duração do novo) ou se editar o preço. */
+function editarAgendamento(id, dados) {
+  const a = byId('agendamentos', id);
+  if (!a) throw new Error('Agendamento não encontrado.');
+  if (a.fechamentoId) throw new Error('Item já fechado: não pode ser editado. Para corrigir, use o estorno.');
+  if (a.status === 'cancelado') throw new Error('Item cancelado não pode ser editado: volte o status para Marcado antes.');
+  const data = dados.data ?? a.data, inicio = dados.inicio ?? a.inicio, profId = dados.profId ?? a.profId, servicoId = dados.servicoId ?? a.servicoId;
+  if (!isDate(data)) throw falha('Data inválida.', 'data');
+  if (!Number.isInteger(inicio) || inicio < 0 || inicio > 1439) throw falha('Horário inválido.', 'inicio');
+  const prof = byId('profissionais', profId), s = byId('servicos', servicoId);
+  if (!prof) throw falha('Profissional não encontrado.', 'prof');
+  if (!s) throw falha('Serviço não encontrado.', 'servico');
+  const trocouServico = servicoId !== a.servicoId, mudouAgenda = data !== a.data || inicio !== a.inicio || profId !== a.profId;
+  if (trocouServico || profId !== a.profId) {
+    if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
+    if (!s.profs.includes(profId)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
+  }
+  if (profId !== a.profId && !prof.ativo) throw falha('Este profissional está inativo.', 'prof');
+  // RN-22: data passada é permitida (às vezes acontece); a tela pede confirmação antes de chamar esta função
+  let preco = trocouServico ? s.preco : a.preco;
+  if (dados.preco !== undefined) {
+    const p = dados.preco;
+    if (typeof p !== 'number' || !isFinite(p)) throw falha('Preço inválido: use um valor de até R$ 1.000.000,00.', 'preco');
+    if (!(toC(p) > 0 && toC(p) <= LIMITE_PRECO * 100)) throw falha('O preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
+    preco = fromC(toC(p));
+  }
+  const duracao = trocouServico ? s.duracao : a.duracao;
+  const novo = {...a, data, inicio, profId, servicoId, duracao, preco};
+  // conflito e grade só valem se a agenda mudou (data, hora, profissional ou duração): editar só o preço de um item fora do novo horário é permitido
+  if (mudouAgenda || duracao !== a.duracao) {
+    if ((data !== a.data || inicio !== a.inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
+    const c = conflito(novo, a.id);
+    if (c) throw falha(c, 'inicio');
+  }
+  if (mudouAgenda && a.status === 'confirmado') novo.status = 'marcado'; // RN-21: mudou data, hora ou profissional: confirmar de novo com a cliente
+  Object.assign(a, novo);
+  return a;
 }
 // RN-04: só status manuais; pago/pendente só por fechamento
 function mudarStatus(id, st) {
@@ -345,13 +508,40 @@ function mudarStatus(id, st) {
   if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inválido.');
   a.status = st;
 }
+
+/* RN-23/24: bloqueio de agenda (folga, almoço). Início e fim no mesmo dia, fim depois do início, motivo até 60 (padrão "Ausência"). */
+function validarBloqueio({profId, data, inicio, fim, motivo}) {
+  if (!byId('profissionais', profId)) throw falha('Escolha o profissional.', 'prof');
+  if (!isDate(data)) throw falha('Data inválida.', 'data');
+  if (!Number.isInteger(inicio) || !Number.isInteger(fim) || inicio < 0 || fim > 1440) throw falha('Horário inválido.', 'inicio');
+  if (fim <= inicio) throw falha('O fim do bloqueio deve ser depois do início.', 'fim');
+  const m = String(motivo ?? '').trim() || MOTIVO_BLOQUEIO_PADRAO;
+  if (m.length > 60) throw falha('O motivo pode ter até 60 caracteres.', 'motivo');
+  return {profId, data, inicio, fim, motivo: m};
+}
+// atendimentos já marcados (não cancelados) dentro do horário do bloqueio: a tela avisa antes de gravar (RN-24)
+const agendamentosNoBloqueio = ({profId, data, inicio, fim}) => db.agendamentos.filter(a => a.data === data && a.profId === profId && a.status !== 'cancelado' && a.inicio < fim && inicio < a.inicio + a.duracao).sort((x, y) => x.inicio - y.inicio);
+function salvarBloqueio(dados, id = null) {
+  const b = validarBloqueio(dados);
+  if (!id) { const novo = {id: uid(), ...b}; db.bloqueios.push(novo); return novo; }
+  const ex = byId('bloqueios', id);
+  if (!ex) throw new Error('Bloqueio não encontrado.');
+  return Object.assign(ex, b);
+}
+function removerBloqueio(id) {
+  if (!byId('bloqueios', id)) throw new Error('Bloqueio não encontrado.');
+  db.bloqueios = db.bloqueios.filter(b => b.id !== id);
+}
+
+/* RN-05: a comanda é o conjunto de agendamentos do mesmo cliente no mesmo dia. */
 const comandaItens = (cid, data) => db.agendamentos.filter(a => a.clienteId === cid && a.data === data).sort((a, b) => a.inicio - b.inicio);
 const itensAbertos = (cid, data) => comandaItens(cid, data).filter(a => !a.fechamentoId && a.status !== 'cancelado');
 const saldoCliente = cid => fromC(somaC(db.contaCliente.filter(x => x.clienteId === cid), x => x.valor));
 const saldoProf = pid => fromC(somaC(db.comissoes.filter(x => x.profId === pid), x => x.valor));
 const proxNumero = () => String(++db.seq).padStart(6, '0');
-
 // RN-05..09: fechamento, pagamento, comissão
+/* RN-32/33: % de comissão do item = regra específica (profissional x serviço) ou, sem ela, o % padrão do profissional. */
+const pctEfetivo = (profId, servicoId) => db.regrasComissao.find(r => r.profId === profId && r.servicoId === servicoId)?.pct ?? byId('profissionais', profId).comissao;
 function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora = true, dataFech = today(), hora = nowHHMM()}) {
   const itens = itensAbertos(clienteId, data);
   if (!itens.length) throw new Error('Não há itens em aberto nesta comanda.');
@@ -363,35 +553,38 @@ function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora =
   const subtotal = fromC(subC), total = fromC(totalC);
   if (pagarAgora && !FORMAS[forma]) throw new Error('Escolha a forma de pagamento.');
   if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
-  const cli = byId('clientes', clienteId);
+  const nomeCli = nomeDe(itens[0]);
   const numero = proxNumero();
   const f = {id: uid(), numero, data: dataFech, hora, clienteId, dataAtendimento: data, itens: itens.map(a => a.id), subtotal, desconto: fromC(descC), gorjeta: fromC(gorjC), total, forma: pagarAgora ? forma : null, status: pagarAgora ? 'pago' : 'pendente', estornos: []};
   db.fechamentos.push(f);
-  itens.forEach(a => { a.fechamentoId = f.id; a.status = pagarAgora ? 'pago' : 'pendente'; });
+  // RN-33: o % de cada item é congelado aqui (2 casas); mudar a regra ou o % do profissional depois não altera este fechamento.
+  itens.forEach(a => { a.fechamentoId = f.id; a.status = pagarAgora ? 'pago' : 'pendente'; a.comissaoPct = Math.round(pctEfetivo(a.profId, a.servicoId) * 100) / 100; });
   // Comissões (em centavos, sem perder centavo no rateio — B-09):
-  //  - % do profissional sobre o valor líquido do item; o arredondamento é acumulado, então a soma das
-  //    comissões do fechamento é exatamente o arredondamento do total (o resto cai no último item);
+  //  - % do item (regra específica ou padrão do profissional) sobre o valor líquido do item; o arredondamento é acumulado, então a soma
+  //    das comissões do fechamento é exatamente o arredondamento do total (o resto cai no último item). Conta em BigInt (exata);
   //  - gorjeta rateada em partes iguais; o resto vai para o último item.
-  // A gorjeta continuar entrando na comissão é regra vigente (decisão pendente do Celso): não alterada aqui.
+  // RN-37: o ZION não usa gorjeta (decisão do Celso, 02/12/2026): a tela não lança mais gorjeta e o fechamento novo grava 0. O parâmetro `gorjeta`
+  // continua aqui só para reproduzir/testar o histórico (fechamentos antigos com gorjeta seguem como foram lançados).
   const n = itens.length, gBase = Math.floor(gorjC / n);
-  let acum = 0, pagoC = 0;
+  let acumN = 0n, pagoC = 0;
   itens.forEach((a, i) => {
     const p = byId('profissionais', a.profId), s = byId('servicos', a.servicoId);
-    acum += subC ? toC(a.preco) * (subC - descC) * p.comissao / (subC * 100) : 0;
-    const ate = Math.round(acum + 1e-9), comC = ate - pagoC; pagoC = ate;
+    if (subC) acumN += BigInt(toC(a.preco)) * BigInt(subC - descC) * BigInt(Math.round(a.comissaoPct * 100));
+    const ate = subC ? rateio2(acumN, BigInt(subC) * 10000n) : 0, comC = ate - pagoC; pagoC = ate;
     const vC = comC + (i === n - 1 ? gorjC - gBase * (n - 1) : gBase);
-    if (vC) db.comissoes.push({id: uid(), profId: p.id, data: dataFech, hora, desc: s.nome, ref: `Fechamento nº ${numero}`, cliente: cli.nome, valor: fromC(vC)});
+    if (vC) db.comissoes.push({id: uid(), profId: p.id, data: dataFech, hora, desc: s.nome, ref: `Fechamento nº ${numero}`, cliente: nomeCli, valor: fromC(vC)});
   });
   if (pagarAgora) registrarPagamento(f, forma, dataFech, hora);
-  else db.contaCliente.push({id: uid(), clienteId, data: dataFech, hora, desc: `Fechamento pendente nº ${numero}`, por: autor(), valor: -total, forma: null});
+  else db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: dataFech, hora, desc: `Fechamento pendente nº ${numero}`, por: autor(), valor: -total, forma: null});
   return f;
 }
+// n / d arredondado (meio para cima), n >= 0 e d > 0, ambos BigInt
+const rateio2 = (n, d) => Number((2n * n + d) / (2n * d));
 function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
-  const cli = byId('clientes', f.clienteId);
   if (forma === 'conta') {
     db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `Pagamento com crédito do cliente · nº ${f.numero}`, por: autor(), valor: -f.total, forma: 'conta'});
   } else {
-    db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Fechamento', titulo: `Fechamento nº ${f.numero}`, desc: `Cliente: ${cli.nome}`, valor: f.total, forma});
+    db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Fechamento', titulo: `Fechamento nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
   }
 }
 function receberPendente(fid, forma) {
@@ -401,7 +594,7 @@ function receberPendente(fid, forma) {
   f.status = 'pago'; f.forma = forma;
   f.itens.forEach(id => { const a = byId('agendamentos', id); if (a) a.status = 'pago'; });
   db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: today(), hora: nowHHMM(), desc: `Quitação do fechamento nº ${f.numero}`, por: autor(), valor: f.total, forma});
-  db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${byId('clientes', f.clienteId).nome}`, valor: f.total, forma});
+  db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
 }
 function addCreditoCliente(cid, valor, forma, desc) {
   if (!(valor > 0)) throw new Error(isNaN(valor) ? MSG_LIMITE : 'Informe um valor maior que zero.');
@@ -409,12 +602,25 @@ function addCreditoCliente(cid, valor, forma, desc) {
   db.contaCliente.push({id: uid(), clienteId: cid, data: today(), hora: nowHHMM(), desc: desc || 'Crédito / sinal', por: autor(), valor, forma});
   db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Crédito', titulo: desc || 'Crédito / sinal', desc: `Cliente: ${byId('clientes', cid).nome}`, valor, forma});
 }
-function pagarComissoes(pid, forma) {
-  const v = saldoProf(pid);
-  if (v <= 0) throw new Error('Nenhuma comissão pendente para pagar.');
+/* RN-35: o gestor decide o valor. Valor livre > 0 (até o limite de dinheiro), menor ou maior que o saldo: maior que o saldo é adiantamento
+   e deixa o saldo negativo (descontado das próximas comissões). Sem `valor`, paga o saldo inteiro (comportamento antigo; exige saldo positivo). */
+function pagarComissoes(pid, forma, valor = null, obs = '') {
   const p = byId('profissionais', pid);
-  db.comissoes.push({id: uid(), profId: pid, data: today(), hora: nowHHMM(), desc: 'Pagamento de comissões', ref: FORMAS[forma].nome, cliente: '', valor: -v});
-  db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'saida', cat: 'Comissão', titulo: 'Pagamento de comissões', desc: `Por: ${p.nome}`, valor: v, forma});
+  if (!p) throw new Error('Profissional não encontrado.');
+  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma) || forma === 'conta') throw falha('Escolha a forma do pagamento (Pix, dinheiro, crédito ou débito).', 'forma');
+  let vC;
+  if (valor === null || valor === undefined) { vC = toC(saldoProf(pid)); if (vC <= 0) throw new Error('Nenhuma comissão pendente para pagar.'); }
+  else {
+    if (typeof valor !== 'number' || !isFinite(valor)) throw falha(MSG_LIMITE, 'valor');
+    vC = toC(valor);
+    if (vC < 1) throw falha('Informe um valor maior que zero.', 'valor');
+    if (vC > LIMITE_DINHEIRO * 100) throw falha(MSG_LIMITE, 'valor');
+  }
+  const o = String(obs ?? '').trim();
+  if (o.length > 200) throw falha('A observação pode ter até 200 caracteres.', 'obs');
+  const v = fromC(vC), data = today(), hora = nowHHMM();
+  db.comissoes.push({id: uid(), profId: pid, data, hora, desc: 'Pagamento de comissões', ref: FORMAS[forma].nome + (o ? ` · ${o}` : ''), cliente: '', valor: -v});
+  db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Comissão', titulo: 'Pagamento de comissões', desc: `Por: ${p.nome}` + (o ? ` · ${o}` : ''), valor: v, forma});
 }
 // RN-10: estorno de fechamento pago (total ou parcial, valor editável). Tudo em centavos.
 const estornadoC = f => somaC(f.estornos || [], e => e.valor);
@@ -423,7 +629,23 @@ const refEstorno = f => `Estorno do fechamento nº ${f.numero}`;
 // a * b / c arredondado, sem estourar o limite do float (BigInt); a, b >= 0 e c > 0
 const rateio = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) / (2n * BigInt(c)));
 /* Só valida (não grava): serve ao diálogo, para conferir ANTES da confirmação final, e ao estornar(). */
-function planejarEstorno(fid, {valor, forma, motivo}) {
+/* RN-10: comissão de cada profissional neste fechamento e a devolução SUGERIDA para um estorno de `vC` centavos (o estorno já somado ao que
+   foi estornado antes): proporcional ao estornado acumulado, com arredondamento acumulado por profissional; no estorno que zera o fechamento,
+   a sugestão é devolver tudo o que falta. É só sugestão: o gestor decide o valor final por profissional (de 0 até `faltaC`). Tudo em centavos. */
+function comissaoEstorno(f, vC) {
+  const ref = refEstorno(f), recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
+  for (const c of db.comissoes) {
+    if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
+    else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
+  }
+  const totC = toC(f.total), estC = estornadoC(f) + vC, zera = estC >= totC;
+  return [...recebido].map(([profId, recC]) => {
+    const dev = devolvido.get(profId) || 0, faltaC = recC - dev;
+    const sugC = Math.max(0, Math.min(zera ? faltaC : rateio(recC, estC, totC) - dev, faltaC));
+    return {profId, recC, devC: dev, faltaC, sugC};
+  });
+}
+function planejarEstorno(fid, {valor, forma, motivo, comissoes}) {
   const f = byId('fechamentos', fid);
   if (!f) throw new Error('Fechamento não encontrado.');
   if (f.status === 'pendente') throw new Error('Fechamento pendente não tem estorno: ainda não entrou dinheiro.');
@@ -437,34 +659,106 @@ function planejarEstorno(fid, {valor, forma, motivo}) {
   if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma)) throw falha('Escolha como o valor será devolvido.', 'forma');
   const m = String(motivo ?? '').trim();
   if (m.length < 3 || m.length > 200) throw falha('Informe o motivo do estorno (de 3 a 200 caracteres).', 'motivo');
-  return {f, vC, saldoC, forma, motivo: m};
+  // comissão a devolver por profissional: o que o gestor escolheu (`comissoes`: {profId: reais}) ou, sem escolha, a sugestão proporcional
+  const lista = comissaoEstorno(f, vC), escolha = new Map(lista.map(c => [c.profId, c.sugC]));
+  if (comissoes !== undefined && comissoes !== null) {
+    if (typeof comissoes !== 'object' || Array.isArray(comissoes)) throw falha('Comissões a devolver inválidas.', 'comissoes');
+    for (const [pid, v] of Object.entries(comissoes)) {
+      const c = lista.find(x => x.profId === pid), nome = byId('profissionais', pid)?.nome || 'profissional';
+      if (!c) throw falha('Comissão de um profissional que não recebeu neste fechamento.', 'comissoes');
+      if (typeof v !== 'number' || !isFinite(v)) throw falha(`Valor inválido na comissão de ${nome}.`, 'com-' + pid);
+      const dC = toC(v);
+      if (dC < 0) throw falha(`A comissão a devolver de ${nome} não pode ser negativa.`, 'com-' + pid);
+      if (dC > c.faltaC) throw falha(`A comissão a devolver de ${nome} passa do que ainda não foi devolvido (${brl(fromC(c.faltaC))}).`, 'com-' + pid);
+      escolha.set(pid, dC);
+    }
+  }
+  return {f, vC, saldoC, forma, motivo: m, comissoes: lista.map(c => ({...c, escolhidoC: escolha.get(c.profId)}))};
 }
 function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
-  const {f, vC, saldoC, forma, motivo} = planejarEstorno(fid, dados);
-  const cli = byId('clientes', f.clienteId), ref = refEstorno(f), valor = fromC(vC);
-  const e = {id: uid(), data, hora, valor, forma, motivo, por: autor()};
+  const {f, vC, saldoC, forma, motivo, comissoes} = planejarEstorno(fid, dados);
+  const ref = refEstorno(f), valor = fromC(vC);
+  // RN-10: o estorno guarda quanto de comissão o gestor mandou devolver por profissional (a sugestão proporcional é só o ponto de partida)
+  const e = {id: uid(), data, hora, valor, forma, motivo, por: autor(), comissoes: comissoes.filter(c => c.escolhidoC > 0).map(c => ({profId: c.profId, valor: fromC(c.escolhidoC)}))};
   f.estornos = [...(f.estornos || []), e];
-  const zera = vC === saldoC;
-  if (zera) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
+  if (vC === saldoC) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
   if (forma === 'conta') db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `${ref} · ${motivo}`.slice(0, 300), por: autor(), valor, forma: 'conta'});
   else db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Estorno', titulo: ref, desc: motivo, valor, forma});
-  // Comissão [A CONFIRMAR]: estorna na proporção (estornado acumulado / total) do que cada profissional recebeu neste fechamento,
-  // com arredondamento acumulado POR PROFISSIONAL (desvio de no máximo meio centavo do exato). No estorno que zera o fechamento, cada um devolve exatamente o que ainda falta.
-  const recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
-  for (const c of db.comissoes) {
-    if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
-    else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
-  }
-  const totC = toC(f.total), estC = estornadoC(f); // estC já inclui este estorno
-  for (const [profId, recC] of recebido) {
-    const falta = recC - (devolvido.get(profId) || 0);
-    // devolvido acumulado = round(recebido × estornado acumulado / total); devolve só a diferença para o que já foi devolvido
-    let dC = zera ? falta : rateio(recC, estC, totC) - (devolvido.get(profId) || 0);
-    dC = Math.min(dC, falta);
-    if (dC > 0) db.comissoes.push({id: uid(), profId, data, hora, desc: ref, ref, cliente: cli.nome, valor: -fromC(dC)});
-  }
+  for (const c of comissoes) if (c.escolhidoC > 0) db.comissoes.push({id: uid(), profId: c.profId, data, hora, desc: ref, ref, cliente: nomeDe(f), valor: -fromC(c.escolhidoC)});
   return e;
 }
+/* RN-30: inativar e reativar profissional. Inativo some da agenda e das listas de novo agendamento; histórico, comissões e extrato
+   continuam. Quem inativa recebe antes a lista de atendimentos futuros ainda abertos (a tela avisa e pede confirmação). */
+const futurosAbertosDoProf = pid => db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => (x.data + pad(x.inicio)).localeCompare(y.data + pad(y.inicio)));
+function inativarProfissional(pid) {
+  const p = byId('profissionais', pid);
+  if (!p) throw new Error('Profissional não encontrado.');
+  p.ativo = false;
+  return futurosAbertosDoProf(pid);
+}
+function reativarProfissional(pid) {
+  const p = byId('profissionais', pid);
+  if (!p) throw new Error('Profissional não encontrado.');
+  p.ativo = true;
+}
+
+/* RN-31: serviços. Duração livre de 5 a 720 min, de 5 em 5. Excluir de verdade só se nunca foi usado em agendamento; se já foi, desativa. */
+const servicoUsado = id => db.agendamentos.some(a => a.servicoId === id);
+function validarServico({nome, categoria, preco, duracao, profs}) {
+  const n = String(nome ?? '').trim(), c = String(categoria ?? '').trim();
+  if (n.length < 2 || !c) throw new Error('Preencha nome e categoria.');
+  if (n.length > 120 || c.length > 80) throw new Error('Nome (até 120) ou categoria (até 80) grande demais.');
+  if (typeof preco !== 'number' || !isFinite(preco) || !(toC(preco) > 0 && toC(preco) <= LIMITE_PRECO * 100)) throw falha('Preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
+  if (!Number.isInteger(duracao) || duracao < 5 || duracao > 720 || duracao % 5) throw falha('A duração deve ser de 5 a 720 minutos, de 5 em 5.', 'duracao');
+  if (!Array.isArray(profs) || !profs.length) throw new Error('Escolha ao menos um profissional.');
+  if (profs.some(id => !byId('profissionais', id))) throw new Error('Profissional não encontrado.');
+  return {nome: n, categoria: c, preco: fromC(toC(preco)), duracao, profs: [...new Set(profs)]};
+}
+function salvarServico(dados, id = null) {
+  const v = validarServico(dados);
+  if (!id) { const s = {id: uid(), ...v, ativo: true}; db.servicos.push(s); return s; }
+  const s = byId('servicos', id);
+  if (!s) throw new Error('Serviço não encontrado.');
+  return Object.assign(s, v); // agendamentos já feitos têm preço e duração congelados: não mudam
+}
+function excluirServico(id) {
+  const s = byId('servicos', id);
+  if (!s) throw new Error('Serviço não encontrado.');
+  if (servicoUsado(id)) throw new Error('Este serviço já foi usado em agendamentos e não pode ser excluído. Desative-o: ele deixa de aparecer para novos agendamentos e o histórico fica.');
+  db.servicos = db.servicos.filter(x => x.id !== id);
+  db.regrasComissao = db.regrasComissao.filter(r => r.servicoId !== id);
+}
+function ativarServico(id, ativo) {
+  const s = byId('servicos', id);
+  if (!s) throw new Error('Serviço não encontrado.');
+  s.ativo = !!ativo;
+}
+
+/* RN-32: comissão específica de um profissional para um serviço. Sobrepõe o % padrão do profissional; sem regra vale o padrão.
+   Só vale para fechamentos futuros (RN-33): o % de cada item fica congelado quando o fechamento é feito. */
+function salvarRegraComissao({profId, servicoId, pct}, id = null) {
+  if (!byId('profissionais', profId)) throw falha('Escolha o profissional.', 'prof');
+  if (!byId('servicos', servicoId)) throw falha('Escolha o serviço.', 'servico');
+  if (typeof pct !== 'number' || !V.pct(pct)) throw falha('O percentual deve ficar entre 0 e 100, com até 2 casas decimais.', 'pct');
+  if (id && !byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
+  if (db.regrasComissao.some(r => r.id !== id && r.profId === profId && r.servicoId === servicoId)) throw falha('Já existe uma regra para este profissional e serviço: edite a existente.', 'servico');
+  if (!id) { const r = {id: uid(), profId, servicoId, pct}; db.regrasComissao.push(r); return r; }
+  return Object.assign(byId('regrasComissao', id), {profId, servicoId, pct});
+}
+function removerRegraComissao(id) {
+  if (!byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
+  db.regrasComissao = db.regrasComissao.filter(r => r.id !== id);
+}
+/* RN-36: periodicidade do pagamento de comissões (Configurações). Semanal: segunda a domingo; quinzenal: dia 1-15 e 16-fim do mês; mensal: o mês.
+   O período só organiza a tela (saldo gerado no período e vencimento = último dia do período); o pagamento continua de valor livre (RN-35). */
+function periodoComissao(data = today(), tipo = db.config.comissaoPeriodo) {
+  const [y, m, d] = data.split('-').map(Number), ultimo = new Date(y, m, 0).getDate(), ymd = dia => `${y}-${pad(m)}-${pad(dia)}`;
+  if (tipo === 'semanal') { const dow = (dateObj(data).getDay() + 6) % 7; return {ini: addDays(data, -dow), fim: addDays(data, 6 - dow)}; }
+  if (tipo === 'quinzenal') return d <= 15 ? {ini: ymd(1), fim: ymd(15)} : {ini: ymd(16), fim: ymd(ultimo)};
+  return {ini: ymd(1), fim: ymd(ultimo)};
+}
+// comissão gerada no período (fechamentos e estornos; os pagamentos não entram)
+const comissaoDoPeriodo = (pid, per) => fromC(somaC(db.comissoes.filter(c => c.profId === pid && c.data >= per.ini && c.data <= per.fim && c.desc !== 'Pagamento de comissões'), c => c.valor));
 function resumoCaixa(data) {
   const mv = db.movimentos.filter(m => m.data === data);
   const ent = mv.filter(m => m.tipo === 'entrada'), sai = mv.filter(m => m.tipo === 'saida');
@@ -528,11 +822,11 @@ function seed() {
   A(D0, 'c6', 'p2', 's6', '13:00', 'iniciado'); A(D0, 'c7', 'p7', 's13', '14:00', 'espera');
   A(D0, 'c8', 'p4', 's19', '15:00', 'marcado'); A(D0, 'c9', 'p6', 's14', '16:00', 'confirmado');
   fechar({clienteId: 'c11', data: D0, forma: 'credito', hora: '11:05'});
-  fechar({clienteId: 'c12', data: D0, gorjeta: 10, forma: 'dinheiro', hora: '11:10'});
+  fechar({clienteId: 'c12', data: D0, forma: 'dinheiro', hora: '11:10'});
   fechar({clienteId: 'c15', data: D0, forma: 'pix', hora: '11:35'});
   db.movimentos.push({id: uid(), data: D0, hora: '12:20', tipo: 'saida', cat: 'Saída', titulo: 'Compra de materiais', desc: 'Por: Patrícia', valor: 140, forma: 'pix'});
   // amanhã (tela "Agenda (grade)")
-  db.bloqueios.push({id: uid(), data: D1, profId: 'p1', inicio: EXPEDIENTE.inicio, fim: EXPEDIENTE.fim, motivo: 'Ausência'});
+  db.bloqueios.push({id: uid(), data: D1, profId: 'p1', inicio: 8 * 60, fim: 20 * 60, motivo: 'Ausência'});
   db.bloqueios.push({id: uid(), data: D1, profId: 'p2', inicio: toMin('13:00'), fim: toMin('14:00'), motivo: 'Almoço'});
   A(D1, 'c2', 'p2', 's7', '10:00'); A(D1, 'c1', 'p2', 's2', '12:00');
   A(D1, 'c1', 'p6', 's10', '11:30'); A(D1, 'c1', 'p7', 's12', '12:00');
@@ -660,6 +954,13 @@ function openComanda(c, d) {
 }
 
 /* ---------- VIEW: Agenda ---------- */
+/* RN-11: trechos da janela da grade fora do horário de funcionamento (almoço, antes de abrir, dia fechado) */
+function trechosFechados(d, J) {
+  const out = []; let cur = J.ini;
+  for (const [a, b] of faixasDoDia(d)) { if (a > cur) out.push([cur, Math.min(a, J.fim)]); cur = Math.max(cur, b); }
+  if (cur < J.fim) out.push([cur, J.fim]);
+  return out.filter(([a, b]) => b > a);
+}
 VIEWS.agenda = ({q}) => {
   const d = q.d || today();
   const lbl = dayLabel(d);
@@ -667,28 +968,33 @@ VIEWS.agenda = ({q}) => {
   if (!filtroProfs) filtroProfs = new Set(todos.map(p => p.id));
   const profs = todos.filter(p => filtroProfs.has(p.id));
   const nAg = db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
-  setBar({title: 'Agenda', actions: `<a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
-  const H = EXPEDIENTE.fim - EXPEDIENTE.inicio, HP = hourPx(), px = m => (m / 60) * HP;
-  const horas = []; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
+  setBar({title: 'Agenda', actions: `<button class="ibtn" data-act="new-blk" data-d="${esc(d)}" aria-label="Bloquear horário (folga, almoço)">${ICON.block}</button><a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
+  const J = janelaDoDia(d), H = J.fim - J.ini, HP = hourPx(), px = m => (m / 60) * HP;
+  const horas = []; for (let m = J.ini; m < J.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
+  const fechados = trechosFechados(d, J).map(([a, b]) => `<div class="off" aria-hidden="true" style="top:${px(a - J.ini)}px;height:${px(b - a)}px"></div>`).join('');
   const cols = profs.map(p => {
     const ags = db.agendamentos.filter(a => a.data === d && a.profId === p.id).sort((a, b) => a.inicio - b.inicio);
     const blks = db.bloqueios.filter(b => b.data === d && b.profId === p.id);
     const items = ags.map(a => {
-      const c = byId('clientes', a.clienteId), s = byId('servicos', a.servicoId);
-      const top = px(a.inicio - EXPEDIENTE.inicio) + 2, h = Math.max(px(a.duracao) - 5, 30), short = a.duracao <= 30;
-      const sc = a.status === 'confirmado' || a.status === 'pago' ? STATUS[a.status].cor : STATUS[a.status].cor;
-      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${esc(c.id)}" data-d="${esc(d)}" aria-label="${esc(`${hhmm(a.inicio)} ${c.nome}, ${s.nome}, ${STATUS[a.status].nome}, com ${p.nome}`)}">
-        ${short ? `<div><span class="t">${hhmm(a.inicio)}</span> <b>${esc(c.nome)}</b></div>` : `<div class="t">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</div><b>${esc(c.nome)}</b>`}
-        <span>${esc(s.nome)}</span>${c.obs ? '<i class="flag" aria-hidden="true"></i>' : ''}</button>`;
+      const cli = byId('clientes', a.clienteId), nome = cli.nome, s = byId('servicos', a.servicoId);
+      const top = px(a.inicio - J.ini) + 2, h = Math.max(px(a.duracao) - 5, 30), short = a.duracao <= 30;
+      const sc = STATUS[a.status].cor;
+      return `<button class="ap ${short ? 'short' : ''} ${a.status === 'cancelado' ? 'cancel' : ''} ${a.status === 'pago' ? 'paid' : ''}" style="top:${top}px;height:${h}px;--sc:${sc}" data-act="open-comanda" data-c="${esc(a.clienteId)}" data-d="${esc(d)}" aria-label="${esc(`${hhmm(a.inicio)} ${nome}, ${s.nome}, ${STATUS[a.status].nome}, com ${p.nome}`)}">
+        ${short ? `<div><span class="t">${hhmm(a.inicio)}</span> <b>${esc(nome)}</b></div>` : `<div class="t">${hhmm(a.inicio)} - ${hhmm(a.inicio + a.duracao)}</div><b>${esc(nome)}</b>`}
+        <span>${esc(s.nome)}</span>${cli.obs ? '<i class="flag" aria-hidden="true"></i>' : ''}</button>`;
     }).join('');
-    const bl = blks.map(b => `<button class="blk" style="top:${px(b.inicio - EXPEDIENTE.inicio) + 2}px;height:${px(b.fim - b.inicio) - 5}px" data-act="del-blk" data-id="${esc(b.id)}" aria-label="Bloqueio: ${esc(b.motivo)}. Toque para remover"><b>${b.fim - b.inicio >= H ? 'Bloqueio de agenda' : hhmm(b.inicio) + ' Bloqueio'}</b>${esc(b.motivo)}</button>`).join('');
-    const now = d === today() && nowMin() > EXPEDIENTE.inicio && nowMin() < EXPEDIENTE.fim ? `<div class="nowline" style="top:${px(nowMin() - EXPEDIENTE.inicio)}px"></div>` : '';
+    const bl = blks.map(b => `<button class="blk" style="top:${px(b.inicio - J.ini) + 2}px;height:${px(b.fim - b.inicio) - 5}px" data-act="edit-blk" data-id="${esc(b.id)}" aria-label="Bloqueio: ${esc(b.motivo)}, ${hhmm(b.inicio)} às ${hhmm(b.fim)}. Toque para editar ou remover"><b>${b.fim - b.inicio >= H ? 'Bloqueio de agenda' : hhmm(b.inicio) + ' Bloqueio'}</b>${esc(b.motivo)}</button>`).join('');
+    const fixo = folgaFixa(p, d) ? [[J.ini, J.fim, 'Folga']] : almocoFixo(p) ? [[Math.max(almocoFixo(p)[0], J.ini), Math.min(almocoFixo(p)[1], J.fim), 'Almoço']] : [];
+    const fixos = fixo.filter(([a, b]) => b > a).map(([a, b, t]) => `<div class="off fixo" aria-hidden="true" style="top:${px(a - J.ini)}px;height:${px(b - a)}px"><span>${t} (fixo)</span></div>`).join('');
+    const now = d === today() && nowMin() > J.ini && nowMin() < J.fim ? `<div class="nowline" style="top:${px(nowMin() - J.ini)}px"></div>` : '';
     /* U-18: por teclado e leitor de tela, o primeiro item de cada coluna é um botão que abre o agendamento já com o profissional */
     const novo = `<button type="button" class="ag-new" data-act="new-slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">Novo horário com ${esc(p.nome)}</button>`;
-    return `<div class="ag-col" role="group" aria-label="${esc(p.nome)}" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">${novo}${bl}${items}${now}</div>`;
+    return `<div class="ag-col" role="group" aria-label="${esc(p.nome)}" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}" data-ini="${esc(J.ini)}">${novo}${fechados}${fixos}${bl}${items}${now}</div>`;
   }).join('');
   const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
   const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}${ICON.check}</button>`).join('');
+  const fx = faixasDoDia(d);
+  const aviso = fx.length ? '' : `<p class="dia-fechado" role="status">${ICON.block} Fechado neste dia (${NOME_DIA[dateObj(d).getDay()]}). ${nAg ? 'Os atendimentos já marcados continuam aparecendo.' : 'Para abrir, ajuste em Horário de funcionamento, no menu.'}</p>`;
   return `
   <div class="daybar">
     <button class="ibtn" data-act="day" data-d="${esc(addDays(d, -1))}" aria-label="Dia anterior">${ICON.prev}</button>
@@ -697,6 +1003,7 @@ VIEWS.agenda = ({q}) => {
     ${d !== today() ? `<button class="link" data-act="day" data-d="${esc(today())}" style="padding:0 8px">Hoje</button>` : ''}
     <div class="chips" role="group" aria-label="Profissionais visíveis">${chips}</div>
   </div>
+  ${aviso}
   ${profs.length ? `<div class="agenda" id="agendaScroll"><div class="ag-grid" style="--cols:${profs.length}">
     <div class="ag-corner"></div>${heads}
     <div class="ag-hours" style="height:${px(H)}px">${horas.join('')}</div>${cols}
@@ -705,9 +1012,9 @@ VIEWS.agenda = ({q}) => {
 };
 function scrollAgenda() {
   const el = $('#agendaScroll'); if (!el) return;
-  const d = route.q.d || today();
-  const ref = d === today() ? Math.max(nowMin() - 60, EXPEDIENTE.inicio) : EXPEDIENTE.inicio + 60;
-  el.scrollTop = ((ref - EXPEDIENTE.inicio) / 60) * hourPx();
+  const d = route.q.d || today(), J = janelaDoDia(d);
+  const ref = d === today() ? Math.max(nowMin() - 60, J.ini) : J.ini + 60;
+  el.scrollTop = ((ref - J.ini) / 60) * hourPx();
 }
 
 /* ---------- VIEW: Comandas do dia ---------- */
@@ -761,10 +1068,11 @@ function comandaHTML(cid, d, inPanel = false) {
         <div class="between"><span style="font-size:20px;font-weight:900">${hhmm(a.inicio)} <span class="muted" style="font-weight:600;font-size:16px">- ${hhmm(a.inicio + a.duracao)}</span></span>
         ${a.fechamentoId ? pill(a.status) : `<button class="pill" data-act="status" data-id="${esc(a.id)}" style="color:${STATUS[a.status].cor};cursor:pointer" aria-label="Mudar status (atual: ${STATUS[a.status].nome})"><i></i><span style="color:var(--text-primary)">${STATUS[a.status].nome}</span>${ICON.chevDown}</button>`}</div>
         <div class="row" style="margin-top:10px"><span class="grow" style="font-size:17px;${a.status === 'cancelado' ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${esc(s.nome)}</span><span class="money" style="font-weight:800">${brl(a.preco)}</span></div>
-        <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}</span>${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
+        <div class="row" style="margin-top:8px">${avatar(p)}<span class="grow muted">${esc(p.nome)}${p.ativo ? '' : ' (inativo)'}</span>${!a.fechamentoId && a.status !== 'cancelado' ? `<button class="link" data-act="edit-ag" data-id="${esc(a.id)}" style="font-size:14.5px">${ICON.edit} Editar</button>` : ''}${!a.fechamentoId ? `<button class="link" data-act="del-ag" data-id="${esc(a.id)}" style="color:var(--color-danger);font-size:14.5px">Excluir</button>` : ''}</div></div>`;
     }).join('') : `<div class="empty"><b>Comanda vazia</b>Adicione um serviço.</div>`}
     ${c.obs ? `<div class="card" style="background:#fffbea;border-color:#f0dc8a"><b>Observação:</b> ${esc(c.obs)}</div>` : ''}
     ${fechs.map(f => `<div class="card"><div class="fech-top"><b>Fechamento nº ${esc(f.numero)}</b><span class="money fech-total">${brl(f.total)}</span></div>
+      ${f.gorjeta > 0 ? `<p class="muted" style="margin:4px 0 0">Gorjeta lançada na época: ${brl(f.gorjeta)} (histórico, só leitura)</p>` : ''}
       <div class="fech-tags">${tagsFech(f)}</div>
       ${listaEstornos(f)}
       ${f.status === 'pago' ? `<button class="btn ghost block" style="margin-top:10px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button>` : ''}</div>`).join('')}
@@ -780,26 +1088,26 @@ VIEWS.comanda = ({params: [cid, d]}) => {
 /* ---------- VIEW: Fechamento + Pagamento ---------- */
 let fechForm = {forma: null};
 VIEWS.fechamento = ({params: [cid, d]}) => {
-  const c = byId('clientes', cid);
   const itens = itensAbertos(cid, d);
+  const c = byId('clientes', cid);
   setBar({sup: 'Fechamento', title: c ? c.nome : '', back: `#/comanda/${cid}/${d}`});
   if (!c || !itens.length) return `<div class="wrap"><div class="empty"><b>Nada para fechar</b>Todos os itens desta comanda já foram fechados.</div><a class="btn ghost block" href="#/comandas?d=${esc(d)}">Voltar às comandas</a></div>`;
   fechForm = {forma: null};
   const subtotal = fromC(somaC(itens, a => a.preco));
   const saldo = saldoCliente(cid);
-  const primeira = Object.keys(FORMAS).find(k => !(k === 'conta' && saldo <= 0));
+  const semConta = saldo <= 0;
+  const primeira = Object.keys(FORMAS).find(k => !(k === 'conta' && semConta));
   return `<form class="wrap stack" data-form="fechar" data-c="${esc(cid)}" data-d="${esc(d)}" novalidate>
     <div class="card"><div class="between" style="margin-bottom:6px"><b style="font-size:17px">${dayText(d, true)}</b><span class="muted">${itens.length} ${itens.length > 1 ? 'itens' : 'item'}</span></div>
       ${itens.map(a => `<div class="row" style="padding:8px 0;border-top:1px solid var(--border-default)"><span class="grow"><span style="font-size:17px">${esc(byId('servicos', a.servicoId).nome)}</span><br><small class="muted">${esc(byId('profissionais', a.profId).nome)}</small></span><span class="money">${brl(a.preco)}</span></div>`).join('')}
     </div>
-    <div class="form-grid two">
+    <div class="form-grid">
       <div class="field"><label for="fDesc">Desconto (R$)</label><input id="fDesc" name="desconto" inputmode="decimal" placeholder="0,00" data-act-input="recalc"></div>
-      <div class="field"><label for="fGorj">Gorjeta (R$)</label><input id="fGorj" name="gorjeta" inputmode="decimal" placeholder="0,00" data-act-input="recalc"></div>
     </div>
     <div class="card summary"><span class="k">Subtotal</span><span class="k" style="text-align:right">Total a pagar</span><span class="v money" id="fSub" data-v="${esc(subtotal)}">${brl(subtotal)}</span><span class="v money" id="fTot" style="text-align:right;color:var(--color-brand)">${brl(subtotal)}</span></div>
     <div><div class="sec-title" style="margin-top:4px">Forma de pagamento</div>
       <div class="paygrid" role="radiogroup" aria-label="Forma de pagamento">
-      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" tabindex="${k === primeira ? 0 : -1}" data-act="forma" data-k="${esc(k)}" ${k === 'conta' && saldo <= 0 ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
+      ${Object.entries(FORMAS).map(([k, f]) => `<button type="button" class="payopt" role="radio" aria-checked="false" tabindex="${k === primeira ? 0 : -1}" data-act="forma" data-k="${esc(k)}" ${k === 'conta' && semConta ? 'disabled' : ''}><b>${f.nome}</b><small>${k === 'conta' ? 'Saldo: ' + brl(saldo) : f.sub}</small></button>`).join('')}
       </div></div>
     <p class="err" id="fErr" role="alert"></p>
     <button class="btn primary block" type="submit">Confirmar pagamento</button>
@@ -825,10 +1133,10 @@ document.addEventListener('keydown', e => {
 });
 function recalcFech() {
   const sub = Number($('#fSub').dataset.v);
-  const desc = parseMoney($('#fDesc').value || 0), g = parseMoney($('#fGorj').value || 0);
-  const tot = fromC(toC(sub) - (isNaN(desc) ? 0 : toC(desc)) + (isNaN(g) ? 0 : toC(g)));
+  const desc = parseMoney($('#fDesc').value || 0);
+  const tot = fromC(toC(sub) - (isNaN(desc) ? 0 : toC(desc)));
   $('#fTot').textContent = brl(tot);
-  $('#fErr').textContent = desc > sub ? 'O desconto não pode ser maior que o subtotal.' : (isNaN(desc) || isNaN(g) ? 'Valor inválido.' : '');
+  $('#fErr').textContent = desc > sub ? 'O desconto não pode ser maior que o subtotal.' : (isNaN(desc) ? 'Valor inválido.' : '');
 }
 
 /* ---------- VIEW: Caixa ---------- */
@@ -919,12 +1227,29 @@ const acoesFech = f => f.status === 'pendente' ? `<button class="btn brand" styl
   : f.status === 'estornado' ? `<span class="li-acoes">${seloEstorno(f)}</span>`
   : `<span class="li-acoes">${pill('pago')}${seloEstorno(f)}<button class="btn ghost" style="min-height:40px" data-act="estornar" data-id="${esc(f.id)}">${ICON.undo} Estornar</button></span>`;
 
+/* ---------- VIEW: Configurações ---------- */
+VIEWS.config = () => {
+  setBar({title: 'Configurações'});
+  const h = db.config.horario, c = db.config;
+  const linha = i => { const d = h.dias[i]; return `<div class="between" style="padding:6px 0;border-top:1px solid var(--border-default)"><span style="text-transform:capitalize">${esc(NOME_DIA[i])}</span><span class="money">${!d.aberto ? 'Fechado' : `${hhmm(d.entrada)} às ${hhmm(d.saida)}${d.almoco ? ` · almoço ${hhmm(d.almoco[0])}–${hhmm(d.almoco[1])}` : ''}`}</span></div>`; };
+  return `<div class="wrap stack">
+    <div class="card"><div class="between"><h3 style="margin:0">Identificação</h3><button class="link" data-act="config">${ICON.edit} Editar</button></div>
+      <p style="margin:6px 0 0"><b>${esc(c.estabelecimento)}</b><br><span class="muted">${c.usuario ? 'Quem usa: ' + esc(c.usuario) : 'Quem usa: não identificado'}</span></p></div>
+    <div class="card"><div class="between"><h3 style="margin:0">Horário de funcionamento</h3><button class="link" data-act="horario">${ICON.edit} Editar</button></div>
+      <p class="muted" style="margin:6px 0">Intervalo da grade: <b>${h.passo} minutos</b></p>${DIAS_ORDEM.map(linha).join('')}</div>
+    <div class="card"><div class="between"><h3 style="margin:0">Pagamento de comissões</h3><button class="link" data-act="periodo-comissao">${ICON.edit} Editar</button></div>
+      <p style="margin:6px 0 0">Periodicidade: <b>${esc(PERIODOS_COMISSAO[c.comissaoPeriodo])}</b></p></div>
+  </div>`;
+};
+
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
   setBar({title: 'Equipe'});
-  const l = db.profissionais.filter(p => p.ativo);
-  if (!l.length) return `<div class="wrap stack"><div class="empty"><b>Nenhum profissional cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-prof" aria-label="Novo profissional">${ICON.plus}</button>`;
-  return `<div class="wrap stack"><div class="grid-cards">${l.map(p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`).join('')}</div></div>
+  const l = db.profissionais.filter(p => p.ativo), inativos = db.profissionais.filter(p => !p.ativo);
+  const linha = p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${esc(p.area)} · ${p.comissao}% comissão${p.ativo ? '' : ' · inativo'}</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`;
+  const vazio = !l.length ? `<div class="empty"><b>${inativos.length ? 'Nenhum profissional ativo' : 'Nenhum profissional cadastrado'}</b>Toque em + para cadastrar${inativos.length ? ' ou reative um profissional abaixo' : ' o primeiro'}.</div>` : '';
+  return `<div class="wrap stack">${vazio}${l.length ? `<div class="grid-cards">${l.map(linha).join('')}</div>` : ''}
+    ${inativos.length ? `<div class="sec-title">Inativos (${inativos.length})</div><p class="muted" style="margin:0">Não aparecem na agenda nem ao agendar. O histórico, as comissões e o extrato continuam aqui.</p><div class="grid-cards">${inativos.map(linha).join('')}</div>` : ''}</div>
   <button class="fab" data-act="new-prof" aria-label="Novo profissional">${ICON.plus}</button>`;
 };
 VIEWS.profissional = ({params: [pid]}) => {
@@ -933,21 +1258,34 @@ VIEWS.profissional = ({params: [pid]}) => {
   setBar({sup: 'Ficha do profissional', title: p.nome, back: '#/equipe', actions: `<button class="ibtn" data-act="edit-prof" data-id="${esc(pid)}" aria-label="Editar profissional">${ICON.edit}</button>`});
   const l = db.comissoes.filter(x => x.profId === pid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
   const ent = l.filter(x => x.valor > 0), sai = l.filter(x => x.valor < 0), saldo = saldoProf(pid);
+  const per = periodoComissao();
+  const regras = db.regrasComissao.filter(r => r.profId === pid).map(r => ({r, s: byId('servicos', r.servicoId)})).sort((x, y) => x.s.nome.localeCompare(y.s.nome, 'pt-BR'));
   return `<div class="wrap stack">
-    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${esc(p.area)} · ${p.comissao}% · ${p.atende ? 'na agenda' : 'fora da agenda'}</span></span>
-      <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px" ${saldo <= 0 ? 'disabled' : ''}>Pagar comissões</button></span></div>
+    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${esc(p.area)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
+      <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px">Pagar comissões</button></span></div>
+    <div class="card" aria-labelledby="perTit"><h3 id="perTit" style="margin:0 0 6px">Comissões do período (${esc(PERIODOS_COMISSAO[db.config.comissaoPeriodo].toLowerCase())})</h3>
+      <div class="between"><span class="muted">${esc(dayText(per.ini))} a ${esc(dayText(per.fim))}</span><b class="money">${brl(comissaoDoPeriodo(pid, per))}</b></div>
+      <p class="muted" style="margin:6px 0 0">Próximo pagamento: <b>${esc(dayText(per.fim, true))}</b>${per.fim === today() ? ' (hoje)' : ` (em ${Math.round((dateObj(per.fim) - dateObj(today())) / 864e5)} dia(s))`}. O saldo total a receber é ${brl(saldo)}; você decide o valor a pagar.</p></div>
     <div class="card summary"><div><div class="k" style="color:var(--fin-income)">Entradas | ${ent.length}</div><div class="money" style="font-size:18px">${brl(fromC(somaC(ent, x => x.valor)))}</div></div><div><div class="k" style="color:var(--fin-outcome)">Saídas | ${sai.length}</div><div class="money" style="font-size:18px">${brl(fromC(somaC(sai, x => x.valor)))}</div></div></div>
+    <div class="card" aria-labelledby="regTit"><div class="between"><h3 id="regTit" style="margin:0">Comissão por serviço</h3><button class="link" data-act="new-regra" data-id="${esc(pid)}">${ICON.plus} Nova regra</button></div>
+      <p class="muted" style="margin:6px 0 0">Padrão de ${esc(p.nome.split(' ')[0])}: <b>${p.comissao}%</b>. Uma regra vale no lugar do padrão só para aquele serviço, nos próximos fechamentos (os já feitos não mudam).</p>
+      ${regras.length ? `<div class="list" style="margin-top:10px">${regras.map(({r, s: sv}) => `<div class="li"><span class="grow"><b>${esc(sv.nome)}</b><small>${esc(sv.categoria)}${sv.ativo ? '' : ' · serviço desativado'}</small></span><b class="money">${r.pct}%</b><button class="ibtn" data-act="edit-regra" data-id="${esc(r.id)}" aria-label="Editar regra de ${esc(sv.nome)}">${ICON.edit}</button><button class="ibtn" data-act="del-regra" data-id="${esc(r.id)}" aria-label="Excluir regra de ${esc(sv.nome)}">${ICON.trash}</button></div>`).join('')}</div>` : `<p class="muted" style="margin:10px 0 0">Nenhuma regra: todos os serviços usam ${p.comissao}%.</p>`}</div>
     ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${esc(x.hora)}</small><b>${esc(x.desc)}</b><small>${esc(x.ref)}${x.cliente ? ' · Cliente: ' + esc(x.cliente) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem resultados</b>Nenhuma comissão registrada.</div>`}
+    <div class="card"><b>${p.ativo ? 'Inativar profissional' : 'Reativar profissional'}</b><p class="muted" style="margin:6px 0 10px">${p.ativo ? 'Quem sai da equipe some da agenda e das listas de novo agendamento. O histórico, as comissões e o extrato ficam guardados.' : 'Volta para a equipe e para a agenda (se estiver marcado como "aparece na agenda").'}</p>
+      <button class="btn ${p.ativo ? 'danger' : 'primary'} block" data-act="${p.ativo ? 'inativar-prof' : 'reativar-prof'}" data-id="${esc(pid)}">${p.ativo ? 'Inativar' : 'Reativar'} ${esc(p.nome.split(' ')[0])}</button></div>
   </div>`;
 };
 
 /* ---------- VIEW: Serviços ---------- */
 VIEWS.servicos = () => {
   setBar({title: 'Serviços'});
+  const linha = s => `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b>${s.ativo ? '' : ' <span class="tag-avulso">Desativado</span>'}<small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(p => p && p.ativo).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`;
   const cats = {};
   db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
-  if (!Object.keys(cats).length) return `<div class="wrap"><div class="empty"><b>Nenhum serviço cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
-  return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(s => `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b><small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(Boolean).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`).join('')}</div>`).join('')}</div>
+  const inativos = db.servicos.filter(s => !s.ativo);
+  if (!Object.keys(cats).length && !inativos.length) return `<div class="wrap"><div class="empty"><b>Nenhum serviço cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
+  return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(linha).join('')}</div>`).join('')}
+    ${inativos.length ? `<div class="sec-title">Desativados (${inativos.length})</div><p class="muted" style="margin:0 2px 8px">Não aparecem ao agendar. O histórico continua. Toque para reativar ou editar.</p><div class="list">${inativos.map(linha).join('')}</div>` : ''}</div>
   <button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
 };
 
@@ -977,27 +1315,128 @@ const dlgErr = (m, campo) => {
   if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', ['dlgErrMsg', f.dataset.desc].filter(Boolean).join(' ')); f.focus(); }
   else (corpo || dlg).scrollTo?.({top: 0});
 };
-function optionsHoras(sel) { let o = ''; for (let m = EXPEDIENTE.inicio; m < EXPEDIENTE.fim; m += EXPEDIENTE.passo) o += `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`; return o; }
+/* RN-11: horas de início possíveis no dia (faixas abertas, de passo em passo). `extra`: um início já gravado fora da grade/horário,
+   mantido na lista para não sumir ao editar. */
+function optionsHoras(sel, d, extra = null) {
+  const l = iniciosDoDia(d);
+  if (extra !== null && !l.includes(extra)) { l.push(extra); l.sort((a, b) => a - b); }
+  if (!l.length) return `<option value="">${esc(foraDoHorario(d, 0, 1) || 'Sem horário')}</option>`;
+  return l.map(m => `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}${iniciosDoDia(d).includes(m) ? '' : ' (fora do horário)'}</option>`).join('');
+}
+// início padrão de um novo agendamento: hoje, o próximo ponto da grade a partir de agora; outros dias, o primeiro do dia
+function inicioPadrao(d) {
+  const l = iniciosDoDia(d);
+  if (!l.length) return null;
+  if (d === today()) return l.find(m => m >= nowMin()) ?? l[l.length - 1];
+  return l.find(m => m >= 9 * 60) ?? l[0];
+}
 
 function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
   const profs = profsAgenda();
   if (!profs.length || !db.servicos.some(s => s.ativo)) { toast('Cadastre ao menos um profissional e um serviço antes de agendar.'); return; }
   const p0 = prof || profs[0]?.id;
-  const ini = inicio ?? (d === today() ? Math.min(Math.max(Math.ceil(nowMin() / 15) * 15, EXPEDIENTE.inicio), EXPEDIENTE.fim - 30) : 9 * 60);
+  const ini = inicio ?? inicioPadrao(d);
   openDlg('Novo agendamento', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
     <div class="field" id="aNovoWrap" hidden style="grid-column:1/-1"><label for="aNovoNome">Nome do novo cliente</label><input id="aNovoNome" name="novoNome" autocomplete="off"><label for="aNovoTel">Celular</label><input id="aNovoTel" name="novoTel" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel"></div>
     <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}</option>`).join('')}</select></div>
     <div class="field"><label for="aServ">Serviço</label><select id="aServ" name="servico" required>${optionsServ(p0)}</select></div>
-    <div class="field"><label for="aData">Data</label><input id="aData" type="date" name="data" value="${esc(d)}" min="${esc(today())}" required></div>
-    <div class="field"><label for="aHora">Início</label><select id="aHora" name="inicio">${optionsHoras(ini)}</select></div>
+    <div class="field"><label for="aData">Data</label><input id="aData" type="date" name="data" value="${esc(d)}" required data-act-change="ag-data"></div>
+    <div class="field"><label for="aHora">Início</label><select id="aHora" name="inicio">${optionsHoras(ini, d)}</select></div>
     <div class="field" style="grid-column:1/-1"><label for="aSt">Status inicial</label><select id="aSt" name="status"><option value="marcado">Marcado</option><option value="confirmado">Confirmado</option></select></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Agendar</button>`, 'data-form="agendar"');
 }
-function optionsServ(pid) {
-  const l = db.servicos.filter(s => s.ativo && s.profs.includes(pid));
-  return l.length ? l.map(s => `<option value="${esc(s.id)}">${esc(s.nome)} — ${brl(s.preco)} · ${s.duracao} min</option>`).join('') : '<option value="">Nenhum serviço para este profissional</option>';
+// serviços que o profissional executa; `atual` mantém na lista o serviço já gravado (mesmo desativado) ao editar
+function optionsServ(pid, atual = null) {
+  const l = db.servicos.filter(s => (s.ativo && s.profs.includes(pid)) || s.id === atual);
+  return l.length ? l.map(s => `<option value="${esc(s.id)}" data-preco="${esc(s.preco)}" ${s.id === atual ? 'selected' : ''}>${esc(s.nome)} — ${brl(s.preco)} · ${s.duracao} min${s.ativo ? '' : ' (desativado)'}</option>`).join('') : '<option value="">Nenhum serviço para este profissional</option>';
 }
+const moedaCampo = v => fromC(toC(v)).toFixed(2).replace('.', ',');
+/* RN-19..22: editar/remarcar. Preço e duração ficam congelados; mudam ao trocar o serviço ou ao editar o preço. */
+function dlgEditarAgendamento(id) {
+  const a = byId('agendamentos', id);
+  if (!a || a.fechamentoId || a.status === 'cancelado') { toast('Este item não pode mais ser editado.'); return; }
+  const profs = db.profissionais.filter(x => (x.ativo && x.atende) || x.id === a.profId);
+  openDlg('Editar agendamento', `<div class="form-grid two">
+    <p class="muted" style="grid-column:1/-1;margin:0"><b>${esc(nomeDe(a))}</b> · ${esc(STATUS[a.status].nome)}</p>
+    <div class="field"><label for="eProf">Profissional</label><select id="eProf" name="prof" data-act-change="ed-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === a.profId ? 'selected' : ''}>${esc(x.nome)} · ${esc(x.area)}${x.ativo ? '' : ' (inativo)'}</option>`).join('')}</select></div>
+    <div class="field"><label for="eServ">Serviço</label><select id="eServ" name="servico" required data-act-change="ed-serv">${optionsServ(a.profId, a.servicoId)}</select></div>
+    <div class="field"><label for="eData">Data</label><input id="eData" type="date" name="data" value="${esc(a.data)}" required data-act-change="ed-data"></div>
+    <div class="field"><label for="eHora">Início</label><select id="eHora" name="inicio" data-orig-d="${esc(a.data)}" data-orig-i="${esc(a.inicio)}">${optionsHoras(a.inicio, a.data, a.inicio)}</select></div>
+    <div class="field" style="grid-column:1/-1"><label for="ePreco">Preço deste atendimento (R$)</label><input id="ePreco" name="preco" inputmode="decimal" value="${esc(moedaCampo(a.preco))}" required data-act-input="ed-preco" data-desc="ePrecoDica" aria-describedby="ePrecoDica"><span class="hint" id="ePrecoDica">Vale só para este atendimento; o preço do serviço no cadastro não muda. Ao trocar o serviço, o preço acompanha o novo serviço (você pode editar em seguida).</span></div>
+    <p class="hint" style="grid-column:1/-1;margin:0">Mudar data, hora ou profissional de um item Confirmado volta o status para Marcado.</p>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="editar-ag" data-id="${esc(id)}"`);
+}
+
+/* RN-23/24: bloqueio de agenda (folga, almoço). Criar, editar e remover pela tela. */
+function opcoesBloqueio(d, ini, fim) {
+  const J = janelaDoDia(d), p = passoGrade(), ini0 = ini ?? J.ini;
+  const pontos = [], fins = [];
+  for (let m = J.ini; m <= J.fim; m += p) { if (m < J.fim) pontos.push(m); if (m > J.ini) fins.push(m); }
+  for (const v of [ini, ini0]) if (v !== null && !pontos.includes(v)) pontos.push(v);
+  if (fim !== null && !fins.includes(fim)) fins.push(fim);
+  pontos.sort((x, y) => x - y); fins.sort((x, y) => x - y);
+  const o = (l, sel) => l.map(m => `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${hhmm(m)}</option>`).join('');
+  return {ini: o(pontos, ini0), fim: o(fins, fim ?? Math.min(ini0 + 60, J.fim))};
+}
+function dlgBloqueio({id = null, d = today(), prof = ''} = {}) {
+  const b = id ? byId('bloqueios', id) : null;
+  if (id && !b) { toast('Bloqueio não encontrado.'); return; }
+  const profs = db.profissionais.filter(x => (x.ativo && x.atende) || (b && x.id === b.profId));
+  if (!profs.length) { toast('Cadastre ao menos um profissional antes de bloquear a agenda.'); return; }
+  const data = b ? b.data : d, o = opcoesBloqueio(data, b ? b.inicio : (iniciosDoDia(data)[0] ?? null), b ? b.fim : null);
+  openDlg(b ? 'Editar bloqueio' : 'Bloquear horário', `<div class="form-grid two">
+    <div class="field" style="grid-column:1/-1"><label for="bProf">Profissional</label><select id="bProf" name="prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === (b ? b.profId : (prof || profs[0].id)) ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+    <div class="field" style="grid-column:1/-1"><label for="bData">Data</label><input id="bData" type="date" name="data" value="${esc(data)}" required data-act-change="blk-data"></div>
+    <div class="field"><label for="bIni">Início</label><select id="bIni" name="inicio">${o.ini}</select></div>
+    <div class="field"><label for="bFim">Fim</label><select id="bFim" name="fim">${o.fim}</select></div>
+    <div class="field" style="grid-column:1/-1"><label for="bMot">Motivo (até 60 letras)</label><input id="bMot" name="motivo" maxlength="60" value="${esc(b ? b.motivo : '')}" placeholder="${esc(MOTIVO_BLOQUEIO_PADRAO)}" autocomplete="off" data-desc="bMotDica" aria-describedby="bMotDica"><span class="hint" id="bMotDica">Ex.: folga, almoço, curso. Vazio vale "${esc(MOTIVO_BLOQUEIO_PADRAO)}".</span></div>
+  </div><div id="dlgAviso" aria-live="polite"></div><p class="err" role="alert"></p>`, `${b ? '<button type="button" class="btn danger" data-act="del-blk" data-id="' + esc(b.id) + '">Remover</button>' : ''}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit" id="bSalvar">Salvar</button>`, `data-form="bloqueio" data-id="${esc(id || '')}"`);
+}
+/* Aviso dentro do diálogo (RN-24 e RN-30): primeiro envio mostra a lista e troca o botão; o segundo confirma. Qualquer mudança no formulário cancela o aviso. */
+function mostrarAviso(f, html, rotuloBotao) {
+  f.dataset.avisado = '1';
+  const el = dlg.querySelector('#dlgAviso'); el.innerHTML = `<div class="aviso" role="alert">${html}</div>`;
+  const btn = f.querySelector('button[type="submit"]'); f.dataset.rotuloOriginal = btn.textContent; btn.textContent = rotuloBotao;
+  el.scrollIntoView?.({block: 'nearest'});
+}
+function limparAviso(f) {
+  if (!f.dataset.avisado) return;
+  delete f.dataset.avisado; const el = dlg.querySelector('#dlgAviso'); if (el) el.innerHTML = '';
+  const btn = f.querySelector('button[type="submit"]'); if (btn && f.dataset.rotuloOriginal) btn.textContent = f.dataset.rotuloOriginal;
+}
+const listaAgs = l => `<ul>${l.map(a => `<li>${hhmm(a.inicio)} ${esc(nomeDe(a))} · ${esc(byId('servicos', a.servicoId)?.nome || '')}</li>`).join('')}</ul>`;
+
+/* RN-11: horário de funcionamento (editável) */
+let hzEdit = null;
+const DIAS_ORDEM = [1, 2, 3, 4, 5, 6, 0]; // segunda a domingo na tela
+const hzHora = m => (Number.isInteger(m) ? hhmm(m) : '');
+const hzCampo = (id, rotulo, dia, k, m) => `<div class="hz-campo"><label for="${id}">${rotulo}</label><input id="${id}" type="time" step="${hzEdit.passo * 60}" value="${esc(hzHora(m))}" data-hz="${k}" data-dia="${dia}"></div>`;
+function hzCorpo() {
+  return `<div class="field"><label for="hzPasso">Intervalo da grade</label><select id="hzPasso" name="passo" data-act-change="hz-passo">${PASSOS_GRADE.map(n => `<option value="${esc(n)}" ${n === hzEdit.passo ? 'selected' : ''}>${n} minutos</option>`).join('')}</select><span class="hint">Os horários de início da agenda e os horários abaixo seguem este intervalo.</span></div>
+    ${DIAS_ORDEM.map(i => { const dia = hzEdit.dias[i], nm = esc(NOME_DIA[i]);
+      return `<fieldset class="hz-dia"><legend>${nm}</legend>
+        <label class="hz-aberto"><input type="checkbox" data-hz="aberto" data-dia="${i}" ${dia.aberto ? 'checked' : ''}> Aberto</label>
+        ${dia.aberto ? `<div class="hz-linha">${hzCampo(`hz${i}e`, 'Entrada', i, 'entrada', dia.entrada)}${hzCampo(`hz${i}s`, 'Fechamento', i, 'saida', dia.saida)}</div>
+          <label class="hz-aberto"><input type="checkbox" data-hz="almoco" data-dia="${i}" ${dia.almoco ? 'checked' : ''}> Fecha para o almoço</label>
+          ${dia.almoco ? `<div class="hz-linha">${hzCampo(`hz${i}ai`, 'Almoço: início', i, 'ali', dia.almoco[0])}${hzCampo(`hz${i}af`, 'Almoço: fim', i, 'alf', dia.almoco[1])}</div>` : ''}` : '<p class="muted" style="margin:4px 0 0">Fechado.</p>'}
+      </fieldset>`; }).join('')}`;
+}
+function hzRender(foco) {
+  dlg.querySelector('#hzCorpo').innerHTML = hzCorpo();
+  if (foco) dlg.querySelector(foco)?.focus();
+}
+/* O horário de funcionamento fica em Configurações (regra de organização: o que vale para todos fica lá; o que é de um profissional, na tela dele). */
+function dlgHorario() {
+  hzEdit = JSON.parse(JSON.stringify(db.config.horario));
+  openDlg('Horário de funcionamento', `<div class="form-grid" id="hzCorpo">${hzCorpo()}</div><p class="hint">Atendimentos já marcados fora do novo horário continuam na agenda. O horário vale para novos agendamentos e remarcações.</p><p class="err" role="alert"></p>`,
+    `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, 'data-form="horario"');
+}
+function dlgPeriodoComissao() {
+  openDlg('Pagamento de comissões', `<div class="form-grid"><div class="field"><label for="cpPer">Periodicidade</label><select id="cpPer" name="periodo">${Object.entries(PERIODOS_COMISSAO).map(([k, n]) => `<option value="${esc(k)}" ${k === db.config.comissaoPeriodo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint">Semanal: segunda a domingo. Quinzenal: dia 1 a 15 e dia 16 ao fim do mês. Mensal: o mês todo. Só organiza o saldo do período e o vencimento na tela da equipe; o gestor continua decidindo quanto e quando pagar.</span></div></div><p class="err" role="alert"></p>`,
+    `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, 'data-form="periodo"');
+}
+
 function dlgConfig() {
   openDlg('Identificação', `<div class="form-grid">
     <div class="field"><label for="kEst">Nome do estabelecimento</label><input id="kEst" name="estabelecimento" value="${esc(db.config.estabelecimento)}" maxlength="60" required autocomplete="off"></div>
@@ -1021,26 +1460,88 @@ function dlgCliente(id) {
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${esc(id || '')}"`);
 }
 function dlgProf(id) {
-  const p = id ? byId('profissionais', id) : {nome: '', area: 'Manicure', cor: '#2f9a83', comissao: 40, atende: true};
+  const p = id ? byId('profissionais', id) : {nome: '', area: 'Manicure', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: null};
   openDlg(id ? 'Editar profissional' : 'Novo profissional', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="pNome">Nome</label><input id="pNome" name="nome" value="${esc(p.nome)}" required></div>
     <div class="field"><label for="pArea">Área</label><select id="pArea" name="area">${['Gerência', 'Estética', 'Cabelos', 'Manicure', 'Recepção'].map(a => `<option ${a === p.area ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
     <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="1" value="${esc(p.comissao)}" required></div>
     <div class="field"><label for="pCor">Cor do avatar</label><input id="pCor" name="cor" type="color" value="${hex(p.cor)}"></div>
     <div class="field"><label for="pAt">Aparece na agenda?</label><select id="pAt" name="atende"><option value="1" ${p.atende ? 'selected' : ''}>Sim</option><option value="0" ${!p.atende ? 'selected' : ''}>Não</option></select></div>
+    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Folga fixa (dias em que não trabalha)</legend><div class="chips" style="flex-wrap:wrap">${DIAS_ORDEM.map(i => `<label class="chip"><input type="checkbox" name="folga" value="${i}" ${(p.folgaDias || []).includes(i) ? 'checked' : ''}>${esc(NOME_DIA[i].split('-')[0])}</label>`).join('')}</div></fieldset>
+    <div class="field"><label for="pAlI">Almoço: início</label><input id="pAlI" name="almocoIni" type="time" step="${passoGrade() * 60}" value="${p.almoco ? hhmm(p.almoco[0]) : ''}"></div>
+    <div class="field"><label for="pAlF">Almoço: fim</label><input id="pAlF" name="almocoFim" type="time" step="${passoGrade() * 60}" value="${p.almoco ? hhmm(p.almoco[1]) : ''}"></div>
+    <p class="hint" style="grid-column:1/-1;margin:0">Folga e almoço se repetem toda semana: a grade mostra como indisponível e não permite agendar. Para uma folga em um dia só, use Bloquear horário na agenda. Deixe o almoço vazio se não houver.</p>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${esc(id || '')}"`);
 }
 function dlgServ(id) {
-  const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: []};
+  const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: [], ativo: true};
   const cats = [...new Set(db.servicos.map(x => x.categoria))];
+  const usado = id ? db.agendamentos.filter(a => a.servicoId === id).length : 0;
+  // profissionais fora da lista (inativos, sem agenda) continuam executando o serviço: não saem ao salvar
+  const visiveis = profsAgenda();
+  const extra = id ? s.profs.filter(pid => !visiveis.some(p => p.id === pid)) : [];
+  const botoes = !id ? '' : (usado
+    ? (s.ativo ? '<button type="button" class="btn danger" data-act="desativar-serv" data-id="' + esc(id) + '">Desativar</button>' : '<button type="button" class="btn primary" data-act="reativar-serv" data-id="' + esc(id) + '">Reativar</button>')
+    : '<button type="button" class="btn danger" data-act="excluir-serv" data-id="' + esc(id) + '">Excluir</button>' + (s.ativo ? '' : '<button type="button" class="btn primary" data-act="reativar-serv" data-id="' + esc(id) + '">Reativar</button>'));
+  const explica = !id ? '' : (usado
+    ? `<p class="serv-aviso"><b>Este serviço já foi usado em ${usado} agendamento${usado > 1 ? 's' : ''}</b>, por isso não pode ser excluído: o histórico e as comissões dependem dele. ${s.ativo ? 'Use <b>Desativar</b>: ele deixa de aparecer para novos agendamentos e o histórico fica como está.' : 'Ele está desativado. Use <b>Reativar</b> para voltar a oferecê-lo.'}</p>`
+    : `<p class="serv-aviso">Este serviço nunca foi usado em um agendamento, então pode ser <b>excluído de vez</b>.${s.ativo ? '' : ' Ele está desativado: reative para voltar a oferecê-lo.'}</p>`);
   openDlg(id ? 'Editar serviço' : 'Novo serviço', `<div class="form-grid two">
-    <div class="field" style="grid-column:1/-1"><label for="sNome">Nome</label><input id="sNome" name="nome" value="${esc(s.nome)}" required></div>
-    <div class="field"><label for="sCat">Categoria</label><input id="sCat" name="categoria" list="catList" value="${esc(s.categoria)}" required><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="field" style="grid-column:1/-1"><label for="sNome">Nome</label><input id="sNome" name="nome" value="${esc(s.nome)}" required maxlength="120"></div>
+    <div class="field"><label for="sCat">Categoria</label><input id="sCat" name="categoria" list="catList" value="${esc(s.categoria)}" required maxlength="80"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
     <div class="field"><label for="sPreco">Preço (R$)</label><input id="sPreco" name="preco" inputmode="decimal" value="${esc(s.preco === '' ? '' : String(s.preco).replace('.', ','))}" required></div>
-    <div class="field"><label for="sDur">Duração</label><select id="sDur" name="duracao">${[15, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180].map(m => `<option value="${esc(m)}" ${m === s.duracao ? 'selected' : ''}>${m} min</option>`).join('')}</select></div>
-    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa</legend><div class="chips" style="flex-wrap:wrap">${profsAgenda().map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div></fieldset>
-  </div><p class="err" role="alert"></p>`, `${id ? '<button type="button" class="btn danger" data-act="del-serv" data-id="' + esc(id) + '">Desativar</button>' : ''}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${esc(id || '')}"`);
+    <div class="field"><label for="sDur">Duração (minutos)</label><input id="sDur" name="duracao" type="number" inputmode="numeric" min="5" max="720" step="5" value="${esc(s.duracao)}" required data-desc="sDurDica" aria-describedby="sDurDica"><span class="hint" id="sDurDica">De 5 a 720, de 5 em 5.</span></div>
+    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa</legend><div class="chips" style="flex-wrap:wrap">${visiveis.map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div>${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>
+    ${explica ? `<div style="grid-column:1/-1">${explica}</div>` : ''}
+  </div><p class="err" role="alert"></p>`, `${botoes}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${esc(id || '')}"`);
 }
+
+/* RN-32: regra de comissão profissional x serviço */
+const parsePct = v => { const t = String(v ?? '').trim().replace(/%$/, '').trim().replace(',', '.'); return /^\d{1,3}(\.\d{1,2})?$/.test(t) && Number(t) <= 100 ? Number(t) : NaN; };
+function dlgRegra({profId, id = null}) {
+  const p = byId('profissionais', profId), r = id ? byId('regrasComissao', id) : null;
+  if (!p || (id && !r)) { toast('Regra não encontrada.'); return; }
+  const tem = new Set(db.regrasComissao.filter(x => x.profId === profId && x.id !== id).map(x => x.servicoId));
+  const servs = db.servicos.filter(s => (s.ativo && !tem.has(s.id)) || (r && s.id === r.servicoId)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  if (!servs.length) { toast('Todos os serviços já têm regra para este profissional.'); return; }
+  openDlg(id ? 'Editar regra de comissão' : 'Nova regra de comissão', `<div class="form-grid">
+    <p class="muted" style="margin:0">${esc(p.nome)} · padrão <b>${p.comissao}%</b></p>
+    <div class="field"><label for="rServ">Serviço</label><select id="rServ" name="servico" required>${servs.map(s => `<option value="${esc(s.id)}" ${r && s.id === r.servicoId ? 'selected' : ''}>${esc(s.nome)} — ${esc(s.categoria)}</option>`).join('')}</select></div>
+    <div class="field"><label for="rPct">Comissão neste serviço (%)</label><input id="rPct" name="pct" inputmode="decimal" value="${esc(r ? String(r.pct).replace('.', ',') : '')}" required data-desc="rPctDica" aria-describedby="rPctDica"><span class="hint" id="rPctDica">De 0 a 100, até 2 casas (ex.: 12,5). Vale no lugar do padrão de ${p.comissao}% só para este serviço, nos próximos fechamentos. Os fechamentos já feitos não mudam.</span></div>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="regra" data-prof="${esc(profId)}" data-id="${esc(id || '')}"`);
+}
+
+/* RN-35: pagar comissões com qualquer valor */
+function pcCalc() {
+  const f = dlg.querySelector('form[data-form="paycomm"]'), el = dlg.querySelector('#pcSaldoDepois'); if (!f || !el) return;
+  const saldoC = Number(f.dataset.saldoc), n = parseMoney(f.elements.valor.value || ''), vC = isNaN(n) ? NaN : toC(n);
+  if (isNaN(vC) || vC < 1) { el.textContent = 'Informe um valor maior que zero.'; el.classList.remove('over'); return; }
+  const dep = saldoC - vC;
+  el.textContent = dep < 0 ? `Adiantamento: o saldo fica ${brl(fromC(dep))} e é descontado das próximas comissões.` : `Saldo depois do pagamento: ${brl(fromC(dep))}`;
+  el.classList.toggle('over', dep < 0);
+}
+function dlgPagarComissao(pid) {
+  const p = byId('profissionais', pid); if (!p) return;
+  const saldo = saldoProf(pid);
+  openDlg(`Pagar comissões · ${esc(p.nome.split(' ')[0])}`, `<div class="form-grid">
+    <p class="est-resumo"><span class="it">Saldo a receber <b>${brl(saldo)}</b></span></p>
+    <div class="field"><label for="pcVal">Valor a pagar (R$)</label><input id="pcVal" name="valor" inputmode="decimal" autocomplete="off" value="${saldo > 0 ? esc(moedaCampo(saldo)) : ''}" placeholder="0,00" required data-act-input="pc-calc" data-desc="pcDica pcSaldoDepois" aria-describedby="pcDica pcSaldoDepois"><span class="hint" id="pcDica">Você decide o valor: pode ser menos que o saldo, o saldo todo ou mais (adiantamento).</span><span class="est-saldo" id="pcSaldoDepois"></span></div>
+    <div class="field"><label for="pcForma">Forma de pagamento</label><select id="pcForma" name="forma">${['pix', 'dinheiro', 'credito', 'debito'].map(k => `<option value="${esc(k)}">${formaNome(k)}</option>`).join('')}</select></div>
+    <div class="field"><label for="pcObs">Observação (opcional)</label><input id="pcObs" name="obs" maxlength="200" autocomplete="off" placeholder="Ex.: adiantamento, vale"></div>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Pagar</button>`, `data-form="paycomm" data-id="${esc(pid)}" data-saldoc="${toC(saldo)}"`);
+  pcCalc();
+}
+
+/* RN-30: inativar profissional, com a lista dos atendimentos futuros ainda abertos */
+function dlgInativar(pid) {
+  const p = byId('profissionais', pid); if (!p || !p.ativo) return;
+  const fut = futurosAbertosDoProf(pid);
+  openDlg(`Inativar ${esc(p.nome.split(' ')[0])}?`, `<div class="form-grid">
+    ${fut.length ? `<div class="aviso" role="alert"><b>${p.nome.split(' ')[0]} tem ${fut.length} atendimento${fut.length > 1 ? 's' : ''} futuro${fut.length > 1 ? 's' : ''} em aberto:</b><ul>${fut.slice(0, 15).map(a => `<li>${esc(dayText(a.data))} ${hhmm(a.inicio)} · ${esc(nomeDe(a))} · ${esc(byId('servicos', a.servicoId)?.nome || '')}</li>`).join('')}${fut.length > 15 ? `<li>e mais ${fut.length - 15}</li>` : ''}</ul><p>Eles <b>continuam marcados</b> e aparecem nas comandas, mas saem da grade da agenda. Remarque para outro profissional antes, se for o caso.</p></div>` : '<p>Nenhum atendimento futuro em aberto.</p>'}
+    <p class="muted" style="margin:0">${esc(p.nome)} some da agenda e das listas de novo agendamento. O histórico, as comissões e o extrato ficam guardados, e dá para reativar depois.</p>
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn danger solid" data-act="confirm-inativar" data-id="${esc(pid)}">${fut.length ? 'Inativar mesmo assim' : 'Inativar'}</button>`);
+}
+
 function dlgMov(d) {
   openDlg('Lançar no caixa', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="mTipo">Tipo</label><select id="mTipo" name="tipo"><option value="saida">Saída (despesa)</option><option value="entrada">Entrada avulsa</option></select></div>
@@ -1072,6 +1573,31 @@ function estCalc() {
   else if (vC === maxC) txt = 'Estorno total: o fechamento passa a Estornado e não sobra saldo.';
   else txt = `Saldo depois deste estorno: ${brl(fromC(maxC - vC))}`;
   el.textContent = txt; el.classList.toggle('over', over);
+  if (!isNaN(vC) && vC >= 1 && vC <= maxC) estComSugestao(f, vC); // a sugestão de comissão acompanha o valor do estorno
+  estComAvisos(f);
+}
+/* RN-10: comissão a devolver por profissional. Sugestão proporcional (comissaoEstorno); o campo é do gestor: se ele já mexeu (data-sujo), a sugestão não o sobrescreve. */
+function estComSugestao(f, vC) {
+  const fech = byId('fechamentos', f.dataset.id); if (!fech) return;
+  for (const c of comissaoEstorno(fech, vC)) {
+    const campo = f.elements['com-' + c.profId]; if (!campo) continue;
+    campo.dataset.sug = c.sugC; campo.dataset.falta = c.faltaC;
+    if (campo.dataset.sujo !== '1') campo.value = moedaCampo(fromC(c.sugC));
+  }
+}
+function estComAvisos(f) {
+  f.querySelectorAll('.est-com').forEach(box => {
+    const campo = box.querySelector('input'), av = box.querySelector('.est-com-aviso'), nome = box.dataset.nome;
+    const n = parseMoney(campo.value || ''), dC = isNaN(n) ? NaN : toC(n), falta = Number(campo.dataset.falta), saldoC = Number(box.dataset.saldoc);
+    box.querySelector('.est-com-sug').textContent = `Sugerido: ${brl(fromC(Number(campo.dataset.sug)))}`;
+    let t = '', over = false;
+    if (isNaN(dC) || dC < 0) { t = 'Valor inválido.'; over = true; }
+    else if (dC > falta) { t = `Passa do máximo em ${brl(fromC(dC - falta))}.`; over = true; }
+    else if (dC === 0) t = `${nome} não devolve comissão neste estorno.`;
+    else if (saldoC - dC < 0) { t = `Comissão já paga: o saldo de ${nome} ficará negativo em ${brl(fromC(dC - saldoC))} e será descontado no próximo pagamento.`; over = true; }
+    else t = `Saldo de ${nome} depois: ${brl(fromC(saldoC - dC))}.`;
+    av.textContent = t; av.classList.toggle('over', over);
+  });
 }
 function estPasso(f, passo, pl) {
   const conf = passo === 'confirma', pc = dlg.querySelector('#eConfirma');
@@ -1086,6 +1612,8 @@ function estPasso(f, passo, pl) {
     const set = (id, t) => { dlg.querySelector(id).textContent = t; };
     set('#cVal', brl(fromC(pl.vC))); set('#cForma', FORMAS[pl.forma].nome + (pl.forma === 'conta' ? ' (vira saldo, não sai do caixa)' : ' (sai do caixa de hoje)'));
     set('#cMot', pl.motivo); set('#cSaldo', brl(fromC(pl.saldoC - pl.vC)));
+    dlg.querySelector('#cComWrap').hidden = !pl.comissoes.length;
+    set('#cComs', pl.comissoes.map(c => `${byId('profissionais', c.profId)?.nome.split(' ')[0] || 'Profissional'}: ${c.escolhidoC > 0 ? brl(fromC(c.escolhidoC)) : 'não devolve'}`).join(' · '));
     pc.focus();
   } else (isMobile() ? dlg.querySelector('#dlgTitle') : f.elements.valor).focus();
 }
@@ -1093,6 +1621,17 @@ function dlgEstorno(fid) {
   const f = byId('fechamentos', fid);
   if (!f || f.status !== 'pago') { toast('Só dá para estornar um fechamento pago.'); return; }
   const max = saldoEstornavel(f), forma0 = Object.hasOwn(FORMAS, f.forma) ? f.forma : 'pix', titulo = `Estornar fechamento nº ${esc(f.numero)}`;
+  // RN-10: comissão a devolver por profissional (sugestão proporcional editável; o gestor decide)
+  const comBloco = (() => {
+    const l = comissaoEstorno(f, toC(max)); if (!l.length) return '';
+    return `<div class="field" id="eComBloco" role="group" aria-labelledby="eComLbl"><span class="lbl" id="eComLbl">Comissão a devolver</span>
+      <span class="hint" id="eComAjuda">Sugerida na proporção do estorno. Quem decide é você: informe quanto cada profissional devolve, de R$ 0,00 até o que ainda não foi devolvido.</span>
+      ${l.map(c => { const pr = byId('profissionais', c.profId), nome = pr ? pr.nome.split(' ')[0] : 'Profissional';
+        return `<div class="est-com" data-nome="${esc(nome)}" data-saldoc="${toC(saldoProf(c.profId))}"><div class="between"><label for="eCom-${esc(c.profId)}"><b>${esc(nome)}</b></label><span class="muted est-com-meta">recebeu ${brl(fromC(c.recC))} · máx. ${brl(fromC(c.faltaC))}</span></div>
+          <div class="est-com-linha"><input id="eCom-${esc(c.profId)}" name="com-${esc(c.profId)}" inputmode="decimal" autocomplete="off" value="${esc(moedaCampo(fromC(c.sugC)))}" data-act-input="est-com" data-sug="${c.sugC}" data-falta="${c.faltaC}" aria-describedby="eComAv-${esc(c.profId)}"><button type="button" class="link" data-act="est-com-prop" data-prof="${esc(c.profId)}">Proporcional</button><button type="button" class="link" data-act="est-com-zero" data-prof="${esc(c.profId)}">Não devolver</button></div>
+          <span class="est-com-sug muted"></span><span class="est-com-aviso" id="eComAv-${esc(c.profId)}" role="status"></span></div>`; }).join('')}
+    </div>`;
+  })();
   openDlg(titulo, `<div id="eEdit" class="form-grid">
     <p class="est-resumo" id="eResumo"><span class="it">Total <b>${brl(f.total)}</b></span><span class="sep" aria-hidden="true"> · </span><span class="it">já estornado <b>${brl(fromC(estornadoC(f)))}</b></span><span class="sep" aria-hidden="true"> · </span><span class="it">máximo <b>${brl(max)}</b></span></p>
     <div class="field est-valor">
@@ -1108,10 +1647,11 @@ function dlgEstorno(fid) {
       <input type="hidden" name="forma" value="${esc(forma0)}">
       <p class="est-ajuda" id="eFormaAjuda" role="status"></p>
     </div>
+    ${comBloco}
     <div class="field"><label for="eMot">Motivo do estorno</label><textarea id="eMot" name="motivo" maxlength="200" required data-act-input="est-mot" data-desc="eMotAj" aria-describedby="eMotAj"></textarea><span class="hint" id="eMotAj">De 3 a 200 caracteres · <span id="eMotCont">0</span>/200</span></div>
   </div>
   <div id="eConfirma" role="group" aria-labelledby="dlgTitle" tabindex="-1" class="form-grid" hidden>
-    <dl class="est-dl"><div><dt>Valor</dt><dd id="cVal"></dd></div><div><dt>Devolução</dt><dd id="cForma"></dd></div><div><dt>Motivo</dt><dd id="cMot"></dd></div><div><dt>Saldo do fechamento depois</dt><dd id="cSaldo"></dd></div></dl>
+    <dl class="est-dl"><div><dt>Valor</dt><dd id="cVal"></dd></div><div><dt>Devolução</dt><dd id="cForma"></dd></div><div><dt>Motivo</dt><dd id="cMot"></dd></div><div><dt>Saldo do fechamento depois</dt><dd id="cSaldo"></dd></div><div id="cComWrap"><dt>Comissão devolvida</dt><dd id="cComs"></dd></div></dl>
     <p class="est-aviso">Isso não pode ser desfeito.</p>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger" type="submit">Revisar estorno</button>`, `data-form="estorno" data-id="${esc(f.id)}" data-maxc="${toC(max)}" data-titulo="${esc(titulo)}" data-passo="edita"`);
   estCalc(); estAjudaForma();
@@ -1152,20 +1692,33 @@ document.addEventListener('click', e => {
     case 'open-comanda-route': location.hash = `#/comanda/${ds.c}/${ds.d}`; break;
     case 'slot': {
       if (e.target !== el) return;
-      const y = e.offsetY, m = EXPEDIENTE.inicio + Math.floor((y / hourPx()) * 60 / 30) * 30;
-      dlgAgendamento({d: ds.d, prof: ds.prof, inicio: Math.min(m, EXPEDIENTE.fim - 30)}); break;
+      const step = Math.max(30, passoGrade()), m = Number(ds.ini) + Math.floor((e.offsetY / hourPx()) * 60 / step) * step; // RN-11: o clique cai num ponto da grade
+      const fora = foraDoHorario(ds.d, m, m + passoGrade());
+      if (fora) { toast(fora); return; }
+      dlgAgendamento({d: ds.d, prof: ds.prof, inicio: m}); break;
     }
-    case 'new-slot': e.stopPropagation(); dlgAgendamento({d: ds.d >= today() ? ds.d : today(), prof: ds.prof}); break;
-    case 'new-ag': dlgAgendamento({d: ds.d && ds.d >= today() ? ds.d : today(), c: ds.c || ''}); break;
+    case 'new-slot': e.stopPropagation(); dlgAgendamento({d: ds.d, prof: ds.prof}); break;
+    case 'new-ag': dlgAgendamento({d: ds.d || today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
     case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); db.agendamentos = db.agendamentos.filter(y => y.id !== ds.id); }); break;
-    case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?')) act(() => { db.bloqueios = db.bloqueios.filter(b => b.id !== ds.id); }); break;
+    case 'new-blk': dlgBloqueio({d: ds.d}); break;
+    case 'edit-blk': e.stopPropagation(); dlgBloqueio({id: ds.id}); break;
+    case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?') && act(() => removerBloqueio(ds.id))) closeDlg(); break;
+    case 'edit-ag': dlgEditarAgendamento(ds.id); break;
+    case 'horario': dlgHorario(); break;
+    case 'periodo-comissao': dlgPeriodoComissao(); break;
+    case 'inativar-prof': dlgInativar(ds.id); break;
+    case 'confirm-inativar': if (act(() => inativarProfissional(ds.id))) { filtroProfs = null; closeDlg(); toast('Profissional inativado'); } break;
+    case 'reativar-prof': if (act(() => reativarProfissional(ds.id))) { filtroProfs = null; toast('Profissional reativado'); } break;
+    case 'new-regra': dlgRegra({profId: ds.id}); break;
+    case 'edit-regra': { const r = byId('regrasComissao', ds.id); if (r) dlgRegra({profId: r.profId, id: r.id}); break; }
+    case 'del-regra': if (confirm('Excluir esta regra? O serviço volta a usar o percentual padrão do profissional nos próximos fechamentos.') && act(() => removerRegraComissao(ds.id))) toast('Regra excluída'); break;
     case 'forma': escolherForma(el); break;
     case 'fechar-pendente': {
-      const desc = parseMoney($('#fDesc').value || 0), g = parseMoney($('#fGorj').value || 0);
+      const desc = parseMoney($('#fDesc').value || 0);
       if (!confirm('Fechar sem pagamento? O valor ficará como débito na conta do cliente.')) break;
-      try { const f = tx(() => fechar({clienteId: ds.c, data: ds.d, desconto: desc, gorjeta: g, pagarAgora: false})); toast(`Fechamento nº ${f.numero} pendente`); location.hash = `#/cliente/${ds.c}?tab=fechamentos`; } catch (er) { $('#fErr').textContent = er.message; }
+      try { const f = tx(() => fechar({clienteId: ds.c, data: ds.d, desconto: desc, pagarAgora: false})); toast(`Fechamento nº ${f.numero} pendente`); location.hash = `#/cliente/${ds.c}?tab=fechamentos`; } catch (er) { $('#fErr').textContent = er.message; }
       break;
     }
     case 'caixa-filtro': caixaFiltro = ds.k; render(); break;
@@ -1176,14 +1729,21 @@ document.addEventListener('click', e => {
     case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${esc(ds.id)}"`, true); break;
     case 'estornar': dlgEstorno(ds.id); break;
     case 'est-max': { const i = el.closest('form').elements.valor; i.value = (Number(el.closest('form').dataset.maxc) / 100).toFixed(2).replace('.', ','); estCalc(); dlg.querySelector('#eSaldoLive').textContent = dlg.querySelector('#eSaldo').textContent; i.focus(); break; }
+    case 'est-com-prop': case 'est-com-zero': {
+      const form = el.closest('form'), c = form.elements['com-' + ds.prof];
+      if (a === 'est-com-prop') { c.value = moedaCampo(fromC(Number(c.dataset.sug))); delete c.dataset.sujo; } else { c.value = '0,00'; c.dataset.sujo = '1'; }
+      estComAvisos(form); c.focus(); break;
+    }
     case 'est-voltar': estPasso(el.closest('form'), 'edita'); break;
     case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
-    case 'pay-comm': dlgValor('Pagar comissões', 'Valor', 'paycomm', `data-id="${esc(ds.id)}"`, 'only'); break;
+    case 'pay-comm': dlgPagarComissao(ds.id); break;
     case 'new-serv': dlgServ(); break;
     case 'edit-serv': dlgServ(ds.id); break;
-    case 'del-serv': if (confirm('Desativar este serviço? Ele deixa de aparecer para novos agendamentos.') && act(() => { byId('servicos', ds.id).ativo = false; })) closeDlg(); break;
+    case 'desativar-serv': if (confirm('Desativar este serviço? Ele deixa de aparecer para novos agendamentos e o histórico fica.') && act(() => ativarServico(ds.id, false))) { closeDlg(); toast('Serviço desativado'); } break;
+    case 'reativar-serv': if (act(() => ativarServico(ds.id, true))) { closeDlg(); toast('Serviço reativado'); } break;
+    case 'excluir-serv': if (confirm('Excluir este serviço de vez? Ele nunca foi usado, então nada do histórico é perdido. Isto não pode ser desfeito.') && act(() => excluirServico(ds.id))) { closeDlg(); toast('Serviço excluído'); } break;
     case 'export': exportar(); break;
     case 'import': $('#fileIn').click(); break;
     case 'config': dlgConfig(); break;
@@ -1197,17 +1757,42 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const a = e.target.dataset.actInput; if (!a) return;
   if (a === 'recalc') recalcFech();
+  if (a === 'pc-calc') pcCalc();
+  if (a === 'ed-preco') e.target.dataset.sujo = '1'; // o preço foi editado à mão: trocar o serviço não o sobrescreve
   if (a === 'est-calc') estCalc();
+  if (a === 'est-com') { e.target.dataset.sujo = '1'; estComAvisos(e.target.closest('form')); }
   if (a === 'est-mot') dlg.querySelector('#eMotCont').textContent = e.target.value.length;
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
   if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
 });
+/* horário de funcionamento: cada campo atualiza o estado em edição (hzEdit) */
+document.addEventListener('input', e => {
+  const t = e.target, k = t.dataset.hz; if (!k || !hzEdit || !['entrada', 'saida', 'ali', 'alf'].includes(k)) return;
+  const m = /^\d{2}:\d{2}$/.test(t.value) ? toMin(t.value) : NaN, dia = hzEdit.dias[t.dataset.dia];
+  if (k === 'entrada' || k === 'saida') dia[k] = m; else dia.almoco[k === 'ali' ? 0 : 1] = m;
+});
+document.addEventListener('input', e => { const fm = e.target.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm); });
 document.addEventListener('change', e => {
   const t = e.target;
+  const fm = t.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm);
+  if (t.dataset.hz === 'aberto' || t.dataset.hz === 'almoco') {
+    const dia = hzEdit.dias[t.dataset.dia];
+    if (t.dataset.hz === 'aberto') dia.aberto = t.checked; else dia.almoco = t.checked ? [12 * 60, 13 * 60] : null;
+    hzRender(`[data-hz="${t.dataset.hz}"][data-dia="${t.dataset.dia}"]`);
+  }
+  if (t.dataset.actChange === 'hz-passo') { hzEdit.passo = Number(t.value); hzRender('#hzPasso'); }
+  if (t.dataset.actChange === 'ag-data' || t.dataset.actChange === 'ed-data') {
+    const hSel = t.dataset.actChange === 'ag-data' ? $('#aHora') : $('#eHora'), ant = Number(hSel.value);
+    const origem = hSel.dataset.origD === t.value ? Number(hSel.dataset.origI) : null; // editar: a hora original continua na lista se a data não mudou
+    hSel.innerHTML = optionsHoras(ant, t.value, origem);
+  }
+  if (t.dataset.actChange === 'ed-prof') { const fm2 = t.closest('form'), atual = byId('agendamentos', fm2.dataset.id)?.servicoId; $('#eServ').innerHTML = optionsServ(t.value, atual); }
+  if (t.dataset.actChange === 'ed-serv') { const pr = $('#ePreco'), o = t.selectedOptions[0]; if (pr && o?.dataset.preco && pr.dataset.sujo !== '1') pr.value = moedaCampo(Number(o.dataset.preco)); }
+  if (t.dataset.actChange === 'blk-data') { const o = opcoesBloqueio(t.value, Number($('#bIni').value), Number($('#bFim').value)); $('#bIni').innerHTML = o.ini; $('#bFim').innerHTML = o.fim; }
   if (t.dataset.act === 'pick-day' && t.value) goDay(t.value);
   if (t.dataset.actChange === 'ag-prof') $('#aServ').innerHTML = optionsServ(t.value);
   if (t.dataset.actInput === 'est-calc') dlg.querySelector('#eSaldoLive').textContent = dlg.querySelector('#eSaldo').textContent;
-  if (t.id === 'aCli') $('#aNovoWrap').hidden = t.value !== '__novo';
+  if (t.id === 'aCli') { $('#aNovoWrap').hidden = t.value !== '__novo'; if (t.value === '__novo') $('#aNovoNome').focus(); } // cadastro rápido: só nome e celular
 });
 document.addEventListener('submit', e => {
   const f = e.target, kind = f.dataset.form; if (!kind) return;
@@ -1220,7 +1805,6 @@ document.addEventListener('submit', e => {
         if (!cid) throw falha('Escolha o cliente.', 'cliente');
         if (!v('servico')) throw falha('Escolha um serviço.', 'servico');
         if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
-        if (v('data') < today()) throw falha('Não é possível agendar em data passada.', 'data');
         if (cid === '__novo') {
           if (v('novoNome').length < 3) throw falha('Informe o nome do novo cliente.', 'novoNome');
           if (!TEL_RE.test(v('novoTel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'novoTel');
@@ -1228,20 +1812,69 @@ document.addEventListener('submit', e => {
           if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         }
         // B-11: hoje em horário que já passou pede confirmação (como a decisão R5 da agenda genérica)
+        // RN-22: data passada é permitida, com confirmação (às vezes se lança um atendimento esquecido)
+        if (v('data') < today() && !confirm('Esta data já passou. Agendar mesmo assim?')) return;
         if (v('data') === today() && Number(v('inicio')) < nowMin() && !confirm('Esse horário de hoje já passou. Agendar mesmo assim?')) return;
         // B-07: cliente novo e agendamento na mesma transação: se der conflito, nada é criado
         const ag = tx(() => {
           if (cid === '__novo') { cid = uid(); db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today()}); }
           return criarAgendamento({data: v('data'), clienteId: cid, profId: v('prof'), servicoId: v('servico'), inicio: Number(v('inicio')), status: v('status')});
         });
-        closeDlg(); toast(`Agendado: ${hhmm(ag.inicio)} · ${byId('clientes', cid).nome}`);
+        closeDlg(); toast(`Agendado: ${hhmm(ag.inicio)} · ${nomeDe(ag)}`);
         if (route.name === 'agenda' && (route.q.d || today()) !== ag.data) goDay(ag.data); else render();
         break;
       }
+      case 'editar-ag': {
+        const a0 = byId('agendamentos', f.dataset.id);
+        if (!a0) throw new Error('Agendamento não encontrado.');
+        if (v('inicio') === '') throw falha('Escolha o horário.', 'inicio');
+        if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
+        const dados = {data: v('data'), inicio: Number(v('inicio')), profId: v('prof'), servicoId: v('servico'), preco: parseMoney(v('preco'))};
+        const remarcou = dados.data !== a0.data || dados.inicio !== a0.inicio;
+        if (remarcou && dados.data < today() && !confirm('Esta data já passou. Remarcar mesmo assim?')) return;
+        if (remarcou && dados.data === today() && dados.inicio < nowMin() && !confirm('Esse horário de hoje já passou. Remarcar mesmo assim?')) return;
+        const dataAntes = a0.data;
+        const a = tx(() => editarAgendamento(f.dataset.id, dados));
+        closeDlg(); toast('Agendamento atualizado');
+        if (a.data !== dataAntes) { // RN-22: o item foi para a comanda do novo dia
+          if (route.name === 'comanda') location.hash = `#/comanda/${a.clienteId}/${a.data}`;
+          else if (route.name === 'agenda') goDay(a.data);
+          else { if (detailSel && detailSel.c === a.clienteId) detailSel.d = a.data; render(); }
+        } else render();
+        break;
+      }
+      case 'bloqueio': {
+        const dados = {profId: v('prof'), data: v('data'), inicio: Number(v('inicio')), fim: Number(v('fim')), motivo: v('motivo')};
+        const b = validarBloqueio(dados);
+        const conf = agendamentosNoBloqueio(b);
+        if (conf.length && !f.dataset.avisado) { // RN-24: bloquear sobre atendimento marcado é permitido, com aviso
+          mostrarAviso(f, `<b>Há ${conf.length} atendimento${conf.length > 1 ? 's' : ''} neste horário:</b>${listaAgs(conf)}<p>Eles continuam marcados. Bloquear mesmo assim?</p>`, 'Bloquear mesmo assim');
+          return;
+        }
+        tx(() => salvarBloqueio(dados, f.dataset.id || null));
+        closeDlg();
+        if (route.name === 'agenda' && (route.q.d || today()) !== b.data) goDay(b.data); else render();
+        toast(f.dataset.id ? 'Bloqueio atualizado' : 'Horário bloqueado');
+        break;
+      }
+      case 'horario': {
+        tx(() => salvarHorario(hzEdit));
+        const fora = db.agendamentos.filter(a => a.data >= today() && !a.fechamentoId && a.status !== 'cancelado' && foraDoHorario(a.data, a.inicio, a.inicio + a.duracao)).length;
+        closeDlg(); render(); toast(fora ? `Horário salvo. ${fora} atendimento${fora > 1 ? 's' : ''} futuro${fora > 1 ? 's' : ''} ficam fora do novo horário e continuam na agenda.` : 'Horário de funcionamento salvo');
+        break;
+      }
+      case 'periodo': tx(() => salvarPeriodoComissao(v('periodo'))); closeDlg(); render(); toast('Periodicidade salva'); break;
+      case 'regra': {
+        const pct = parsePct(v('pct'));
+        if (isNaN(pct)) throw falha('Percentual inválido: use de 0 a 100, com até 2 casas (ex.: 12,5).', 'pct');
+        tx(() => salvarRegraComissao({profId: f.dataset.prof, servicoId: v('servico'), pct}, f.dataset.id || null));
+        closeDlg(); render(); toast('Regra de comissão salva');
+        break;
+      }
       case 'fechar': {
-        const desc = parseMoney(v('desconto') || 0), g = parseMoney(v('gorjeta') || 0);
-        if (isNaN(desc) || isNaN(g)) throw new Error('Valor inválido em desconto ou gorjeta (use até R$ 1.000.000.000,00).');
-        const fc = tx(() => fechar({clienteId: f.dataset.c, data: f.dataset.d, desconto: desc, gorjeta: g, forma: fechForm.forma}));
+        const desc = parseMoney(v('desconto') || 0);
+        if (isNaN(desc)) throw new Error('Valor inválido no desconto (use até R$ 1.000.000.000,00).');
+        const fc = tx(() => fechar({clienteId: f.dataset.c, data: f.dataset.d, desconto: desc, forma: fechForm.forma}));
         toast(`Fechamento nº ${fc.numero} pago · ${brl(fc.total)}`);
         location.hash = `#/comandas?d=${f.dataset.d}`;
         break;
@@ -1258,8 +1891,11 @@ document.addEventListener('submit', e => {
       case 'prof': {
         const com = Number(v('comissao'));
         if (v('nome').length < 2) throw falha('Informe o nome.', 'nome');
-        if (!(com >= 0 && com <= 100)) throw new Error('Comissão deve ficar entre 0 e 100%.');
-        const cor = hex(v('cor')), dados = {nome: v('nome'), area: v('area'), comissao: com, cor, atende: v('atende') === '1'};
+        if (!(com >= 0 && com <= 100) || Math.round(com * 100) / 100 !== com) throw falha('Comissão deve ficar entre 0 e 100%, com até 2 casas decimais.', 'comissao');
+        const cor = hex(v('cor')), hm = x => (/^\d{2}:\d{2}$/.test(x) ? toMin(x) : null);
+        if ((v('almocoIni') === '') !== (v('almocoFim') === '')) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', v('almocoIni') === '' ? 'almocoIni' : 'almocoFim');
+        const disp = validarDisponibilidade({folgaDias: fd.getAll('folga').map(Number), almoco: v('almocoIni') === '' ? null : [hm(v('almocoIni')), hm(v('almocoFim'))]});
+        const dados = {nome: v('nome'), area: v('area'), comissao: com, cor, atende: v('atende') === '1', ...disp};
         tx(() => {
           if (f.dataset.id) Object.assign(byId('profissionais', f.dataset.id), dados);
           else db.profissionais.push({id: uid(), ...dados, anel: cor, bg: '#f7f7f9', ativo: true});
@@ -1268,12 +1904,8 @@ document.addEventListener('submit', e => {
         closeDlg(); render(); toast('Profissional salvo'); break;
       }
       case 'serv': {
-        const preco = parseMoney(v('preco')), profs = fd.getAll('profs');
-        if (v('nome').length < 2 || !v('categoria')) throw new Error('Preencha nome e categoria.');
-        if (!(preco > 0 && preco <= 1e6)) throw new Error('Preço deve ser maior que zero e de até R$ 1.000.000,00.');
-        if (!profs.length) throw new Error('Escolha ao menos um profissional.');
-        const dados = {nome: v('nome'), categoria: v('categoria'), preco, duracao: Number(v('duracao')), profs};
-        tx(() => { if (f.dataset.id) Object.assign(byId('servicos', f.dataset.id), dados); else db.servicos.push({id: uid(), ...dados, ativo: true}); });
+        const dados = {nome: v('nome'), categoria: v('categoria'), preco: parseMoney(v('preco')), duracao: Number(v('duracao')), profs: [...fd.getAll('profs'), ...(v('profsExtra') ? v('profsExtra').split(',') : [])]};
+        tx(() => salvarServico(dados, f.dataset.id || null));
         closeDlg(); render(); toast('Serviço salvo'); break;
       }
       case 'mov': {
@@ -1294,6 +1926,8 @@ document.addEventListener('submit', e => {
       case 'estorno': {
         if (f.dataset.passo === 'confirma' && f.dataset.enviando) return; // QA-B-04: trava de reentrada (dois submits seguidos)
         const dados = {valor: parseMoney(v('valor')), forma: v('forma'), motivo: v('motivo')};
+        const campos = [...f.elements].filter(x => x.name && x.name.startsWith('com-'));
+        if (campos.length) dados.comissoes = Object.fromEntries(campos.map(x => [x.name.slice(4), parseMoney(x.value || '')]));
         const pl = planejarEstorno(f.dataset.id, dados); // valida tudo antes de pedir a confirmação
         if (f.dataset.passo !== 'confirma') { estPasso(f, 'confirma', pl); return; } // passo 2: conferir dentro do diálogo
         f.dataset.enviando = '1'; dlg.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = true; });
@@ -1301,10 +1935,15 @@ document.addEventListener('submit', e => {
         closeDlg(); render(); toast(`Estorno de ${brl(fromC(pl.vC))} registrado`); break;
       }
       case 'receber': tx(() => receberPendente(f.dataset.id, v('forma'))); closeDlg(); render(); toast('Fechamento quitado'); break;
-      case 'paycomm': tx(() => pagarComissoes(f.dataset.id, v('forma'))); closeDlg(); render(); toast('Comissões pagas'); break;
+      case 'paycomm': {
+        if (v('valor') === '') throw falha('Informe o valor a pagar.', 'valor');
+        const val = parseMoney(v('valor'));
+        tx(() => pagarComissoes(f.dataset.id, v('forma'), val, v('obs')));
+        closeDlg(); render(); toast(`Pagamento de ${brl(val)} registrado`); break;
+      }
       case 'config': {
         if (v('estabelecimento').length < 2) throw new Error('Informe o nome do estabelecimento.');
-        tx(() => { db.config = {estabelecimento: v('estabelecimento').slice(0, 60), usuario: v('usuario').slice(0, 60)}; });
+        tx(() => { Object.assign(db.config, {estabelecimento: v('estabelecimento').slice(0, 60), usuario: v('usuario').slice(0, 60)}); }); // preserva horario e comissaoPeriodo
         closeDlg(); render(); toast('Identificação salva'); break;
       }
     }
@@ -1422,7 +2061,7 @@ addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: fal
 setInterval(() => {
   if (route.name !== 'agenda' || dlg.open || locked) return;
   if ($('#agendaScroll')?.contains(document.activeElement)) {
-    const n = $('.nowline'); if (n) n.style.top = ((nowMin() - EXPEDIENTE.inicio) / 60) * hourPx() + 'px';
+    const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
     return;
   }
   renderSafe();

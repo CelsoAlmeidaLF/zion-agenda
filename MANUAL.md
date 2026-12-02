@@ -1,6 +1,6 @@
 # Manual rápido — ZION Agenda
 
-Para a Fabiane. Quatro coisas: **backup toda semana**, **como trocar de celular**, **o que fazer se aparecer a tela de recuperação** e **como estornar um pagamento**.
+Para a Fabiane. Cinco coisas: **backup toda semana**, **como trocar de celular**, **o que fazer se aparecer a tela de recuperação**, **como estornar um pagamento** e **o que mudou na versão 0.4.0**.
 
 Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 
@@ -16,7 +16,7 @@ Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 4. Pronto. Guarde os últimos backups, não só o mais novo.
 
 - Se passar de 7 dias sem backup, o app mostra um aviso no alto da tela com o botão **Exportar backup**.
-- **Backup feito a partir da versão 0.3.0 não abre em versão anterior do app** (ele é recusado como "versão mais nova"). Se for trocar de celular, use a mesma versão ou mais nova nos dois.
+- **Backup feito a partir da versão 0.3.0 (e os da 0.4.0) não abre em versão anterior do app** (ele é recusado como "versão mais nova"). Se for trocar de celular, use a mesma versão ou mais nova nos dois.
 - **O arquivo não tem senha.** Quem abrir o arquivo vê nomes, telefones e valores dos clientes. Guarde-o como guardaria o caderno de clientes e não envie para outras pessoas.
 
 ---
@@ -67,8 +67,30 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 
 - Dá para estornar **mais de uma vez** o mesmo fechamento, até chegar ao total. Quando chegar, ele passa a aparecer como **Estornado**.
 - O atendimento continua na agenda como realizado.
-- A **comissão** da equipe também é devolvida na mesma proporção. Se a comissão já tinha sido paga, o saldo da profissional fica **negativo** e é descontado no próximo pagamento. *(Regra ainda a confirmar com o Celso.)*
+- **Comissão no estorno:** depois do valor e da forma, o app mostra, para cada profissional, **quanto de comissão ela devolve**. Ele sugere o proporcional; você pode aceitar, **mudar o valor** ou tocar em **Não devolver**. Se a comissão daquele fechamento já foi paga, o app avisa antes de confirmar (por exemplo: "O saldo da Ana ficará negativo em R$ 12,00 e será descontado no próximo pagamento"). Você confirma ou zera.
 - Fez errado? Não apague nada: fale com o Celso.
+
+---
+
+## 5. O que mudou na versão 0.4.0
+
+**Em Configurações (do estúdio):**
+- **Horário de funcionamento:** para cada dia da semana, marque aberto ou fechado e ponha entrada, almoço e fechamento. Dia fechado não aceita agendamento.
+- **Intervalo da grade:** 15, 30 ou 60 minutos.
+- **Pagamento de comissões:** semanal, quinzenal ou mensal. A tela de comissões mostra o saldo do período e o vencimento. O valor que você paga continua livre (pode pagar menos ou mais que o saldo).
+
+**Na tela de cada profissional:**
+- **Folga e almoço fixos:** aparecem na agenda como indisponível e não deixam marcar. Para uma folga de um dia só, use **Bloquear horário** na agenda. Se já houver cliente marcada nesse horário, o app avisa, lista as clientes e deixa bloquear.
+- **Comissão por serviço:** defina o percentual de cada serviço que ela faz. Sem percentual próprio vale o percentual padrão dela. **A comissão é a única coisa que a profissional recebe: o ZION não tem gorjeta.** Fechamentos antigos que tinham gorjeta continuam como estavam, só para consulta.
+
+- **Inativar profissional:** na tela dela, toque em inativar. O app lista os atendimentos futuros dela antes de confirmar. Ela some da agenda, mas o histórico e as comissões ficam, e dá para reativar depois.
+
+**Na agenda:**
+- Dá para **editar e remarcar** um agendamento (data, horário, profissional, serviço e preço), enquanto ele não foi fechado.
+- Dá para lançar atendimento de um **dia que já passou**: o app pede confirmação.
+- Cliente que ainda não está cadastrada é cadastrada **na hora de agendar**, só com nome e celular.
+
+**Nos serviços:** a duração é livre, de 5 em 5 minutos (de 5 minutos até 12 horas). Serviço que já foi usado não pode ser excluído: desative (ele some das opções, mas os agendamentos antigos ficam) e reative quando quiser.
 
 ---
 
@@ -76,6 +98,6 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 
 - **"Não foi possível salvar no aparelho"**: a última alteração foi desfeita. Exporte um backup na hora e avise o Celso. Pode ser falta de espaço.
 - **"Os dados foram alterados em outra aba"**: o app estava aberto em duas abas e a outra gravou primeiro. A tela já foi atualizada; refaça a operação. Prefira usar uma aba só.
-- **Cópia automática:** antes de importar um backup (e antes de atualizar os dados para a versão 0.3.0), o app guarda uma cópia dos dados atuais. Se ela existir, o menu mostra **Baixar cópia automática**.
+- **Cópia automática:** antes de importar um backup (e antes de atualizar os dados para uma versão nova), o app guarda uma cópia dos dados atuais. Se ela existir, o menu mostra **Baixar cópia automática**.
 
 Dúvidas: fale com o Celso.

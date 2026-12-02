@@ -3,7 +3,7 @@
 Dados no formato que a usuaria tem hoje: chave zion-agenda.v1 com db.v = 2, criados pelas proprias funcoes da v0.2.0
 (fechamentos pagos em varias formas, pendente, comissao ja paga, credito do cliente, bloqueio, caixa inicial, acentos e HTML na observacao).
 Confere: nada se perde, o app abre direto, o SW novo troca o cache sem apagar o de outro app, um estorno sobre fechamento ANTIGO
-funciona (inclusive com comissao ja paga), o backup exportado pela v0.2.0 importa na v0.3.0 e o da v0.3.0 e recusado pela v0.2.0.
+funciona (inclusive com comissao ja paga), o backup exportado pela v0.2.0 importa na v0.4.0 e o da v0.3.0 e recusado pela v0.2.0.
 Variavel ZION_COMMIT_ANTIGO troca o commit de partida."""
 import asyncio, json, os, shutil, subprocess, sys, tempfile, threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -89,14 +89,14 @@ async def main():
         await p.js("(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();return 1})()")
         for _ in range(80):
             ks = await p.js("caches.keys()")
-            if 'zion-agenda-v0.3.0' in ks and 'zion-agenda-v0.2.0' not in ks: break
+            if 'zion-agenda-v0.4.0' in ks and 'zion-agenda-v0.2.0' not in ks: break
             await asyncio.sleep(0.25)
         ks = await p.js("caches.keys()")
-        T('M2', 'SW v0.3.0 instalou, apagou o cache v0.2.0 e preservou os caches de outros apps (inclusive "zion-agenda" sem versao)',
-          'zion-agenda-v0.3.0' in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
-        arqs = await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.3.0');return (await c.keys()).map(r=>new URL(r.url).pathname)})()")
-        T('M2b', 'cache v0.3.0 tem o shell completo (8 arquivos) e o app.js do cache e o novo (contem planejarEstorno)',
-          len(arqs) >= 8 and await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.3.0');const r=await c.match('./app.js');return (await r.text()).includes('planejarEstorno')})()"), arqs)
+        T('M2', 'SW v0.4.0 instalou, apagou o cache v0.2.0 e preservou os caches de outros apps (inclusive "zion-agenda" sem versao)',
+          'zion-agenda-v0.4.0' in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
+        arqs = await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.4.0');return (await c.keys()).map(r=>new URL(r.url).pathname)})()")
+        T('M2b', 'cache v0.4.0 tem o shell completo (8 arquivos) e o app.js do cache e o novo (contem planejarEstorno)',
+          len(arqs) >= 8 and await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.4.0');const r=await c.match('./app.js');return (await r.text()).includes('planejarEstorno')})()"), arqs)
         raw_meio = await p.js("localStorage.getItem('zion-agenda.v1')")
         T('M3', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda esquema v2)', raw_meio == antes_raw, 'mudou')
         aberturas = 0
@@ -104,22 +104,25 @@ async def main():
             await p.cmd('Page.navigate', url=base)
             await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
             aberturas += 1
-            if 'v0.3.0' in await p.js("document.querySelector('#ver').textContent"): break
+            if 'v0.4.0' in await p.js("document.querySelector('#ver').textContent"): break
             await asyncio.sleep(0.5)
         est = await p.js("({ver:document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,rescue:document.querySelectorAll('[data-act^=rescue]').length,v:db.v,keys:Object.keys(localStorage).sort(),bruto:localStorage.getItem('zion-agenda.v1')===null?null:JSON.parse(localStorage.getItem('zion-agenda.v1')).v})")
-        T('M4', f'app novo abre direto na v0.3.0 ({aberturas} abertura), sem tela de recuperacao nem bloqueio; esquema em memoria v3', est['ver'] == 'ZION Agenda v0.3.0' and not est['locked'] and est['rescue'] == 0 and est['v'] == 3, est)
+        T('M4', f'app novo abre direto na v0.4.0 ({aberturas} abertura), sem tela de recuperacao nem bloqueio; esquema em memoria v3', est['ver'] == 'ZION Agenda v0.4.0' and not est['locked'] and est['rescue'] == 0 and est['v'] == 4, est)
         T('M4b', 'abrir nao grava: no disco o esquema continua v2 ate a primeira alteracao (a leitura so migra em memoria)', est['bruto'] == 2, est['bruto'])
         bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
-        T('M4c', 'cache v0.3.0 faz copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v2 byte a byte (motivo migracao-esquema-v2)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v2', (bak or {}).get('motivo'))
+        T('M4c', 'cache v0.4.0 faz copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v2 byte a byte (motivo migracao-esquema-v2)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v2', (bak or {}).get('motivo'))
         # ---- dados identicos (so o campo estornos novo)
         db_mem = json.loads(await p.js("JSON.stringify(db)"))
         difs = []
         for k, v in antes.items():
             if k == 'v': continue
             dep = db_mem.get(k)
+            NOVOS = {'profissionais': ('folgaDias', 'almoco'), 'agendamentos': ('comissaoPct',)}  # v3 -> v4 acrescenta so estes campos
+            if k in NOVOS and isinstance(dep, list): dep = [{kk: vv for kk, vv in x.items() if kk not in NOVOS[k]} for x in dep]
+            if k == 'config' and isinstance(dep, dict): dep = {kk: vv for kk, vv in dep.items() if kk not in ('horario', 'comissaoPeriodo')}
             if k == 'fechamentos': dep = [{kk: vv for kk, vv in f.items() if not (kk == 'estornos' and vv == [])} for f in dep]
             if dep != v: difs.append(k)
-        T('M5', 'nenhum dado perdido ou alterado na migracao em memoria (todas as colecoes iguais; so fechamentos ganham estornos: [])', not difs and db_mem['v'] == 3 and all(f['estornos'] == [] for f in db_mem['fechamentos']), difs)
+        T('M5', 'nenhum dado perdido ou alterado na migracao em memoria (todas as colecoes iguais; so fechamentos ganham estornos: [])', not difs and db_mem['v'] == 4 and all(f['estornos'] == [] for f in db_mem['fechamentos']), difs)
         p.erros.clear()
         for rota in ['agenda', 'comandas', 'caixa', 'clientes', 'equipe', 'servicos']:
             await p.js(f"location.hash='#/{rota}'"); await asyncio.sleep(0.25)
@@ -141,24 +144,33 @@ async def main():
           const g=byId('fechamentos',f.id);
           return {{total,rec,antes,meio,depois:toC(saldoProf('pb')),st:g.status,n:g.estornos.length,v:JSON.parse(localStorage.getItem('zion-agenda.v1')).v}}}})()""")
         T('M7', 'estorno em 2 parciais de fechamento antigo com comissao JA PAGA: saldo da Luiza era 0 e termina em -(comissao recebida) exato, sem sobrar centavo; o disco passa a v3',
-          r['st'] == 'estornado' and r['n'] == 2 and r['antes'] == 0 and r['depois'] == -r['rec'] and r['rec'] > 0 and r['meio'] < 0 and r['v'] == 3, r)
+          r['st'] == 'estornado' and r['n'] == 2 and r['antes'] == 0 and r['depois'] == -r['rec'] and r['rec'] > 0 and r['meio'] < 0 and r['v'] == 4, r)
+        # ---- 0.4.0: gestor decide a comissao do estorno sobre fechamento antigo (F1: pix, com gorjeta e desconto)
+        r = await p.js(f"""(()=>{{const f=byId('fechamentos',{json.dumps(ids[0])});const rec=db.comissoes.filter(c=>c.ref==='Fechamento nº '+f.numero).reduce((s,c)=>s+toC(c.valor),0);
+          const antes=toC(saldoProf('pa'))+toC(saldoProf('pb'));
+          tx(()=>estornar(f.id,{{valor:Math.round(f.total*50)/100,forma:'pix',motivo:'Gestor nao devolve comissao',comissoes:{{pa:0,pb:0}}}}));
+          const meio=toC(saldoProf('pa'))+toC(saldoProf('pb'));
+          const pl=planejarEstorno(f.id,{{valor:fromC(toC(f.total)-toC(byId('fechamentos',f.id).estornos[0].valor)),forma:'pix',motivo:'Resto do antigo'}});
+          return {{rec,antes,meio,sug:pl.comissoes.map(c=>c.sugC).reduce((a,b)=>a+b,0),falta:pl.comissoes.map(c=>c.faltaC).reduce((a,b)=>a+b,0)}}}})()""")
+        T('M7b', 'fechamento ANTIGO (v0.2.0): gestor zera a comissao no 1o parcial (saldos intactos); no estorno que zera, a sugestao e tudo o que falta (= comissao recebida)', r['meio'] == r['antes'] and r['sug'] == r['falta'] == r['rec'] and r['rec'] > 0, r)
         # F5 persiste
         await p.cmd('Page.reload')
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
         pers = await p.js(f"({{n:byId('fechamentos',{json.dumps(ids[2])}).estornos.length,st:byId('fechamentos',{json.dumps(ids[2])}).status,v:db.v,locked:!!locked}})")
-        T('M8', 'F5 depois do estorno: estornos persistem, esquema v3, sem bloqueio', pers['n'] == 2 and pers['st'] == 'estornado' and pers['v'] == 3 and not pers['locked'], pers)
+        T('M8', 'F5 depois do estorno: estornos persistem, esquema v3, sem bloqueio', pers['n'] == 2 and pers['st'] == 'estornado' and pers['v'] == 4 and not pers['locked'], pers)
         # diferenca final: so estornos/movimentos/comissoes novos
         depois = json.loads(await p.js("localStorage.getItem('zion-agenda.v1')"))
-        iguais = all(depois[k] == antes[k] for k in ('clientes', 'profissionais', 'servicos', 'agendamentos', 'bloqueios', 'caixaInicial', 'contaCliente', 'seq'))
+        semNovos = lambda l, ks: [{kk: vv for kk, vv in x.items() if kk not in ks} for x in l]
+        iguais = all(depois[k] == antes[k] for k in ('clientes', 'servicos', 'bloqueios', 'caixaInicial', 'contaCliente', 'seq')) and semNovos(depois['profissionais'], ('folgaDias', 'almoco')) == antes['profissionais'] and semNovos(depois['agendamentos'], ('comissaoPct',)) == antes['agendamentos']
         mov_ant = all(m in depois['movimentos'] for m in antes['movimentos']); com_ant = all(c in depois['comissoes'] for c in antes['comissoes'])
-        T('M9', 'apos o estorno, todos os registros antigos continuam la (movimentos e comissoes antigos presentes; cadastros e conta iguais)', iguais and mov_ant and com_ant and len(depois['movimentos']) == len(antes['movimentos']) + 2, {'iguais': iguais, 'mov': (len(antes['movimentos']), len(depois['movimentos']))})
+        T('M9', 'apos o estorno, todos os registros antigos continuam la (movimentos e comissoes antigos presentes; cadastros e conta iguais)', iguais and mov_ant and com_ant and len(depois['movimentos']) == len(antes['movimentos']) + 3, {'iguais': iguais, 'mov': (len(antes['movimentos']), len(depois['movimentos']))})
 
-        # ---- backup exportado pela v0.2.0 importa na v0.3.0; o da v0.3.0 nao importa na v0.2.0
+        # ---- backup exportado pela v0.2.0 importa na v0.4.0; o da v0.3.0 nao importa na v0.2.0
         async def importa(pg, txt):
             return await pg.js(f"""(async()=>{{const f=new File([{json.dumps(txt)}],'b.json');const dt=new DataTransfer();dt.items.add(f);const i=document.querySelector('#fileIn');i.files=dt.files;i.dispatchEvent(new Event('change'));
               await new Promise(r=>setTimeout(r,500));return {{toast:document.querySelector('#toast').textContent,v:db.v,fech:db.fechamentos.length}}}})()""")
         r = await importa(p, backup_v020)
-        T('M10', 'backup exportado pela v0.2.0 (esquema v2) importa na v0.3.0: restaurado, 4 fechamentos, esquema v3, sem estorno', 'restaurado' in r['toast'].lower() and r['v'] == 3 and r['fech'] == 4, r)
+        T('M10', 'backup exportado pela v0.2.0 (esquema v2) importa na v0.4.0: restaurado, 4 fechamentos, esquema v3, sem estorno', 'restaurado' in r['toast'].lower() and r['v'] == 4 and r['fech'] == 4, r)
         exp_v3 = await p.js("(()=>{tx(()=>estornar(db.fechamentos[0].id,{valor:10,forma:'pix',motivo:'Para o backup v3'}));return JSON.stringify(db,null,2)})()")
         # v0.2.0 recebe um backup v3: precisa recusar sem apagar nada
         ROOT[0] = antigo
@@ -174,7 +186,7 @@ async def main():
         await p.cmd('Network.emulateNetworkConditions', offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         await p.cmd('Page.reload')
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>50")
-        T('M12', 'depois da atualizacao o app abre offline na v0.3.0 com os dados', await p.js("document.querySelector('#ver').textContent") == 'ZION Agenda v0.3.0' and await p.js("db.fechamentos.length") == 4)
+        T('M12', 'depois da atualizacao o app abre offline na v0.4.0 com os dados', await p.js("document.querySelector('#ver').textContent") == 'ZION Agenda v0.4.0' and await p.js("db.fechamentos.length") == 4)
     finally:
         parar(); srv.shutdown(); shutil.rmtree(antigo, ignore_errors=True)
 

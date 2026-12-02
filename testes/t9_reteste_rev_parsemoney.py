@@ -125,7 +125,7 @@ async def main():
     await q.js(f"localStorage.setItem('zion-agenda.v1',{json.dumps(base)});localStorage.setItem('zion-agenda.bak',JSON.stringify({{em:'2026-11-30T10:00:00Z',motivo:'antes-de-restaurar',dados:'COPIA-ANTERIOR'}}))")
     await reabrir(q)
     bak = await q.js("JSON.parse(localStorage.getItem('zion-agenda.bak'))")
-    T('R15', 'v2 sem rev abre normal (rev 0), nao grava ao abrir, e a 1a gravacao vira v3 com rev 1', await q.js("db.v")==3 and await q.js("JSON.parse(localStorage.getItem('zion-agenda.v1')).v")==2 and await q.js(f"({ESC})('mig')")=='ok' and (await q.js(RAW))['rev']==1 and (await q.js(RAW))['v']==3)
+    T('R15', 'v2 sem rev abre normal (rev 0), nao grava ao abrir, e a 1a gravacao vira v4 com rev 1', await q.js("db.v")==4 and await q.js("JSON.parse(localStorage.getItem('zion-agenda.v1')).v")==2 and await q.js(f"({ESC})('mig')")=='ok' and (await q.js(RAW))['rev']==1 and (await q.js(RAW))['v']==4)
     T('R16', 'migracao v2->v3 guarda o texto v2 em zion-agenda.bak byte a byte', bak['dados'] == base and bak['motivo'] == 'migracao-esquema-v2', bak['motivo'])
     print('  [info] R17: a copia da migracao substitui o .bak anterior (antes-de-restaurar):', bak['dados'] != 'COPIA-ANTERIOR', flush=True)
     # desempenho do save com a leitura extra do disco
@@ -180,17 +180,17 @@ async def main():
     T('P4', 'credito do cliente: "abc", vazio e "0" recusados; "200,00" grava', all(res[t]['n'] == 0 and res[t]['err'] for t in ['abc', '', '0']) and res['200,00']['n'] == 1, res)
     # fechamento: desconto/gorjeta, pagar agora e continuar sem pagamento
     res = {}
-    for desc, gorj in [('abc', ''), ('', 'abc'), ('1e1', ''), ('10,5', '3.5')]:
+    for desc, gorj in [('abc', ''), ('1e1', ''), ('10,5', '')]:
         r = await q.js("(()=>{location.hash='#/fechamento/c1/'+today();render();return 1})()")
         await asyncio.sleep(0.2)
-        r = await q.js(f"""(()=>{{const f=document.querySelector('form[data-form=fechar]');f.elements.desconto.value={json.dumps(desc)};f.elements.gorjeta.value={json.dumps(gorj)};f.elements.desconto.dispatchEvent(new Event('input',{{bubbles:true}}));
+        r = await q.js(f"""(()=>{{const f=document.querySelector('form[data-form=fechar]');f.elements.desconto.value={json.dumps(desc)};f.elements.desconto.dispatchEvent(new Event('input',{{bubbles:true}}));
           const live=document.querySelector('#fErr').textContent,tot=document.querySelector('#fTot').textContent;const n0=db.fechamentos.length;
           document.querySelector('[data-act=forma]').click();f.requestSubmit();
           return {{live,tot,err:document.querySelector('#fErr').textContent,n:db.fechamentos.length-n0,total:db.fechamentos.length>n0?db.fechamentos[db.fechamentos.length-1].total:null}}}})()""")
         res[f'{desc}|{gorj}'] = r
         if r['n']: break
-    T('P5', 'fechamento (pagar): desconto "abc"/gorjeta "abc"/"1e1" mostram "Valor invalido" ao vivo e recusam; "10,5" e "3.5" => total 100 - 10,50 + 3,50 = 93,00',
-      all(res[k]['n'] == 0 and 'inválido' in res[k]['err'].lower() for k in ['abc|', '|abc', '1e1|']) and res['10,5|3.5']['total'] == 93, res)
+    T('P5', 'fechamento (pagar, sem gorjeta na 0.4.0): desconto "abc"/"1e1" mostram "Valor invalido" ao vivo e recusam; "10,5" => total 100 - 10,50 = 89,50',
+      all(res[k]['n'] == 0 and 'inválido' in res[k]['err'].lower() for k in ['abc|', '1e1|']) and res['10,5|']['total'] == 89.5, res)
     # fechar sem pagamento com valor invalido
     await q.js("db.fechamentos=[];db.agendamentos.forEach(a=>{a.fechamentoId=null;a.status='marcado'});db.contaCliente=[];db.comissoes=[];db.movimentos=[];save();location.hash='#/fechamento/c1/'+today();render();1")
     await asyncio.sleep(0.2)

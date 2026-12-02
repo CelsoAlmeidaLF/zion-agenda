@@ -3,6 +3,43 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.4.0] — 2026-12-02
+
+Decisões do Celso de 02/12/2026. Regra geral: o que é do estúdio e do gestor fica em **Configurações**; o que é de um profissional fica na **tela de edição do profissional**. Nada do que a Fabiane já tinha é apagado: dados da v0.3.0 abrem sozinhos (esquema **v4**) e uma cópia automática é guardada antes (`zion-agenda.bak`).
+
+### Configurações (estúdio e gestor)
+- **Horário de funcionamento por dia da semana:** aberto ou fechado, com entrada, almoço (opcional) e fechamento (RN-11). O padrão reproduz a v0.3.0 (08:00–20:00, todos os dias). Dia fechado recusa agendamento ("Fechado neste dia").
+- **Intervalo da grade:** 15, 30 ou 60 min. A grade e a validação usam o intervalo escolhido. Se o horário mudar e já houver atendimento fora dele, o atendimento continua visível e editável.
+- **Periodicidade do pagamento de comissões:** semanal, quinzenal ou mensal (RN-36).
+
+### Profissional
+- **Folga e almoço fixos** na tela do profissional; aparecem na agenda como indisponível e impedem agendamento (RN-34). Bloqueio de um dia continua existindo.
+- **Comissão por serviço:** o gestor define o % de cada serviço que o profissional faz; sem regra vale o % padrão (RN-32). O % de cada item é **congelado** no fechamento (RN-33): mudar a regra depois não altera fechamento feito.
+- **Inativar e reativar** profissional, com a lista dos atendimentos futuros antes de confirmar; seção "Inativos" na Equipe (RN-30).
+
+### Agenda
+- **Editar e remarcar** agendamento aberto: data, horário, profissional, serviço e preço (RN-19 a RN-22). Mudar data, hora ou profissional de um item Confirmado volta para Marcado. (Fecha a pendência B-08.)
+- **Bloqueios criados, editados e removidos pela tela** ("Bloquear horário"). Bloquear sobre cliente já marcada **avisa, lista os atendimentos e deixa bloquear**; os atendimentos continuam marcados (RN-23/24).
+- **Atendimento em data que já passou é permitido**, com confirmação (RN-22). Antes era recusado.
+- **Cliente novo é cadastrado no próprio agendamento, só com nome e celular.** Não existe cliente sem cadastro.
+- **Serviços:** duração livre de 5 a 720 min, de 5 em 5; serviço já usado não se exclui, desativa-se (e reativa-se); o nome desativado continua nos agendamentos antigos (RN-31).
+
+### Comissão e dinheiro
+- **Gorjeta não existe no ZION (RN-37):** sai da tela de fechamento; todo fechamento novo grava gorjeta 0 e a comissão é só o % sobre o serviço. Fechamentos antigos com gorjeta **não são apagados nem recalculados**: aparecem só para consulta ("Gorjeta lançada na época"). Backup antigo continua abrindo.
+- **Pagamento de comissões com valor livre** (RN-35): menos ou mais que o saldo; pagar mais é adiantamento e deixa o saldo negativo, descontado nas próximas comissões. A ficha do profissional mostra o saldo do período e o vencimento (RN-36).
+- **Comissão no estorno decidida pelo gestor (RN-10):** no diálogo de estorno, cada profissional mostra a comissão sugerida (proporcional ao que foi **lançado**); o gestor aceita, muda ou toca em "Não devolver". Se a comissão já foi paga, o app avisa antes de confirmar (ex.: "O saldo da Ana ficará negativo em R$ 12,00 e será descontado no próximo pagamento"). Resolve as perguntas em aberto da RN-10 da v0.3.0.
+
+### Correções da validação de QA (B-40-01, B-40-02)
+- **B-40-01:** salvar a Identificação apagava o horário e a periodicidade das comissões (e o app caía na tela de Recuperação após recarregar). Agora só nome e usuário são gravados.
+- **B-40-02:** a agenda de um dia fechado (e o Bloquear horário nesse dia) dava "Não foi possível exibir esta tela". A grade agora aparece com o aviso "Fechado neste dia".
+
+### Dados
+- Esquema **v4**: `config.horario`, `config.comissaoPeriodo`, `profissionais[].folgaDias` e `almoco`, `agendamentos[].comissaoPct`, `regrasComissao[]`, `estornos[].comissoes`. Backup v1, v2 e v3 importam e ganham os padrões; backup v4 não abre na v0.3.0 (recusado como "versão mais nova"); backup v4 com horário, folga, regra ou periodicidade inconsistentes é recusado inteiro.
+- Testes novos: `testes/t10_v040.py` (114 casos, incluindo as regressões B-40-01 e B-40-02), `testes/t11_migracao_v030.py` (atualização real v0.3.0 → v0.4.0 pelo service worker, com dados da usuária, gorjeta e estorno). Testes antigos ajustados às decisões (data passada permitida, bloqueio e edição pela tela, fechamento sem gorjeta).
+
+### Fica para depois
+Etapas do atendimento editáveis e pagamento dividido em várias formas (0.5.0); biometria/PIN e tempo de bloqueio (0.6.0); fechamento de caixa opcional; produtos.
+
 ## [0.3.0] — 2026-12-01
 
 História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." Até aqui o fechamento era definitivo.
@@ -13,7 +50,7 @@ História: "Eu, como gestor do ZION, quero poder editar o valor do estorno." At�
 - Ajustes de interface: no celular o foco inicial dos diálogos vai para o título (o teclado não abre sozinho); nome de cliente longo não estoura mais a comanda em 360 px.
 - Estorno total ou parcial, com vários parciais até zerar. O fechamento vira **Estornado** quando a soma chega ao total; a comanda mostra "Estornado" ou "Estorno parcial R$ X". Os agendamentos mantêm o status.
 - Pix, dinheiro, crédito e débito lançam **saída** no caixa do dia (categoria "Estorno"); **Crédito do cliente** lança crédito positivo na conta corrente, sem mexer no caixa.
-- Comissão estornada proporcionalmente por profissional, em centavos e sem perder centavo (RN-10, **a confirmar com o Celso**; ver REGRAS.md).
+- Comissão estornada proporcionalmente por profissional, em centavos e sem perder centavo (RN-10; na v0.4.0 passou a ser decisão do gestor no diálogo).
 - Esquema de dados **v3**: `fechamentos[].estornos` e o status `estornado`. Backup antigo (v1 ou v2, sem `estornos`) importa normalmente e ganha a lista vazia. Um backup v3 não abre em versão anterior do app (recusado como "versão mais nova"), em vez de perder estornos em silêncio.
 - Testes novos em `testes/t6_estorno.py`.
 

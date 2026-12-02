@@ -28,12 +28,16 @@ Nada é gravado fora de `testes/saida/` (capturas; ignorado pelo git). Sai com c
 | `t6_estorno.py` | **estorno de fechamento (RN-10)**: parcial/total/varios, recusas, comissao proporcional em centavos (contra referencia independente), forma `conta`, caixa, backup antigo (v1/v2) e validador v3, dialogo (foco, Esc, 360 px, escape de HTML) |
 | `t7_qa_estorno.py` | **QA independente do estorno**: 400 cenarios aleatorios de centavos/comissao (com e sem comissao ja paga), caixa e conta, backup adulterado (15 casos), valores digitados, duplo envio/clique/Enter, estorno repetido, duas abas, a11y e 360 px. Pendencias QA-B-01 a QA-B-06 como XFAIL |
 | `t8_migracao_v020.py` | **atualizacao real v0.2.0 -> HEAD pelo SW** (esquema v2 -> v3) com dados no formato da usuaria; estorno sobre fechamento antigo com comissao ja paga; backup v2 entra, backup v3 e recusado pela v0.2.0 (`ZION_COMMIT_ANTIGO` troca o commit) |
+| `t9_reteste_rev_parsemoney.py` | reteste do QA do estorno: leitura de valores digitados (`parseMoney`), revisão de gravação (duas abas) e limites de dinheiro |
+| `t10_v040.py` | **v0.4.0**: horário do estúdio e grade, bloqueios pela tela, editar/remarcar, folga e almoço fixos, inativar profissional, serviços, comissão por serviço, fechamento sem gorjeta (histórico preservado), pagamento livre, periodicidade, backup v3/v4; regressões B-40-01 (salvar Identificação) e B-40-02 (dia fechado) |
+| `t11_migracao_v030.py` | **atualização real v0.3.0 → v0.4.0 pelo SW** (esquema v3 → v4) com gorjeta e estorno parcial; cópia automática, backup v3 entra, backup v4 recusado pela v0.3.0, offline |
+| `t12_qa_v040.py` | **QA independente da v0.4.0** (Thiago): 185 casos adversariais sobre horário, edição, bloqueios, comissões, estorno e migração |
 | `lib.py` / `runner.py` | cliente CDP, ambiente efêmero, relato |
 
 ## Resultado dos casos
 
 `PASS`, `FAIL` (reprova), `XFAIL` (falha já registrada como pendência: não reprova, mas fica visível) e `XPASS`
-(pendência que passou a passar: tire a marca `conhecido=`). Pendências atuais: B-08 (editar/remarcar), criar bloqueio,
+(pendência que passou a passar: tire a marca `conhecido=`). Pendências atuais (B-08 e criar bloqueio foram resolvidas na 0.4.0):
 serviço duplicado e NB-01 (cache HTTP quente na atualização do SW).
 
 ## Convenções

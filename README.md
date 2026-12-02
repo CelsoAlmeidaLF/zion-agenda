@@ -2,7 +2,7 @@
 
 Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/agenda`), que é outro produto e tem outras regras.
 
-Versão atual: **v0.3.0**
+Versão atual: **v0.4.0**
 
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`
@@ -15,14 +15,14 @@ Versão atual: **v0.3.0**
 
 ## O que o app faz
 
-- **Agenda do dia em grade**, com uma coluna por profissional, das 8h às 20h. O app não deixa marcar horário que se sobreponha a outro, fora do expediente ou num bloqueio.
-- **Comanda e fechamento:** junta os atendimentos do cliente no dia, aplica desconto e gorjeta e recebe em Pix, dinheiro, crédito, débito ou crédito do cliente. Também dá para fechar "pendente" e receber depois.
+- **Agenda do dia em grade**, com uma coluna por profissional e o horário de funcionamento definido em Configurações (por dia da semana, com almoço e grade de 15, 30 ou 60 min). O app não deixa marcar horário que se sobreponha a outro, fora do expediente, na folga ou almoço fixos do profissional ou num bloqueio. Agendamentos podem ser editados e remarcados; data que já passou é permitida, com confirmação.
+- **Comanda e fechamento:** junta os atendimentos do cliente no dia, aplica desconto e recebe em Pix, dinheiro, crédito, débito ou crédito do cliente. Também dá para fechar "pendente" e receber depois.
 - **Caixa do dia:** valor inicial, entradas, saídas e saldo por forma de pagamento.
-- **Comissões:** percentual por profissional, calculado em centavos, e pagamento das comissões acumuladas.
+- **Comissões:** percentual por profissional, com percentual próprio por serviço, calculado em centavos. É só o percentual sobre o serviço: o ZION não tem gorjeta. Pagamento com valor livre e periodicidade (semanal, quinzenal ou mensal) em Configurações. No estorno, o gestor decide quanto de comissão cada profissional devolve.
 - **Cadastros:** clientes (com histórico e saldo), profissionais e serviços.
 - **Funciona sem internet** depois da primeira abertura.
 
-O que ele **não** tem (diferente da agenda genérica): PIN, permissões por profissional, criptografia dos dados, editar ou remarcar um agendamento já criado, e uso em mais de um aparelho ao mesmo tempo.
+O que ele **não** tem (diferente da agenda genérica): PIN, permissões por profissional, criptografia dos dados, pagamento dividido em várias formas, etapas do atendimento editáveis, e uso em mais de um aparelho ao mesmo tempo.
 
 ---
 
@@ -56,7 +56,6 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 - **Um aparelho por vez.** Não há sincronização: o que é feito num aparelho não aparece em outro.
 - **Espaço:** o navegador reserva cerca de 5 MB para os dados, divididos com outros apps publicados no mesmo endereço (`celsoalmeidalf.github.io`). Num estúdio movimentado, isso pode chegar ao limite com o tempo. Se a gravação falhar, o app desfaz a última alteração e avisa.
 - **Sem senha nem PIN:** quem pegar o aparelho desbloqueado vê e altera tudo.
-- **Agendamento criado não se edita.** Para mudar, é preciso cancelar e marcar de novo (pendência B-08).
 - **Modo demonstração:** dados fictícios só aparecem abrindo o endereço com `?demo=1`. Não use isso com dados reais.
 
 ---

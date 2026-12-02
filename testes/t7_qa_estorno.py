@@ -195,7 +195,7 @@ async def main():
     # ida e volta do backup real: exporta -> restaura -> exporta igual
     r = await p.js("""(async()=>{const a=JSON.stringify(db);const file=new File([JSON.stringify(db,null,2)],'b.json');const dt=new DataTransfer();dt.items.add(file);const i=document.querySelector('#fileIn');i.files=dt.files;i.dispatchEvent(new Event('change'));
       await new Promise(r=>setTimeout(r,400));return {igual:JSON.stringify(db)===a,v:db.v,toast:document.querySelector('#toast').textContent}})()""")
-    T('Q4p', 'exportar (JSON indentado) e restaurar devolve a base identica byte a byte (com estornos)', r['igual'] and r['v']==3, r)
+    T('Q4p', 'exportar (JSON indentado) e restaurar devolve a base identica byte a byte (com estornos)', r['igual'] and r['v']==4, r)
 
     # ------------------------------------------------------------------ Q5: adversariais de interface
     await p.js(SETUP)
@@ -404,6 +404,17 @@ async def main():
     T('Q7g', 'contraste (WCAG AA >= 4.5:1) do selo "Estorno parcial" e da lista de estornos na comanda', ctr.get('selo', 0) >= 4.5 and ctr.get('lista', 0) >= 4.5, ctr)
     await p.foto('qa-estorno-360-comanda.png')
     T('Q7h', 'a comanda nao gera erros de console durante todo o roteiro de interface', not [e for e in p.erros if e and 'favicon' not in e], p.erros[:3])
+
+    # ---- 0.4.0: o gestor decide a comissao devolvida (adversarial: comissao ja paga, zera, passa do recebido, sugestao != escolha)
+    await p.js(SETUP)
+    r = await p.js("""(()=>{window.F=(()=>{const a=criarAgendamento({data:today(),clienteId:'c1',profId:'p1',servicoId:'s1',inicio:540});return fechar({clienteId:'c1',data:today(),desconto:0.01,gorjeta:0.03,forma:'pix'}).id})();
+      const f=byId('fechamentos',F);pagarComissoes('p1','pix');const s0=toC(saldoProf('p1'));const rec=db.comissoes.filter(c=>c.ref==='Fechamento nº '+f.numero&&c.profId==='p1').reduce((s,c)=>s+toC(c.valor),0);
+      estornar(F,{valor:fromC(toC(f.total)/2|0),forma:'pix',motivo:'Gestor zera (comissao ja paga)',comissoes:{p1:0}});const s1=toC(saldoProf('p1'));
+      let rec2='x';try{estornar(F,{valor:0.01,forma:'pix',motivo:'Passa do recebido',comissoes:{p1:fromC(rec+1)}})}catch(e){rec2=e.campo}
+      const resto=toC(saldoEstornavel(f));estornar(F,{valor:fromC(resto),forma:'pix',motivo:'Resto, edita 0,01',comissoes:{p1:0.01}});
+      return {s0,s1,rec,rec2,s2:toC(saldoProf('p1')),st:f.status}})()""")
+    T('Q8a', 'comissao JA PAGA: gestor zera (saldo intacto), tenta passar do recebido (recusado em com-p1) e no resto devolve 0,01 (saldo -0,01); fechamento Estornado',
+      r['s1'] == r['s0'] and r['rec2'] == 'com-p1' and r['s2'] == r['s0'] - 1 and r['st'] == 'estornado', r)
 
 if __name__ == '__main__':
     asyncio.run(main())

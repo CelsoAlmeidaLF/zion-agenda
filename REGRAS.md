@@ -1,13 +1,13 @@
 ---
 tipo: regras-de-negocio
-data: 2026-11-26
-autor: Paulo (Tech Lead)
-status: vigente (v0.3.0), com 2 regras a confirmar
+data: 2026-12-02
+autor: Paulo (Tech Lead); atualizado por João na v0.4.0
+status: vigente (v0.4.0), sem regra a confirmar
 ---
 
-# Regras de negócio — ZION Agenda (v0.3.0)
+# Regras de negócio — ZION Agenda (v0.4.0)
 
-Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-10 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
+Estas são as regras **como o código as aplica hoje** (`app.js`, bloco `/* domínio / regras de negócio */`). A numeração RN-01 a RN-37 é a dos comentários do código e é **própria do ZION**: não corresponde às RN da agenda genérica (`05. STK-CRM-AGENDA`), onde, por exemplo, RN-05 é a grade e comanda e comissão ficam em RN-17 a RN-32.
 
 Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 
@@ -16,9 +16,15 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 ## Agenda
 
 ### RN-01: Expediente
-**Descrição:** um agendamento precisa começar e terminar dentro do expediente, das **08:00 às 20:00** (`EXPEDIENTE`, passo de 15 min).
-**Ação:** fora disso, o agendamento é recusado com a mensagem "Fora do expediente (08:00–20:00)".
-**Exemplos:** 19:30 com serviço de 30 min: aceito (termina 20:00). 19:45 com 30 min: recusado. 07:45: recusado.
+**Descrição:** um agendamento precisa começar e terminar dentro do horário de funcionamento do dia (RN-11). O padrão, que reproduz a v0.3.0, é 08:00 às 20:00 todos os dias.
+**Ação:** fora disso, o agendamento é recusado com "Fora do expediente (<faixas>)" ou, se o dia está fechado, "Fechado neste dia (<dia>)".
+**Exemplos (padrão):** 19:30 com serviço de 30 min: aceito (termina 20:00). 19:45 com 30 min: recusado. 07:45: recusado.
+
+### RN-11: Horário do estúdio e grade  *(decisão do Celso, 02/12/2026)*
+**Descrição:** em Configurações, para cada dia da semana o estúdio é **aberto ou fechado**, com **entrada, almoço (opcional) e fechamento**. Quem atende são as faixas entrada–almoço e almoço–fechamento. O **intervalo da grade** é de **15, 30 ou 60 min** e vale para o início de todo agendamento, bloqueio e almoço.
+**Validação:** horários múltiplos da grade, entrada antes do almoço, almoço antes do fechamento, fechamento até 24:00.
+**Ação:** a grade mostra o almoço e o fora do expediente como indisponível. Se o horário mudar depois e já houver agendamento ou bloqueio fora dele, o item continua visível e editável (a janela da grade se estende para cobri-lo).
+**Exemplo:** segunda 09:00–18:00 com almoço 12:00–13:00 e domingo fechado: segunda às 12:30 é recusado; domingo é recusado com "Fechado neste dia".
 
 ### RN-02: Sem sobreposição para o mesmo profissional
 **Descrição:** no mesmo dia, o mesmo profissional não pode ter dois agendamentos que se sobreponham. Agendamentos **cancelados** não contam.
@@ -26,14 +32,36 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 **Exemplos:** Ana tem 10:00 a 11:00. Um novo agendamento às 10:30 com a Ana é recusado. Às 11:00 é aceito (encostar não é sobrepor). Às 10:30 com outro profissional é aceito. Se o das 10:00 for cancelado, 10:30 passa a ser aceito.
 
 ### RN-03: Bloqueio do profissional
-**Descrição:** um bloqueio (folga, almoço, curso) impede agendamento que o toque, no mesmo dia e profissional.
+**Descrição:** um bloqueio (folga de umas horas, curso, consulta) impede agendamento que o toque, no mesmo dia e profissional. Cria-se, edita-se e remove-se pela tela da agenda ("Bloquear horário").
 **Ação:** recusa com "Profissional bloqueado: <motivo> (<início>–<fim>)".
-**Exceção:** hoje não há tela para criar bloqueio. Eles só chegam por backup ou pelo modo demonstração (pendência `XFAIL` nos testes).
 
-**Complementos da agenda** (no código, sem número):
+### RN-23: Regras do bloqueio
+**Validação:** início e fim no mesmo dia, fim depois do início, motivo de até 60 caracteres (vazio vira "Ausência").
+
+### RN-24: Bloquear horário que já tem cliente marcada  *(decisão do Celso, 02/12/2026)*
+**Descrição:** o app **avisa** e **deixa bloquear**. O primeiro envio só mostra a lista dos atendimentos marcados no intervalo (cliente, serviço, hora); ao confirmar, o bloqueio é gravado e os atendimentos **continuam marcados** (a Fabiane resolve com a cliente). Atendimento cancelado não conta.
+
+### RN-34: Folga e almoço fixos do profissional  *(decisão do Celso, 02/12/2026)*
+**Descrição:** na tela do profissional ficam os **dias de folga da semana** e o **almoço** (início e fim) dele, que se repetem toda semana. Na agenda aparecem como **indisponível** (faixas "Folga" e "Almoço" na coluna dele) e impedem agendamento, como o bloqueio. Bloqueios de um dia continuam existindo, à parte.
+**Validação:** dias de 0 a 6 sem repetição; almoço com início e fim juntos, início antes do fim, múltiplos da grade.
+
+### RN-30: Inativar e reativar profissional
+**Descrição:** o profissional inativo some da agenda e das listas de novo agendamento. Histórico, comissões e extrato continuam, e ele aparece em "Inativos" na Equipe. Antes de inativar, o app lista os atendimentos futuros ainda abertos e pede confirmação; esses atendimentos continuam gravados e podem ser remarcados para outro profissional.
+
+### RN-31: Serviços
+**Descrição:** duração livre de 5 a 720 min, de 5 em 5. Serviço **nunca usado** em agendamento pode ser excluído; serviço **já usado** só pode ser **desativado** (some das opções de novo agendamento; preço e agendamentos antigos ficam) e depois reativado. Excluir um serviço apaga junto as regras de comissão dele (RN-32).
+
+**Complementos da agenda:**
 - A duração e o preço vêm do serviço **no momento de agendar** e ficam gravados no agendamento. Mudar o serviço depois não altera agendamentos antigos.
-- Agendar hoje num horário que já passou pede confirmação.
-- Um agendamento criado não se edita nem se remarca: é preciso cancelar e criar outro (pendência B-08).
+- **Data que já passou é permitida, com confirmação** (RN-22). Hoje num horário que já passou também pede confirmação.
+- **Cliente novo é cadastrado no próprio agendamento, só com nome e celular**; não existe "cliente sem cadastro" (decisão do Celso, 02/12/2026). Se o agendamento der conflito, o cadastro não é criado.
+
+### RN-19 a RN-22: Editar e remarcar
+**Descrição:** um agendamento ainda aberto (não fechado e não cancelado) pode mudar de **data, horário, profissional, serviço e preço**. Duração e preço ficam congelados; mudam só ao trocar o serviço (vale o preço e a duração do novo) ou ao editar o preço à mão (maior que zero, até R$ 1.000.000,00).
+- RN-20: vale conflito, grade e horário de funcionamento, exceto ao mudar só o preço. O próprio item não conflita consigo mesmo.
+- RN-21: mudar data, hora ou profissional de um item **Confirmado** volta para **Marcado** (confirmar de novo com a cliente).
+- RN-22: data passada é permitida, com confirmação na tela.
+Item fechado não se edita (usa-se o estorno); item cancelado também não.
 
 ### RN-04: Status manuais
 **Descrição:** à mão, o status só pode ser trocado entre **Marcado, Confirmado, Em espera, Iniciado, Atrasado e Cancelado**, em qualquer ordem. **Pago** e **Fechado (pendente)** só vêm do fechamento (RN-05).
@@ -49,10 +77,14 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 **Ação:** gera um número sequencial de 6 dígitos (000001, 000002...) e marca os itens como Pago ou Fechado (pendente).
 **Exceções:** sem item aberto, o fechamento é recusado ("Não há itens em aberto nesta comanda"). Um item agendado para o mesmo cliente e dia **depois** do fechamento entra numa comanda nova (outro fechamento).
 
-### RN-06: Desconto, gorjeta e total
-**Descrição:** total = soma dos preços dos itens − desconto + gorjeta. Os cálculos são feitos em centavos inteiros.
-**Validação:** desconto entre R$ 0,00 e o subtotal; gorjeta maior ou igual a zero.
-**Exemplos:** itens de R$ 100,00 e R$ 50,00, desconto de R$ 15,00 e gorjeta de R$ 11,00: total de **R$ 146,00**. Desconto de R$ 151,00 sobre subtotal de R$ 150,00: recusado.
+### RN-06: Desconto e total
+**Descrição:** total = soma dos preços dos itens − desconto. Os cálculos são feitos em centavos inteiros. **Não há gorjeta** (RN-37).
+**Validação:** desconto entre R$ 0,00 e o subtotal.
+**Exemplos:** itens de R$ 100,00 e R$ 50,00 e desconto de R$ 15,00: total de **R$ 135,00**. Desconto de R$ 151,00 sobre subtotal de R$ 150,00: recusado.
+
+### RN-37: O ZION não tem gorjeta  *(decisão do Celso, 02/12/2026)*
+**Descrição:** a tela de fechamento não tem campo de gorjeta e todo fechamento novo grava gorjeta 0. A comissão é **só o % sobre o serviço**; a profissional não recebe mais nada além dela.
+**Histórico:** fechamentos feitos até a v0.3.0 **com gorjeta não são apagados nem recalculados**: a gorjeta aparece só como leitura ("Gorjeta lançada na época"), o total e a comissão lançada ficam como foram, e o estorno desses fechamentos devolve sobre a comissão **efetivamente lançada**. Backup antigo, com gorjeta, continua abrindo.
 
 ### RN-07: Forma de pagamento e fechamento pendente
 **Descrição:** no fechamento, a escolha é entre **pagar agora** ou **deixar pendente**.
@@ -61,15 +93,27 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 **Exemplos:** cliente com saldo de R$ 100,00 e total de R$ 146,00 pago com "crédito do cliente": recusado. Pendente de R$ 146,00: saldo do cliente vai a −R$ 146,00, e volta a zero ao receber.
 
 ### RN-08: Comissão do profissional
-**Descrição:** cada item gera comissão de **percentual do profissional × valor líquido do item**. O líquido é o preço com o desconto distribuído na proporção do preço.
+**Descrição:** cada item gera comissão de **% × valor líquido do item**, e o líquido é o preço com o desconto distribuído na proporção do preço. A comissão é a única coisa que a profissional recebe (RN-37).
+**Qual %:** o da regra "profissional × serviço" (RN-32), se existir; senão o **% padrão do profissional** (RN-33).
 **Arredondamento:** feito sobre o acumulado, para que a soma das comissões do fechamento seja exatamente o arredondamento do total. O centavo que sobra vai para o último item.
-**Exemplo (sem gorjeta):** item A de R$ 100,00 (Ana, 40%) e item B de R$ 50,00 (Bia, 50%), desconto de R$ 15,00. O líquido é R$ 135,00. Ana recebe R$ 36,00 e Bia recebe R$ 22,50.
+**Exemplo:** item A de R$ 100,00 (Ana, 40%) e item B de R$ 50,00 (Bia, 50%), desconto de R$ 15,00. O líquido é R$ 135,00. Ana recebe R$ 36,00 e Bia recebe R$ 22,50.
 
-### RN-09: Crédito do cliente e pagamento de comissões
-**Descrição:**
-- Crédito ou sinal do cliente: valor maior que zero, forma diferente de "crédito do cliente". Entra na conta corrente do cliente e como entrada no caixa.
-- Pagamento de comissões: paga **todo** o saldo de comissões do profissional de uma vez. Lança uma saída no caixa e zera o saldo. Sem saldo, é recusado.
-**Exemplo:** Ana com R$ 41,50 a receber: pagar comissões lança uma saída de R$ 41,50 no caixa e o saldo dela vai a R$ 0,00.
+### RN-32: Comissão por serviço  *(decisão do Celso, 02/12/2026)*
+**Descrição:** na tela do profissional, o gestor define o **% de cada serviço** que ele faz (0 a 100, até 2 casas, uma regra por profissional e serviço). Sem regra, vale o % padrão do profissional. Excluir o serviço apaga as regras dele.
+**Exemplo:** Ana tem 40% padrão e 60% em Corte. Corte de R$ 100,00: R$ 60,00. Mão de R$ 50,00 (sem regra): R$ 20,00.
+
+### RN-33: % congelado no fechamento
+**Descrição:** o % de cada item é gravado no item quando o fechamento é feito. Mudar o % do profissional ou a regra depois **não altera** fechamentos já feitos. Itens de fechamentos antigos (sem % gravado) seguem como foram lançados.
+
+### RN-09: Crédito do cliente
+**Descrição:** crédito ou sinal do cliente: valor maior que zero, forma diferente de "crédito do cliente". Entra na conta corrente do cliente e como entrada no caixa.
+
+### RN-35: Pagamento de comissões  *(decisão do Celso, 02/12/2026)*
+**Descrição:** o gestor digita **qualquer valor** (de R$ 0,01 até R$ 1.000.000.000,00), com forma (Pix, dinheiro, crédito ou débito) e observação opcional (até 200). O campo já vem com o saldo. Lança uma saída no caixa e um lançamento negativo no extrato do profissional. Pagar **mais** que o saldo é adiantamento: o saldo fica negativo e é descontado das próximas comissões.
+**Exemplo:** Ana com R$ 60,00 a receber. Pagar R$ 20,00: saldo R$ 40,00. Pagar R$ 100,00 com saldo de R$ 40,00: saldo −R$ 60,00.
+
+### RN-36: Periodicidade das comissões  *(decisão do Celso, 02/12/2026)*
+**Descrição:** em Configurações, **semanal** (segunda a domingo), **quinzenal** (dias 1–15 e 16–fim do mês) ou **mensal** (padrão). A tela do profissional mostra o **saldo do período** (comissão gerada dentro dele, contando estornos; pagamentos não entram), o saldo total e o **vencimento** (último dia do período). O período só organiza a tela: não trava nem calcula pagamento, o valor continua livre (RN-35).
 
 ### RN-10: Estorno de fechamento
 **Descrição:** o gestor pode devolver ao cliente o valor de um fechamento **pago**, no todo ou em parte, com o valor editável.
@@ -79,39 +123,11 @@ Mudou uma regra no código? Atualize este arquivo no mesmo commit.
 - **Como devolver:** Pix, dinheiro, crédito ou débito lançam uma **saída** no caixa do dia do estorno (categoria "Estorno", título "Estorno do fechamento nº X", motivo na descrição). **Crédito do cliente** não mexe no caixa: lança o valor como crédito positivo na conta corrente do cliente. A forma original do fechamento vem pré-selecionada, mas pode ser trocada.
 - **Registro:** cada estorno fica no fechamento (`estornos`: data, hora, valor, forma, motivo e quem fez). Quando a soma chega ao total, o fechamento passa a **Estornado**. Os agendamentos **mantêm o status** (o atendimento aconteceu). A comanda mostra "Estornado" ou "Estorno parcial R$ X".
 - **Confirmação:** o app pede uma confirmação final antes de gravar. O estorno não pode ser desfeito.
-- **Comissão [A CONFIRMAR com o Celso]:** cada profissional **devolve na mesma proporção** do estorno (valor estornado ÷ total do fechamento) sobre a comissão que recebeu naquele fechamento, gorjeta inclusa, como lançamento negativo. Contas em centavos com arredondamento acumulado (o resto cai no último), como na RN-08. No estorno que zera o fechamento, cada profissional devolve **exatamente** o que ainda falta, então a soma dos estornos parciais nunca perde centavo. **Vale mesmo se a comissão já foi paga:** o saldo do profissional fica **negativo** e é descontado no próximo pagamento.
-**Exemplo:** fechamento de R$ 146,00 pago no Pix, com Ana recebendo R$ 41,50 e Bia R$ 28,00 de comissão. Estorno parcial de R$ 73,00 (metade): saída de R$ 73,00 no caixa; Ana devolve R$ 20,75 e Bia R$ 14,00. Estorno dos outros R$ 73,00: fechamento vira "Estornado" e as comissões voltam a zero.
+- **Comissão, decisão do gestor** *(Celso, 02/12/2026)*: no diálogo, depois do valor e da forma, aparece para cada profissional quanto de comissão devolver. O app **sugere o proporcional** (valor estornado ÷ total do fechamento sobre a comissão **efetivamente lançada**, arredondamento acumulado; no estorno que zera o fechamento a sugestão é o que ainda falta). O gestor **aceita, muda ou toca em "Não devolver"** (0 até o que ainda não foi devolvido daquele profissional). Cada estorno guarda quanto de comissão foi devolvido por profissional.
+- **Comissão já paga:** se o valor a devolver passa do saldo do profissional, o app **avisa antes de confirmar** (ex.: "O saldo da Ana ficará negativo em R$ 12,00 e será descontado no próximo pagamento") e o gestor confirma ou zera.
+**Exemplo:** fechamento de R$ 135,00 pago no Pix, com Ana recebendo R$ 36,00 e Bia R$ 22,50. Estorno de R$ 67,50 (metade): saída de R$ 67,50 no caixa e sugestão de Ana devolver R$ 18,00 e Bia R$ 11,25; o gestor aceita a Ana e toca em "Não devolver" na Bia. Estorno do resto: fechamento "Estornado"; a sugestão de cada uma é o que ainda falta.
 
 > Observação: o comentário do código agrupa "RN-05..09" num bloco só (fechamento, pagamento, comissão). A divisão de RN-05 a RN-09 acima é a leitura deste documento sobre esse bloco. Se o código ganhar comentários por regra, eles devem seguir esta numeração.
-
----
-
-## Comissão no estorno  [A CONFIRMAR com o Celso]
-
-**Como está hoje (v0.3.0):** o estorno devolve comissão **proporcionalmente** (RN-10), inclusive a parte vinda da gorjeta, e **mesmo que a comissão já tenha sido paga** (o saldo do profissional fica negativo e desconta no próximo pagamento).
-
-**Perguntas para o Celso:**
-1. Em estorno parcial, a comissão deve mesmo ser proporcional, ou só o estorno total tira comissão?
-2. Se a comissão já foi paga, o saldo negativo no próximo pagamento é o desejado, ou o ZION deve só avisar?
-3. A parte da gorjeta também deve ser devolvida pelo profissional?
-
-Até a resposta, **não altere** esta regra no código.
-
----
-
-## Gorjeta na comissão  [A CONFIRMAR com a Fabiane/Celso]
-
-**Como está hoje (v0.3.0):** a gorjeta do fechamento é **rateada em partes iguais entre os itens**, e cada parte **entra na comissão** do profissional daquele item. O centavo que sobra vai para o último item.
-
-**Exemplo:** o fechamento da RN-08 com gorjeta de R$ 11,00 (2 itens, R$ 5,50 cada). Ana: R$ 36,00 + R$ 5,50 = **R$ 41,50**. Bia: R$ 22,50 + R$ 5,50 = **R$ 28,00**. O cliente paga R$ 146,00.
-
-**Por que está marcada:** a agenda genérica faz diferente (RN-21 e RN-28 de lá). Nela, a gorjeta fica fora da base de comissão e vai **inteira para o profissional indicado**. No ZION, a gorjeta é dividida por item e não pergunta para quem é. O comentário em `app.js` registra: "A gorjeta continuar entrando na comissão é regra vigente (decisão pendente do Celso): não alterada aqui."
-
-**Perguntas para a Fabiane:**
-1. A gorjeta é de quem atendeu ou é dividida entre todos os que atenderam o cliente naquele dia?
-2. A gorjeta deve aparecer junto com a comissão ou separada no extrato do profissional?
-
-Até a resposta, **não altere** esta regra no código.
 
 ---
 

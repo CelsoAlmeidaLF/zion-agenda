@@ -104,11 +104,11 @@ async def main():
     await shot(p,'agenda-390-chip-off.png')
     # T-06 / U-29 landscape
     await size(p,844,390); await p.js("renderSafe()"); await asyncio.sleep(0.3)
-    r=await p.js("({hh:hourPx(),colh:document.querySelector('.ag-col').getBoundingClientRect().height,H:(EXPEDIENTE.fim-EXPEDIENTE.inicio)/60*hourPx(),ag:document.querySelector('#agendaScroll').getBoundingClientRect().height})")
+    r=await p.js("({hh:hourPx(),colh:document.querySelector('.ag-col').getBoundingClientRect().height,H:(()=>{const j=janelaDoDia(today());return (j.fim-j.ini)/60*hourPx()})(),ag:document.querySelector('#agendaScroll').getBoundingClientRect().height})")
     T('T-06','altura da coluna = horas x --h-hour (deitado 56px)',r['hh']==56 and abs(r['colh']-r['H'])<1,r)
     T('U-29','celular deitado: grade com >= 250px de altura util',r['ag']>=250,r)
     await size(p,360,740); await p.js("renderSafe()"); await asyncio.sleep(0.3)
-    r=await p.js("({hh:hourPx(),colh:document.querySelector('.ag-col').getBoundingClientRect().height,H:(EXPEDIENTE.fim-EXPEDIENTE.inicio)/60*hourPx(),sw:document.documentElement.scrollWidth})")
+    r=await p.js("({hh:hourPx(),colh:document.querySelector('.ag-col').getBoundingClientRect().height,H:(()=>{const j=janelaDoDia(today());return (j.fim-j.ini)/60*hourPx()})(),sw:document.documentElement.scrollWidth})")
     T('T-06b','360px: coluna acompanha 60px/h e sem rolagem horizontal da pagina',abs(r['colh']-r['H'])<1 and r['sw']<=360,r)
     
 if __name__ == '__main__':

@@ -107,7 +107,7 @@ async def main():
     casos = [(40, 50, [33.33, 10.01, 0.01, 106.71]), (37, 41, [0.01, 0.01, 150.04]), (33, 66, [50, 100.05, 0.01])]
     for i, (c1, c2, parts) in enumerate(casos):
         g = f"""(()=>{{db.profissionais[0].comissao={c1};db.profissionais[1].comissao={c2};
-          const id=__novoFech({{h:{700+30*i},desc:0.01,gorj:0.07}});const f=byId('fechamentos',id);
+          const id=__novoFech({{h:{705+30*i},desc:0.01,gorj:0.07}});const f=byId('fechamentos',id);
           const rec={{}};db.comissoes.filter(c=>c.ref==='Fechamento nº '+f.numero).forEach(c=>rec[c.profId]=(rec[c.profId]||0)+toC(c.valor));
           const passos=[];for(const v of {json.dumps(parts)}){{const antes=db.comissoes.length;estornar(id,{{valor:v,forma:'pix',motivo:'Parcial {i}'}});
             const p={{}};db.comissoes.slice(antes).forEach(c=>p[c.profId]=(p[c.profId]||0)-toC(c.valor));passos.push(p)}}
@@ -143,10 +143,10 @@ async def main():
     antigo['v'] = 2
     for f in antigo['fechamentos']: f.pop('estornos', None)
     r = await importa(json.dumps(antigo))
-    T('E20a', 'backup antigo v2 (fechamento sem `estornos`) importa normalmente, migra para v3 com lista vazia', 'restaurado' in r['toast'].lower() and r['v']==3 and r['n']==1 and r['estornos']==[[]], r)
+    T('E20a', 'backup antigo v2 (fechamento sem `estornos`) importa normalmente, migra para v3 com lista vazia', 'restaurado' in r['toast'].lower() and r['v']==4 and r['n']==1 and r['estornos']==[[]], r)
     antigo['v'] = 1; antigo.pop('config', None)
     r = await importa(json.dumps(antigo))
-    T('E20b', 'backup antigo v1 (sem config nem estornos) importa e chega a v3', 'restaurado' in r['toast'].lower() and r['v']==3 and r['estornos']==[[]], r)
+    T('E20b', 'backup antigo v1 (sem config nem estornos) importa e chega a v3', 'restaurado' in r['toast'].lower() and r['v']==4 and r['estornos']==[[]], r)
     # backup v3 com estornos faz ida e volta sem perda
     await p.js("estornar(db.fechamentos[0].id,{valor:20,forma:'pix',motivo:'Ida e volta'})")
     exportado = await p.js("JSON.stringify(db)")
@@ -266,7 +266,92 @@ async def main():
     # persistencia: recarregar mantem estornos
     await p.cmd('Page.reload'); await asyncio.sleep(1.2)
     r = await p.js("({ok:typeof db!=='undefined'&&!locked,n:db.fechamentos.map(f=>f.estornos.length),v:db.v})")
-    T('E40', 'depois do F5 os estornos continuam gravados (esquema v3) e o app abre sem tela de recuperacao', r['ok'] and r['n'][0]==2 and r['v']==3, r)
+    T('E40', 'depois do F5 os estornos continuam gravados (esquema v3) e o app abre sem tela de recuperacao', r['ok'] and r['n'][0]==2 and r['v']==4, r)
+
+    # ===== RN-10 revisada (0.4.0): o gestor decide a comissao devolvida por profissional; o proporcional e so a sugestao =====
+    await p.js(SETUP)
+    F = await p.js("(()=>{window.F=__novoFech();return F})()")   # 146,00: Ana 41,50 e Bia 28,00
+    r = await p.js("(()=>{const f=byId('fechamentos',F);const pl=planejarEstorno(F,{valor:73,forma:'pix',motivo:'Metade do fechamento'});return pl.comissoes.map(c=>[c.profId,c.recC,c.faltaC,c.sugC,c.escolhidoC])})()")
+    T('E50', 'sem escolha do gestor, o plano traz a sugestao proporcional (metade: Ana 20,75 e Bia 14,00) como valor a gravar', r == [['p1', 4150, 4150, 2075, 2075], ['p2', 2800, 2800, 1400, 1400]], r)
+    r = await tenta("estornar(F,{valor:73,forma:'pix',motivo:'Gestor nao quer devolver',comissoes:{p1:0,p2:0}})")
+    r2 = await p.js("({neg:db.comissoes.filter(c=>c.valor<0).length,saldo1:saldoProf('p1'),saldo2:saldoProf('p2'),e:byId('fechamentos',F).estornos[0].comissoes})")
+    T('E51', 'gestor zera as duas comissoes: estorno gravado (caixa sai 73,00) e NENHUM lancamento negativo de comissao; saldos intactos; registro do estorno sem comissao', r['ok'] and r2['neg'] == 0 and r2['saldo1'] == 41.5 and r2['saldo2'] == 28 and r2['e'] == [], (r, r2))
+    r = await tenta("estornar(F,{valor:73,forma:'dinheiro',motivo:'Resto: gestor edita Ana',comissoes:{p1:10,p2:28}})")
+    r2 = await p.js("({s1:saldoProf('p1'),s2:saldoProf('p2'),st:byId('fechamentos',F).status,e:byId('fechamentos',F).estornos[1].comissoes})")
+    T('E52', 'gestor edita para valor parcial no estorno que zera o fechamento: Ana devolve 10,00 (fica 31,50), Bia 28,00 (zera); fica Estornado; o registro guarda o escolhido',
+      r['ok'] and r2['s1'] == 31.5 and r2['s2'] == 0 and r2['st'] == 'estornado' and r2['e'] == [{'profId': 'p1', 'valor': 10}, {'profId': 'p2', 'valor': 28}], (r, r2))
+    # parciais sucessivos nunca passam da comissao recebida
+    F2 = await p.js("(()=>{window.F2=__novoFech({h:660});return F2})()")
+    await p.js("estornar(F2,{valor:40,forma:'pix',motivo:'Primeiro parcial',comissoes:{p1:30,p2:20}})")
+    r = await tenta("estornar(F2,{valor:40,forma:'pix',motivo:'Segundo parcial',comissoes:{p1:11.51}})")
+    T('E53a', 'segundo parcial: Ana ja devolveu 30,00 de 41,50; pedir 11,51 (passa de 11,50 que falta) e recusado, nada muda', not r['ok'] and r['campo'] == 'com-p1' and 'passa' in r['msg'] and r['igual'], r)
+    r = await tenta("estornar(F2,{valor:40,forma:'pix',motivo:'Segundo parcial',comissoes:{p1:11.5,p2:8}})")
+    T('E53b', 'o que falta (11,50) e aceito; Bia devolve 8,00 (soma 28,00 = o que recebeu)', r['ok'] and await p.js(com('F2')) == {'p1': 0, 'p2': 0}, r)
+    r = await tenta("estornar(F2,{valor:66,forma:'pix',motivo:'Terceiro parcial (resto)',comissoes:{p1:0.01}})")
+    T('E53c', 'depois de devolver tudo, qualquer valor a mais (0,01) e recusado: nunca passa do total da comissao', not r['ok'] and 'passa' in r['msg'] and r['igual'], r)
+    r = await tenta("estornar(F2,{valor:66,forma:'pix',motivo:'Terceiro parcial (resto)'})")
+    T('E53d', 'sem escolha, a sugestao do estorno que zera nao devolve nada alem do que falta (0): fechamento Estornado, saldos 0', r['ok'] and await p.js("byId('fechamentos',F2).status") == 'estornado' and await p.js(com('F2')) == {'p1': 0, 'p2': 0}, r)
+    # valores invalidos
+    F3 = await p.js("(()=>{window.F3=__novoFech({h:720});return F3})()")
+    for nome, cs, campo in [('negativo', "{p1:-0.01}", 'com-p1'), ('NaN', "{p1:NaN}", 'com-p1'), ('texto', "{p1:'10'}", 'com-p1'), ('Infinity', "{p1:Infinity}", 'com-p1'), ('profissional que nao recebeu', "{zz:1}", 'comissoes'), ('lista', "[1]", 'comissoes')]:
+        r = await tenta(f"estornar(F3,{{valor:10,forma:'pix',motivo:'Teste invalido',comissoes:{cs}}})")
+        T('E54', f'comissao a devolver invalida ({nome}) recusada sem gravar nada', not r['ok'] and r['campo'] == campo and r['igual'], r)
+    # centavos: 150 cenarios aleatorios; o gestor escolhe qualquer valor entre 0 e o que falta; devolvido por profissional <= recebido, caixa e comissao fecham em centavos
+    r = await p.js("""(()=>{let ruins=[],n=0;const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+      for(let k=0;k<150;k++){db.comissoes=[];db.movimentos=[];db.fechamentos=[];db.agendamentos=[];db.contaCliente=[];
+        db.profissionais[0].comissao=rnd(0,100);db.profissionais[1].comissao=rnd(0,100);
+        const pa=rnd(100,9999)/100,pb=rnd(100,9999)/100;db.servicos[0].preco=pa;db.servicos[1].preco=pb;
+        criarAgendamento({data:today(),clienteId:'c1',profId:'p1',servicoId:'s1',inicio:540});criarAgendamento({data:today(),clienteId:'c1',profId:'p2',servicoId:'s2',inicio:540});
+        const f=fechar({clienteId:'c1',data:today(),desconto:rnd(0,50)/100,gorjeta:rnd(0,300)/100,forma:'pix'});
+        const rec={};db.comissoes.forEach(c=>{rec[c.profId]=(rec[c.profId]||0)+toC(c.valor)});
+        let guard=0;while(f.status==='pago'&&guard++<8){const saldo=toC(saldoEstornavel(f));const v=Math.random()<0.4?saldo:rnd(1,saldo);
+          const pl=comissaoEstorno(f,v);const com={};for(const c of pl){const m=Math.random();com[c.profId]=fromC(m<0.25?0:m<0.5?c.sugC:m<0.6?c.faltaC:rnd(0,c.faltaC))}
+          try{estornar(f.id,{valor:fromC(v),forma:'pix',motivo:'Aleatorio '+k,comissoes:com});n++}catch(e){ruins.push(['lancou',k,e.message]);break}}
+        const dev={};db.comissoes.filter(c=>c.valor<0).forEach(c=>{dev[c.profId]=(dev[c.profId]||0)-toC(c.valor)});
+        for(const pid of Object.keys(rec)){if((dev[pid]||0)>rec[pid])ruins.push(['passou',k,pid,rec[pid],dev[pid]])}
+        const e=byId('fechamentos',f.id);const sumReg={};e.estornos.forEach(x=>x.comissoes.forEach(c=>{sumReg[c.profId]=(sumReg[c.profId]||0)+toC(c.valor)}));
+        for(const pid of Object.keys(dev)){if(dev[pid]!==(sumReg[pid]||0))ruins.push(['registro',k,pid,dev[pid],sumReg[pid]])}
+        const cx=db.movimentos.filter(m=>m.cat==='Estorno').reduce((s,m)=>s+toC(m.valor),0);const tot=toC(e.estornos.reduce((s,x)=>s+x.valor,0));
+        if(cx!==tot)ruins.push(['caixa',k,cx,tot]);
+        try{validarDb(JSON.parse(JSON.stringify(db)))}catch(x){ruins.push(['valida',k,x.message])}}
+      return {ruins:ruins.slice(0,3),n}})()""")
+    T('E55', f'150 cenarios aleatorios (centavos, gestor escolhe de 0 ao que falta, parciais sucessivos): nunca passa do recebido, o registro do estorno bate com o lancamento, o caixa fecha e o banco continua valido ({r["n"]} estornos)', not r['ruins'] and r['n'] > 150, r)
+
+    # dialogo: campos por profissional, atalhos, aviso de comissao ja paga
+    await p.js(SETUP)
+    F = await p.js("(()=>{window.F=__novoFech();pagarComissoes('p1','pix');return F})()")   # a comissao da Ana (41,50) ja foi paga
+    await p.js("location.hash='#/comanda/c1/'+today();render();1"); await asyncio.sleep(0.4)
+    await p.js("document.querySelector('[data-act=estornar]').click()"); await asyncio.sleep(0.3)
+    r = await p.js("({campos:[...dlg.querySelectorAll('.est-com input')].map(i=>[i.name,i.value]),av:[...dlg.querySelectorAll('.est-com-aviso')].map(a=>a.textContent),bot:[...dlg.querySelectorAll('.est-com .link')].map(b=>b.textContent.trim())})")
+    T('E56', 'dialogo mostra Ana e Bia com a comissao sugerida (total do fechamento: 41,50 e 28,00) e os atalhos Proporcional e Não devolver',
+      r['campos'] == [['com-p1', '41,50'], ['com-p2', '28,00']] and r['bot'] == ['Proporcional', 'Não devolver', 'Proporcional', 'Não devolver'], r)
+    T('E57', 'comissao ja paga da Ana: aviso "o saldo de Ana ficara negativo em R$ 41,50 e sera descontado no proximo pagamento"; Bia (nao paga) mostra o saldo depois',
+      'Comissão já paga' in r['av'][0] and 'negativo em R$ 41,50' in r['av'][0] and 'próximo pagamento' in r['av'][0] and 'Saldo de Bia depois: R$ 0,00' in r['av'][1], r)
+    await p.js("(()=>{const i=dlg.querySelector('[name=valor]');i.value='73';i.dispatchEvent(new Event('input',{bubbles:true}))})()")
+    r = await p.js("[...dlg.querySelectorAll('.est-com input')].map(i=>i.value)")
+    T('E58', 'mudar o valor do estorno (73,00) atualiza a sugestao proporcional (20,75 e 14,00)', r == ['20,75', '14,00'], r)
+    await p.js("dlg.querySelector('[data-act=est-com-zero][data-prof=p2]').click()")
+    r = await p.js("({v:dlg.querySelector('[name=com-p2]').value,av:dlg.querySelectorAll('.est-com-aviso')[1].textContent})")
+    T('E59', 'atalho "Não devolver" zera a Bia e avisa que ela nao devolve comissao', r['v'] == '0,00' and 'não devolve' in r['av'], r)
+    await p.js("(()=>{const i=dlg.querySelector('[name=valor]');i.value='80';i.dispatchEvent(new Event('input',{bubbles:true}))})()")
+    r = await p.js("({p2:dlg.querySelector('[name=com-p2]').value,p1:dlg.querySelector('[name=com-p1]').value})")
+    T('E60', 'o campo que o gestor mexeu (Bia = 0,00) nao e sobrescrito quando o valor muda; o da Ana (nao mexido) acompanha a sugestao', r['p2'] == '0,00' and r['p1'] != '20,75', r)
+    await p.js("dlg.querySelector('[data-act=est-com-prop][data-prof=p2]').click()")
+    r = await p.js("dlg.querySelector('[name=com-p2]').value")
+    T('E61', 'atalho "Proporcional" volta a sugestao (15,34 para 80,00 de 146,00)', r == '15,34', r)
+    await p.js("(()=>{const i=dlg.querySelector('[name=com-p1]');i.value='99';i.dispatchEvent(new Event('input',{bubbles:true}));const m=dlg.querySelector('[name=motivo]');m.value='Cliente pediu'})()")
+    r = await p.js("dlg.querySelectorAll('.est-com-aviso')[0].textContent")
+    T('E62', 'valor acima do que falta (99,00 de 41,50) mostra "Passa do máximo"', 'Passa do máximo em R$ 57,50' in r, r)
+    await p.js("dlg.querySelector('form').requestSubmit()"); await asyncio.sleep(0.3)
+    r = await p.js("({open:dlg.open,err:dlg.querySelector('.err').textContent,foco:document.activeElement.name,n:db.fechamentos[0].estornos.length})")
+    T('E63', 'enviar com comissao acima do maximo: recusado com foco no campo da Ana, nada gravado', r['open'] and 'passa' in r['err'] and r['foco'] == 'com-p1' and r['n'] == 0, r)
+    await p.js("(()=>{const i=dlg.querySelector('[name=com-p1]');i.value='10,00';i.dispatchEvent(new Event('input',{bubbles:true}))})()")
+    await p.js("dlg.querySelector('form').requestSubmit()"); await asyncio.sleep(0.3)
+    painel = await p.js("document.querySelector('#eConfirma').innerText")
+    T('E64', 'passo de confirmacao lista a comissao escolhida (Ana R$ 10,00; Bia segue a sugestao)', 'Ana: R$ 10,00' in painel and 'Bia: R$ 15,34' in painel, painel)
+    await p.js("dlg.querySelector('form').requestSubmit()"); await asyncio.sleep(0.4)
+    r = await p.js("({e:db.fechamentos[0].estornos[0],s1:saldoProf('p1'),s2:saldoProf('p2')})")
+    T('E65', 'confirmado: grava o que o gestor escolheu (Ana 10,00 -> saldo -10,00 por ja estar paga; Bia 15,34 -> 12,66)', r['e']['comissoes'] == [{'profId': 'p1', 'valor': 10}, {'profId': 'p2', 'valor': 15.34}] and r['s1'] == -10 and abs(r['s2'] - 12.66) < 1e-9, r)
 
 if __name__ == '__main__':
     asyncio.run(main())

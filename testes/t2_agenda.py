@@ -86,7 +86,7 @@ async def main():
     ontem = await p.js("addDays(today(),-1)")
     await p.js("location.hash='#/agenda'"); await asyncio.sleep(0.2)
     await p.js("document.querySelector('[data-act=new-ag]').click()")
-    r = await dlg_submit(p, {'cliente':cid,'prof':pid,'servico':sid,'data':ontem,'inicio':'600','status':'marcado'}); T('Z04h','agendar em data passada recusado', r['open'] and 'passada' in r['err'], r)
+    r = await dlg_submit(p, {'cliente':cid,'prof':pid,'servico':sid,'data':ontem,'inicio':'600','status':'marcado'}); T('Z04h','agendar em data passada e PERMITIDO (0.4.0; a tela pede confirmacao)', not r['open'] and 'Agendado' in r['toast'], r)
     await p.js("closeDlg()")
     # hoje, horario ja passado
     h = await p.js("nowMin()")
@@ -97,7 +97,7 @@ async def main():
         await p.js("closeDlg()")
     # --- editar/remarcar
     ui = await p.js(f"(()=>{{location.hash='#/comanda/{cid}/{amanha}';render();return [...document.querySelectorAll('#view [data-act]')].map(e=>e.dataset.act)}})()")
-    T('Z05a','existe acao de editar/remarcar agendamento', any('edit-ag' in a or 'remarc' in a for a in ui), f'acoes na comanda: {sorted(set(ui))}', conhecido='B-08')
+    T('Z05a','existe acao de editar/remarcar agendamento', any('edit-ag' in a or 'remarc' in a for a in ui), f'acoes na comanda: {sorted(set(ui))}')
     # cancelar
     aid = await p.js("db.agendamentos.find(a=>a.inicio==600).id")
     await p.js(f"mudarStatus('{aid}','cancelado');save()")
@@ -110,7 +110,8 @@ async def main():
     await p.js("document.querySelector('[data-act=del-ag]').click()"); await asyncio.sleep(0.1)
     T('Z05c','excluir item da comanda', await p.js("db.agendamentos.length")==n1-1)
     # bloqueio: criar via UI?
-    T('Z05d','existe acao de criar bloqueio de agenda', await p.js("document.documentElement.innerHTML.includes('new-blk')"), 'so existe remover (del-blk); nada cria db.bloqueios', conhecido='bloqueio-sem-criacao')
+    await p.js("location.hash='#/agenda';render()")
+    T('Z05d','existe acao de criar bloqueio de agenda', await p.js("document.documentElement.innerHTML.includes('new-blk')"), 'sem botao Bloquear horario na agenda')
     # --- fechamento / comissao centavos
     await p.js("""(()=>{db.agendamentos=[];db.fechamentos=[];db.movimentos=[];db.comissoes=[];db.contaCliente=[];const pr=db.profissionais[0];pr.comissao=40;const d=today();
       for(const h of [540,600,660]) db.agendamentos.push({id:uid(),data:d,clienteId:db.clientes[0].id,profId:pr.id,servicoId:db.servicos[0].id,inicio:h,duracao:30,preco:33.33,status:'marcado',obs:''});
