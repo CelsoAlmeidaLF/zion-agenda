@@ -41,7 +41,9 @@ async def main():
     # --- profissional + servico
     await p.js("location.hash='#/equipe'"); await asyncio.sleep(0.2)
     await p.js("document.querySelector('[data-act=new-prof]').click()")
-    r = await dlg_submit(p, {'nome':'Ana Prof','area':'Manicure','comissao':'40','atende':'1'}); T('Z03a','profissional criado', not r['open'], r)
+    r = await dlg_submit(p, {'nome':'Ana Prof','comissao':'40','atende':'1'})   # v0.5.0 (RN-47): sem Area; sem servico marcado o 1o envio avisa e o 2o salva
+    T('Z03a0','profissional novo sem servico: o 1o envio avisa "Sem servicos" e nao salva', r['open'] and await p.js("dlg.querySelector('#dlgAviso').textContent.includes('Sem serviços')") and await p.js("db.profissionais.length")==0, r)
+    r = await dlg_submit(p, {}); T('Z03a','profissional criado', not r['open'], r)
     r = await p.js("db.profissionais.length"); 
     await p.js("location.hash='#/servicos'"); await asyncio.sleep(0.2)
     await p.js("document.querySelector('[data-act=new-serv]').click()")

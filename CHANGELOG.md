@@ -3,7 +3,25 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
-## [0.5.0] — 2026-12-02 (partes 1 e 2)
+## [0.5.0] — 2026-12-02 (partes 1 e 2, mais a rodada do cadastro do profissional)
+
+### Rodada do cadastro do profissional (João, 02/12/2026, RN-47)
+
+Pedido do Celso, como usuário da agenda.
+
+**Serviços no lugar de Área**
+- O cadastro do profissional não tem mais o campo **Área**. No lugar, **Serviços que faz**: chips dos serviços ativos por categoria; com mais de 6 serviços, **filtro por nome, Marcar todos e Limpar** (agem só sobre os listados) e contador "N de M marcados".
+- É o mesmo vínculo de **Quem executa** do serviço, nos dois sentidos, gravado com o profissional numa só transação (`tx`): falhou, nada muda. **Serviço desativado** em que ele já está continua vinculado ao salvar, e o cadastro avisa.
+- Lista da Equipe, ficha do profissional: no lugar da área, até 2 serviços e "+N", ou "Nenhum serviço" em tom discreto. Agendamento e edição: a seleção de profissional mostra só o nome.
+- **Sem serviço, o profissional não é oferecido ao agendar** (a seleção do novo agendamento lista só quem tem serviço ativo). Salvar sem nenhum serviço mostra o aviso "Sem serviços, ele não aparece ao agendar", com "Salvar mesmo assim".
+- O campo `area` segue nos dados e no validador (backups antigos abrem), sem ser editado nem exibido; profissional novo grava `area` vazia. **Sem migração: esquema segue v5.** O anel do avatar nunca dependeu da área no código (usa `anel`, que no cadastro novo recebe a cor escolhida); só o `design-tokens.md` dizia "por área" e foi corrigido.
+
+**Almoço com horários da grade**
+- Início e fim do almoço são seleções com os horários da grade de Configurações (passo de 15, 30 ou 60 min, do menor horário de entrada ao maior de fechamento dos dias abertos) e **Sem almoço**. Profissional novo vem com o almoço do estúdio. Almoço salvo fora da grade aparece como "(fora da grade)" e é preservado. Validações de múltiplo do passo (para valor novo) e de fim depois do início continuam. Não sobrou horário digitado livre no cadastro (a folga já era por dia da semana).
+
+**Texto (B-50-04):** o card "Instalar o app" diz "…com menos risco de o navegador apagar os dados".
+
+**Testes:** `testes/t16_prof_v050.py` (119 casos, 360 e 1440 px). Ajustado `t2_agenda.py` (cadastro sem Área e com o aviso de "sem serviços"), sem perder o que ele verifica.
 
 Decisão do Celso de 02/12/2026: Configurações reúne Backup (exportar e importar), Instalação do app, Sobre o app e Privacidade e Segurança. A parte 1 (João) fez a estrutura; a parte 2 (Pedro) entregou o bloqueio do app e o backup com senha, descritos logo abaixo.
 

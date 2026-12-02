@@ -88,6 +88,8 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 - **Pagamento de comissões:** semanal, quinzenal ou mensal. A tela de comissões mostra o saldo do período e o vencimento. O valor que você paga continua livre (pode pagar menos ou mais que o saldo).
 
 **Na tela de cada profissional:**
+- **Serviços que faz** (no lugar da antiga Área): marque os serviços que ele ou ela executa. É o mesmo vínculo de "Quem executa" no cadastro do serviço: marcar de um lado vale do outro. Com muitos serviços, use o filtro e **Marcar todos**. **Sem nenhum serviço marcado, o profissional não aparece ao agendar** (o app avisa, mas deixa salvar). Serviços desativados em que ele já estava continuam vinculados. Na Equipe e na ficha aparecem até 2 serviços e "+N".
+- **Almoço:** escolha o início e o fim entre os horários da grade (o intervalo de Configurações) ou **Sem almoço**. Profissional novo já vem com o almoço do estúdio, e você pode mudar. Se a grade mudar e o almoço salvo ficar fora dela, ele continua lá marcado como "(fora da grade)" até você escolher outro.
 - **Folga e almoço fixos:** aparecem na agenda como indisponível e não deixam marcar. Para uma folga de um dia só, use **Bloquear horário** na agenda. Se já houver cliente marcada nesse horário, o app avisa, lista as clientes e deixa bloquear.
 - **Comissão por serviço:** defina o percentual de cada serviço que ela faz. Sem percentual próprio vale o percentual padrão dela. **A comissão é a única coisa que a profissional recebe: o ZION não tem gorjeta.** Fechamentos antigos que tinham gorjeta continuam como estavam, só para consulta.
 

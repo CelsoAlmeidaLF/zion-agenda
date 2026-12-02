@@ -91,7 +91,7 @@ Tokens escurecidos para passar 4,5:1 sobre branco: texto muted #646870, placehol
 | Sueli Andrade (Manicure) | `#d08a3a` / `#a85a6e` | — | — |
 | Recepção | `#b39a3e` | — | — |
 
-Regra: anel = `box-shadow: 0 0 0 2.5px <anel>` sobre borda branca de 2 px. Anel por **área** (Manicure = teal, Cabelos = verde, Estética = roxo, Gerência = azul).
+Regra: anel = `box-shadow: 0 0 0 2.5px <anel>` sobre borda branca de 2 px. O anel é o campo `anel` do profissional; no cadastro novo recebe **a cor escolhida para o avatar** (desde a v0.5.0 não há mais área no cadastro, RN-47). A tabela acima é só a paleta do exemplo (demo).
 
 ### 2.6 Financeiro
 
@@ -210,7 +210,7 @@ Escala observada (px): **4 · 6 · 8 · 10 · 12 · 14 · 16 · 18 · 20 · 22 �
 | `--shadow-fab` | `0 8px 20px -6px rgba(28,111,209,.6)` | FAB |
 | `--shadow-drawer` | `6px 0 24px rgba(0,0,0,.18)` | Menu lateral |
 | `--shadow-chip` | `0 1px 3px rgba(0,0,0,.25)` | Chips pequenos |
-| `--ring-avatar` | `0 0 0 2.5px <cor da área>` | Anel do avatar |
+| `--ring-avatar` | `0 0 0 2.5px <anel do profissional>` | Anel do avatar |
 
 ## 8. Ícones
 

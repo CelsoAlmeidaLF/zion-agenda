@@ -19,7 +19,7 @@ Versão atual: **v0.5.0**
 - **Comanda e fechamento:** junta os atendimentos do cliente no dia, aplica desconto e recebe em Pix, dinheiro, crédito, débito ou crédito do cliente. Também dá para fechar "pendente" e receber depois.
 - **Caixa do dia:** valor inicial, entradas, saídas e saldo por forma de pagamento.
 - **Comissões:** percentual por profissional, com percentual próprio por serviço, calculado em centavos. É só o percentual sobre o serviço: o ZION não tem gorjeta. Pagamento com valor livre e periodicidade (semanal, quinzenal ou mensal) em Configurações. No estorno, o gestor decide quanto de comissão cada profissional devolve.
-- **Cadastros:** clientes (com histórico e saldo), profissionais e serviços.
+- **Cadastros:** clientes (com histórico e saldo), profissionais e serviços. O profissional tem **serviços que faz** (o mesmo vínculo de "Quem executa" do serviço, nos dois sentidos) e almoço escolhido entre os horários da grade de Configurações (RN-47).
 - **Funciona sem internet** depois da primeira abertura.
 
 - **Segurança (v0.5.0):** bloqueio do app com PIN de 6 números (e biometria do celular como atalho), tempo até bloquear e **backup com senha** (AES-256), em Configurações > Privacidade e Segurança. O PIN é uma tranca de tela: **não cifra os dados guardados** (ver REGRAS RN-41).
