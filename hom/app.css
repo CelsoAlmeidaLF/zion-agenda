@@ -299,3 +299,30 @@ dialog::backdrop{background:var(--overlay)}
   .daybar .chips{flex:1 1 auto;order:0}
   .agenda{height:calc(100dvh - var(--h-appbar) - 56px)}
 }
+
+/* ===================== v0.4.0: horário, bloqueio, avulso, serviço, comissão ===================== */
+.dia-fechado{display:flex;align-items:center;gap:8px;margin:0;padding:10px 14px;background:#f3f3f5;border-bottom:1px solid var(--border-default);font-weight:800;font-size:14.5px;color:var(--text-primary)}
+.dia-fechado svg.i{width:20px;height:20px;flex:none}
+.tag-avulso{display:inline-block;padding:2px 9px;border-radius:999px;border:1.5px solid var(--text-secondary);color:var(--text-primary);font-size:13px;font-weight:800;vertical-align:middle;white-space:nowrap}
+.aviso{padding:12px 14px;border-radius:var(--radius-md);background:#fffbea;border:1.5px solid #c9a227;color:#3d3000;font-size:14.5px}
+.aviso ul{margin:6px 0;padding-left:20px}
+.aviso p{margin:6px 0 0}
+.serv-aviso{margin:0;padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);font-size:14.5px;color:var(--text-primary)}
+#dlgAviso:empty{display:none}
+.hz-dia{border:1.5px solid var(--border-card);border-radius:var(--radius-md);padding:8px 12px 10px;margin:0;min-width:0}
+.hz-dia legend{font-weight:900;font-size:15px;padding:0 6px;text-transform:capitalize}
+.hz-aberto{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:800}
+.hz-aberto input{width:22px;height:22px;min-height:0}
+.off.fixo{display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:800;color:#33363d}
+.off.fixo span{background:rgba(255,255,255,.92);padding:2px 8px;border-radius:999px;border:1px solid var(--border-block)}
+.hz-linha{display:flex;gap:10px}
+.hz-campo{flex:1 1 0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.hz-campo label{font-size:13.5px;font-weight:800;color:var(--text-secondary)}
+.hz-campo input[type="time"]{min-height:48px;padding:6px 10px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);font-size:17px;background:var(--surface-0);min-width:0}
+.est-com{padding:10px 12px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.est-com-meta{font-size:13.5px}
+.est-com-linha{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.est-com-linha input{flex:1 1 110px;min-width:0;min-height:48px;padding:8px 12px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);font-size:17px;background:var(--surface-0)}
+.est-com-aviso{font-size:13.5px;font-weight:700;color:var(--text-secondary)}
+.est-com-aviso.over{color:#8a3b00}
+.est-com-sug{font-size:13px}
