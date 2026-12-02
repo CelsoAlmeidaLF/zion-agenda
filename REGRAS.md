@@ -144,8 +144,28 @@ Item fechado não se edita (usa-se o estorno); item cancelado também não.
 ### RN-40: Importar e exportar ficam em Configurações  *(decisão do Celso, 02/12/2026)*
 **Descrição:** exportar e importar backup, instalar o app, sobre e privacidade ficam em Configurações (o que é do estúdio e do gestor). Não há mais atalho no menu lateral. O aviso fixo de falha de gravação e o lembrete continuam oferecendo "Exportar backup" no alto da tela.
 
-### Bloqueio do app (reservado)
-PIN, biometria, tempo até bloquear e backup com senha são da **parte 2** (Pedro). O esquema v5 já tem `config.seguranca` (hoje `{ativo: false}`), sem regra de negócio ainda.
+### RN-41: Bloqueio do app com PIN  *(decisão do Celso e do Pedro, 02/12/2026)*
+**Descrição:** em Configurações > Privacidade e Segurança, o PIN de **6 números** liga e desliga. Ligado, o app **abre sempre trancado** e tranca de novo depois de **1, 5, 15 ou 30 minutos** sem uso (padrão 5), ou **nunca** (só ao abrir do zero). O tempo conta a inatividade **e** o app em segundo plano. Em segundo plano o conteúdo fica oculto. Trancar uma aba não afeta outra aba aberta.
+**O PIN é uma tranca de tela, não cifra os dados.** Motivo: o PIN tem 10^6 combinações; uma chave derivada dele seria quebrada offline por quem copiasse o armazenamento do aparelho, e esquecer o PIN destruiria os dados. Prometer "dados cifrados" seria falso. O que o PIN **protege**: outra pessoa abrir o app neste celular. O que **não** protege: quem tem conhecimento técnico e acesso ao navegador do aparelho (ferramentas do navegador, outro site publicado na mesma origem) ainda lê os dados guardados. Para celular perdido ou roubado vale a senha de tela do próprio celular. A cifra dos dados em repouso é decisão futura (ADR-007).
+**Armazenamento:** `zion-agenda.seg` (por aparelho), fora do db e do backup: PBKDF2-SHA256, 600.000 iterações, sal de 16 bytes, só o hash. O PIN em claro nunca é gravado. PIN fácil (todos iguais, sequência, repetição de pares ou trios) é recusado.
+**Trocar e desligar** exigem o PIN atual (também depois da biometria). Desligar apaga o verificador e a biometria; dados e backups não mudam.
+**Exemplo:** PIN ligado, tempo 5 min. Fabiane larga o celular por 6 min: ao voltar, o app pede o PIN.
+
+### RN-42: Tentativas erradas do PIN  *(Pedro, 02/12/2026)*
+**Descrição:** a 5ª falha seguida impõe espera de 30 s; as seguintes, 1, 5, 15 e 30 min (teto). O contador é gravado **antes** de conferir (fechar a página no meio não o zera), sobrevive a recarregar e só um acerto o zera. A espera tem teto de 30 min mesmo com o relógio adiantado. **Nunca apaga dados automaticamente.** Durante a espera nem o PIN certo é aceito.
+
+### RN-43: Biometria é atalho, não substitui o PIN  *(decisão do Celso, 02/12/2026)*
+**Descrição:** o desbloqueio por digital ou rosto usa WebAuthn (autenticador da plataforma, `userVerification: "required"`, credencial local). O app só recebe sim ou não do celular e não guarda biometria. O PIN continua sempre na tela e continua exigido para trocar ou desligar o PIN. Onde o aparelho não oferece biometria de plataforma, a opção não aparece. Biometria não cifra nada (mesma limitação do PIN).
+
+### RN-44: Esqueci o PIN: sem recuperação e sem porta dos fundos  *(Pedro, 02/12/2026)*
+**Descrição:** o PIN não tem recuperação, nem pela Systekna. O único caminho é **apagar tudo deste aparelho** (base, cópia automática, resgates, configurações e o próprio PIN) e **importar um backup**. Exige marcar a caixa de ciência e digitar APAGAR. A cópia automática e os resgates são apagados também porque, mantidos, seriam um jeito de ler os dados sem o PIN. Restaurar um backup **não** liga, desliga nem troca o PIN do aparelho.
+**Exemplo:** esqueceu o PIN e tem o backup de ontem: "Esqueci o PIN", confirma, importa o backup. Perde só o que foi feito depois do backup.
+
+### RN-45: Tela explicativa antes de ativar o PIN  *(decisão do Celso, 02/12/2026)*
+**Descrição:** antes de criar o PIN, uma tela explica em linguagem simples a diferença entre o PIN e a senha do backup, o que acontece se esquecer cada um e o que o PIN não faz. A Fabiane precisa **marcar a caixa "Entendi..."**; só um botão OK não basta. A mesma exigência vale ao ligar o backup com senha.
+
+### RN-46: Backup com senha  *(decisão do Celso, 02/12/2026)*
+**Descrição:** opcional, em Privacidade e Segurança. Ligado, Exportar pede uma senha (mínimo de 10 caracteres, repetida, não só números nem um caractere repetido) e o arquivo sai cifrado (PBKDF2-SHA256 de 1.000.000 de iterações, AES-256-GCM, sal e IV aleatórios, formato `zion-agenda-backup-cifrado` versão 1, cabeçalho autenticado). A cópia automática e os dados originais da recuperação também saem cifrados. **A senha não é guardada em lugar nenhum e não existe recuperação:** esquecida a senha, o arquivo não abre para ninguém. Importar pede a senha; senha errada e arquivo adulterado dão a mesma mensagem; backups antigos sem senha (v1 a v5) abrem normalmente.
 
 ---
 

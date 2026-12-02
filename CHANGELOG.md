@@ -3,16 +3,40 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
-## [0.5.0] — 2026-12-02 (parte 1 de 2: reorganização de Configurações)
+## [0.5.0] — 2026-12-02 (partes 1 e 2)
 
-Decisão do Celso de 02/12/2026: Configurações reúne Backup (exportar e importar), Instalação do app, Sobre o app e Privacidade e Segurança. A parte 2 (PIN, biometria, tempo até bloquear e backup com senha, do Pedro) vem depois; aqui fica só a estrutura.
+Decisão do Celso de 02/12/2026: Configurações reúne Backup (exportar e importar), Instalação do app, Sobre o app e Privacidade e Segurança. A parte 1 (João) fez a estrutura; a parte 2 (Pedro) entregou o bloqueio do app e o backup com senha, descritos logo abaixo.
+
+### Parte 2 de 2: bloqueio do app e backup com senha (Pedro)
+
+Tudo em Configurações > Privacidade e Segurança. **O PIN é uma tranca de tela: não cifra os dados guardados no aparelho** (decisão e motivo em REGRAS RN-41; a tela explicativa e o MANUAL dizem isso com todas as letras). A cifra forte está no backup com senha.
+
+**Bloqueio do app (PIN)**
+- **PIN de 6 números**, que liga e desliga. Antes de ativar, uma **tela explicativa** em linguagem simples: a diferença entre o PIN e a senha do backup, o que acontece se esquecer cada um, e o que o PIN não faz. É preciso **marcar a caixa "Entendi..."** para continuar (só um OK não basta). PIN fácil (123456, 111111, ABABAB) é recusado.
+- **Teclado numérico** (`inputmode="numeric"`), e **botão de mostrar/ocultar** (ícones SVG olho e olho cortado) em todo campo de PIN e de senha, com alvo de toque de 44 px e contraste AA, em 360 e 1440 px.
+- **Tempo até bloquear:** 1, 5, 15 ou 30 minutos, ou nunca (padrão 5). Conta o tempo sem usar o app **e também com ele em segundo plano**; em segundo plano o conteúdo some do seletor de apps. "Nunca" só pede o PIN quando o app é aberto do zero. Com o PIN ligado, o app **sempre abre trancado**.
+- **Tentativas erradas:** a 5ª falha seguida impõe espera crescente (30 s, 1, 5, 15 e 30 min), com contagem na tela. O contador fica gravado (recarregar a página não zera), é contado antes de conferir o PIN, e **nenhum dado é apagado automaticamente**. A espera nunca passa de 30 min, mesmo com o relógio do aparelho adiantado.
+- **Trocar e desligar o PIN pedem o PIN atual**, inclusive depois de entrar pela biometria.
+- **Biometria do celular (digital ou rosto)**, atalho opcional: WebAuthn com autenticador da plataforma e `userVerification: "required"`. O app guarda só o id público da credencial local e nunca a digital nem o rosto; o celular responde sim ou não. O PIN continua na tela como alternativa. Onde o aparelho não tem biometria de plataforma, a opção **fica escondida**.
+- **Esqueci o PIN:** não há recuperação nem porta dos fundos. O caminho é apagar **tudo** deste aparelho (inclusive a cópia automática e os arquivos de resgate, que de outro modo seriam uma saída) e importar um backup. Exige marcar a caixa e digitar APAGAR.
+- **PIN em claro nunca vai ao armazenamento nem ao backup.** Guarda-se só PBKDF2-SHA256 (600.000 iterações, sal de 16 bytes, hash de 32), na chave `zion-agenda.seg`, **fora da base e do arquivo de backup**: assim o verificador do PIN (alvo de força bruta de 10^6 combinações) não vai para arquivos que circulam por e-mail e WhatsApp, e restaurar um backup nunca liga, desliga ou troca o PIN do aparelho. `config.seguranca` continua `{ativo: false}` na base e o validador descarta qualquer outro campo (M06).
+- Com o app trancado, a URL `?demo=1` não substitui dados. Duas abas: cada aba tem a sua tranca; trancar uma não mexe na outra, e a revisão de dados (QA-B-05) continua valendo.
+
+**Backup com senha (opcional)**
+- Liga em Privacidade e Segurança, com uma tela de ciência (sem a senha o arquivo não abre, e a senha não é o PIN). Ligado, **Exportar** pede uma senha (mínimo de 10 caracteres, repetida; recusa só números e caractere repetido) e baixa `zion-agenda-backup-AAAA-MM-DD-cifrado.json`. A **cópia automática** e os dados originais da tela de recuperação também saem cifrados.
+- **Formato versionado (v1):** PBKDF2-SHA256 com 1.000.000 de iterações, sal de 16 bytes, AES-256-GCM com IV de 12 bytes novo a cada exportação, cabeçalho autenticado (AAD) com o formato, a versão e as iterações. O arquivo não revela nada do conteúdo (nem contagens). Antes de entregar, o app decifra de volta para conferir.
+- **Importar** um arquivo cifrado pede a senha; senha errada e arquivo adulterado dão a mesma mensagem (o GCM não os distingue); cancelar não altera nada. Parâmetros fora do aceitável (iterações absurdas, algoritmo trocado, versão mais nova) são recusados antes de pedir a senha. **Backups antigos, sem senha, continuam abrindo** (v1 a v5), mesmo com a opção ligada.
+
+**Dados:** esquema segue **v5** (sem migração: o estado do bloqueio fica fora do db). **Testes:** `testes/t14_seguranca.py` (137 casos).
+
+### Parte 1 de 2: reorganização de Configurações (João)
 
 ### Configurações em seções
 - Ordem: Identificação, Horário de funcionamento, Pagamento de comissões (como na 0.4.0), depois **Backup**, **Instalar o app**, **Privacidade e Segurança** e **Sobre**.
 - **Backup:** Exportar backup, Importar backup (mesma validação do arquivo inteiro e cópia automática antes de substituir), data do último backup, **Baixar cópia automática** (quando existe) e **lembrete configurável** (7, 15 ou 30 dias, ou desligado; padrão 7, como antes). O aviso fixo de falha de gravação e o lembrete continuam chamando a exportação. **Exportar backup, Importar backup, Baixar cópia automática e Instalar app saíram do menu lateral.**
 - **Instalar o app:** botão "Instalar" quando o navegador oferece (`beforeinstallprompt`); "Já instalado" em modo standalone; sem o prompt, instruções curtas para Android (Chrome), iPhone (Safari) e computador.
 - **Sobre:** versão, o que o app faz, "Feito pela Systekna para o ZION", novidades da versão (resumo embutido deste changelog, funciona offline), licença da fonte (OFL) e privacidade (dados só no aparelho, sem conta, sem servidor, sem rastreamento).
-- **Privacidade e Segurança:** onde ficam os dados; estado do armazenamento persistente (`navigator.storage.persisted`) com botão para pedir (`persist`) quando não está; **Apagar todos os dados deste aparelho** (exige exportar um backup agora ou marcar "Já tenho um backup" e digitar APAGAR; guarda a cópia automática `antes-de-apagar-tudo`); bloco reservado "Bloqueio do app" (em breve), sem implementação.
+- **Privacidade e Segurança:** onde ficam os dados; estado do armazenamento persistente (`navigator.storage.persisted`) com botão para pedir (`persist`) quando não está; **Apagar todos os dados deste aparelho** (exige exportar um backup agora ou marcar "Já tenho um backup" e digitar APAGAR; guarda a cópia automática `antes-de-apagar-tudo`); bloco reservado "Bloqueio do app" (na parte 1 era "Em breve"; a parte 2 o implementou).
 - **Ponto de extensão para a parte 2** (comentário "PONTO DE EXTENSÃO: Bloqueio do app" em `app.js`): `db.config.seguranca` (hoje `{ativo: false}`), `segurancaPadrao`, `limparSeguranca`, `SEGURANCA.disponivel`, `blocoBloqueioHTML`, `segurancaAoAbrir`, `segurancaConfigurar`, `segurancaDesativar`, e os ganchos de backup `serializarBackup` / `textoDoBackup`.
 
 ### Dados

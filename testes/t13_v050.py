@@ -177,16 +177,16 @@ async def bloco_ui(w, rotulo):
     await p.js("document.querySelector('#persBtn').click()"); await asyncio.sleep(0.3)
     r = await p.js("({btn:!!document.querySelector('#persBtn'),toast:document.querySelector('#toast').textContent})")
     T(f'{R}-P06', 'navegador recusa a protecao: continua "Nao protegido", com o botao, e avisa', r['btn'] and 'não concedeu' in r['toast'], r)
-    # bloco reservado do bloqueio do app
+    # bloco do bloqueio do app (implementado na parte 2: ver t14_seguranca.py para os fluxos)
     r = await p.js("""(()=>{const b=document.querySelector('#blocoBloqueio');const t=b.textContent;const priv=document.querySelector('#cfgPrivacidade');
-      return {dentro:priv.contains(b),itens:['PIN','Biometria','Tempo até bloquear','senha'].every(x=>t.includes(x)),breve:/Em breve/.test(t),ctl:b.querySelectorAll('input,button,select,a,textarea').length,
-      sep:getComputedStyle(b).borderTopStyle,seg:JSON.stringify(db.config.seguranca),ativa:segurancaAtiva(),
+      return {dentro:priv.contains(b),itens:['PIN','Backup com senha','Desligado'].every(x=>t.includes(x)),ativar:!!b.querySelector('[data-act=seguranca-config]'),breve:/Em breve/.test(t),
+      seg:JSON.stringify(db.config.seguranca),ativa:segurancaAtiva(),
       fn:['segurancaPadrao','limparSeguranca','segurancaAoAbrir','segurancaConfigurar','segurancaDesativar','serializarBackup','textoDoBackup','blocoBloqueioHTML'].map(n=>(0,eval)('typeof '+n)).join(',')}})()""")
-    T(f'{R}-P07', 'bloco "Bloqueio do app" reservado: PIN, biometria, tempo e backup com senha, "Em breve", sem controles, borda tracejada, estado desligado',
-      r['dentro'] and r['itens'] and r['breve'] and r['ctl'] == 0 and r['sep'] == 'dashed' and r['seg'] == '{"ativo":false}' and r['ativa'] is False, r)
-    T(f'{R}-P08', 'ponto de extensao para o Pedro existe (funcoes e gancho de backup)', r['fn'] == ','.join(['function'] * 8), r['fn'])
+    T(f'{R}-P07', 'bloco "Bloqueio do app com PIN" dentro de Privacidade e Seguranca: desligado, com Ativar PIN e Backup com senha (sem "Em breve"); db.config.seguranca segue {ativo:false}',
+      r['dentro'] and r['itens'] and r['ativar'] and not r['breve'] and r['seg'] == '{"ativo":false}' and r['ativa'] is False, r)
+    T(f'{R}-P08', 'ponto de extensao do bloqueio existe (funcoes e gancho de backup)', r['fn'] == ','.join(['function'] * 8), r['fn'])
     r = await p.js("(async()=>{const o=serializarBackup(db);const f=new File([o],'x.json');return {igual:o===JSON.stringify(db,null,2),txt:(await textoDoBackup(f))===o}})()")
-    T(f'{R}-P09', 'ganchos de backup sao transparentes hoje: serializarBackup = JSON indentado e textoDoBackup devolve o texto do arquivo', r['igual'] and r['txt'], r)
+    T(f'{R}-P09', 'ganchos de backup sem senha: serializarBackup = JSON indentado e textoDoBackup devolve o texto do arquivo (backup antigo, em claro)', r['igual'] and r['txt'], r)
 
     # ---- 6. Apagar todos os dados
     async def abre_apagar():

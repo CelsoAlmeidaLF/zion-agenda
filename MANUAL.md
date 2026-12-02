@@ -1,6 +1,6 @@
 # Manual rápido — ZION Agenda
 
-Para a Fabiane. Cinco coisas: **backup toda semana**, **como trocar de celular**, **o que fazer se aparecer a tela de recuperação**, **como estornar um pagamento** e **o que mudou na versão 0.5.0**.
+Para a Fabiane. Seis coisas: **backup toda semana**, **como trocar de celular**, **o que fazer se aparecer a tela de recuperação**, **como estornar um pagamento**, **o que mudou na versão 0.5.0** e **PIN e senha do backup (duas coisas diferentes)**.
 
 Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 
@@ -17,7 +17,7 @@ Endereço do app: **https://celsoalmeidalf.github.io/zion-agenda/**
 
 - Se passar do prazo sem backup, o app mostra um aviso no alto da tela com o botão **Exportar backup**. O prazo é de 7 dias e você muda em **Configurações > Backup > Lembrete de backup** (7, 15 ou 30 dias, ou desligado). A mesma seção mostra a data do último backup.
 - **Backup feito a partir da versão 0.3.0 (inclusive os da 0.4.0 e da 0.5.0) não abre em versão anterior do app** (ele é recusado como "versão mais nova"). Se for trocar de celular, use a mesma versão ou mais nova nos dois.
-- **O arquivo não tem senha.** Quem abrir o arquivo vê nomes, telefones e valores dos clientes. Guarde-o como guardaria o caderno de clientes e não envie para outras pessoas.
+- **Por padrão o arquivo não tem senha.** Quem abrir o arquivo vê nomes, telefones e valores dos clientes. Guarde-o como guardaria o caderno de clientes. Se quiser, ligue o **backup com senha** (veja a seção 6): aí o arquivo sai embaralhado e só abre com a senha.
 
 ---
 
@@ -77,7 +77,7 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 **Configurações agora tem seções**, nesta ordem: Identificação, Horário de funcionamento, Pagamento de comissões, **Backup**, **Instalar o app**, **Privacidade e Segurança** e **Sobre**.
 - **Backup:** **Exportar backup** e **Importar backup** saíram do menu lateral e ficam aqui, com a data do último backup e o lembrete (a cada 7, 15 ou 30 dias, ou desligado).
 - **Instalar o app:** botão **Instalar** quando o navegador permite; "Já instalado" quando já está instalado; senão, o passo a passo para Android, iPhone e computador.
-- **Privacidade e Segurança:** mostra que os dados ficam só neste aparelho e se o navegador protege o armazenamento (há um botão para pedir a proteção). **Apagar todos os dados deste aparelho** pede um backup antes e que você digite APAGAR; o app ainda guarda uma cópia automática, que dá para baixar em Backup. O **Bloqueio do app** (PIN, biometria, backup com senha) aparece como "Em breve": vem na próxima parte da versão.
+- **Privacidade e Segurança:** mostra que os dados ficam só neste aparelho e se o navegador protege o armazenamento (há um botão para pedir a proteção). **Apagar todos os dados deste aparelho** pede um backup antes e que você digite APAGAR; o app ainda guarda uma cópia automática, que dá para baixar em Backup. O **Bloqueio do app** (PIN, biometria e backup com senha) está explicado na seção 6.
 - **Sobre:** versão, o que o app faz, novidades da versão, licença da fonte e a política de privacidade em uma linha.
 
 ### O que mudou na versão 0.4.0
@@ -99,6 +99,34 @@ Use quando o cliente pagou e você precisa devolver o valor, **todo ou só uma p
 - Cliente que ainda não está cadastrada é cadastrada **na hora de agendar**, só com nome e celular.
 
 **Nos serviços:** a duração é livre, de 5 em 5 minutos (de 5 minutos até 12 horas). Serviço que já foi usado não pode ser excluído: desative (ele some das opções, mas os agendamentos antigos ficam) e reative quando quiser.
+
+---
+
+## 6. PIN e senha do backup: são duas coisas diferentes
+
+Tudo fica em **Configurações > Privacidade e Segurança**. Leia com calma, porque é aqui que mais dá confusão.
+
+### O PIN (6 números)
+- **Para que serve:** o app pede o PIN quando você abre e quando fica um tempo sem usar. Assim, outra pessoa não consegue abrir o ZION Agenda no seu celular.
+- **O que ele NÃO faz:** o PIN **não embaralha** os dados. É uma tranca na porta do app. Quem tiver conhecimento técnico e acesso ao navegador do seu celular ainda consegue ler os dados. Para o caso de o celular ser perdido ou roubado, **mantenha também a senha de tela do próprio celular**.
+- **Se você esquecer o PIN:** ninguém consegue recuperar, nem a Systekna. O caminho é: na tela do PIN, toque em **Esqueci o PIN**, confirme (isso **apaga tudo deste celular**) e depois **importe um backup** (Configurações > Backup > Importar backup). **Sem backup, os dados se perdem.** Por isso, faça o backup **antes** de ativar o PIN.
+- **Errou o PIN?** Depois de 5 erros seguidos o app pede para esperar (30 segundos, depois mais tempo a cada novo erro). Nada é apagado.
+- **Biometria (digital ou rosto):** se o seu celular permitir, aparece a opção de abrir com a digital ou o rosto, no lugar de digitar o PIN. O PIN continua lá como alternativa e continua sendo pedido para trocar ou desligar o PIN. Se o celular não tiver essa opção, ela não aparece.
+- **Tempo até bloquear:** 1, 5, 15 ou 30 minutos sem usar, ou nunca. O tempo conta também com o app em segundo plano. Com "nunca", o app só pede o PIN quando é aberto do zero.
+- Você pode **desligar** o PIN quando quiser (ele pede o PIN atual).
+
+### A senha do backup (opcional)
+- **Para que serve:** o arquivo de backup sai embaralhado. Quem pegar o arquivo (no e-mail, WhatsApp ou Drive) não consegue ler sem a senha.
+- **É outra senha, não é o PIN.** Você escolhe quando exporta o backup (mínimo de 10 caracteres; uma frase curta é boa) e o app pede de novo para conferir.
+- **Se você esquecer a senha do backup:** **aquele arquivo nunca mais abre, para ninguém.** Por isso, **anote a senha em um lugar seguro**, longe do celular. Dica: guarde sempre um backup recente também.
+- Ao importar um backup com senha, o app pede a senha. Se digitar errado, ou se o arquivo tiver sido alterado, ele avisa e não muda nada. **Backups antigos, sem senha, continuam abrindo** normalmente.
+
+### Resumo em uma tabela
+| | PIN | Senha do backup |
+|---|---|---|
+| Protege | o app neste celular | o arquivo de backup |
+| Embaralha os dados? | **Não** | **Sim** |
+| Se esquecer | apagar os dados do app neste celular e importar um backup | o arquivo não abre nunca mais |
 
 ---
 

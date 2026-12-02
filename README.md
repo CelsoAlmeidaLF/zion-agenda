@@ -7,7 +7,7 @@ Versão atual: **v0.5.0**
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`
 - O que mudou em cada versão: [CHANGELOG.md](CHANGELOG.md)
-- Manual rápido para a Fabiane (backup, trocar de celular, tela de recuperação): [MANUAL.md](MANUAL.md)
+- Manual rápido para a Fabiane (backup, trocar de celular, tela de recuperação, PIN e senha do backup): [MANUAL.md](MANUAL.md)
 - Regras de negócio: [REGRAS.md](REGRAS.md)
 - Cores, fontes e medidas: [design-tokens.md](design-tokens.md)
 
@@ -22,7 +22,9 @@ Versão atual: **v0.5.0**
 - **Cadastros:** clientes (com histórico e saldo), profissionais e serviços.
 - **Funciona sem internet** depois da primeira abertura.
 
-O que ele **não** tem (diferente da agenda genérica): PIN, permissões por profissional, criptografia dos dados, pagamento dividido em várias formas, etapas do atendimento editáveis, e uso em mais de um aparelho ao mesmo tempo.
+- **Segurança (v0.5.0):** bloqueio do app com PIN de 6 números (e biometria do celular como atalho), tempo até bloquear e **backup com senha** (AES-256), em Configurações > Privacidade e Segurança. O PIN é uma tranca de tela: **não cifra os dados guardados** (ver REGRAS RN-41).
+
+O que ele **não** tem (diferente da agenda genérica): permissões por profissional, criptografia dos dados guardados no aparelho (só o backup pode ser cifrado), pagamento dividido em várias formas, etapas do atendimento editáveis, e uso em mais de um aparelho ao mesmo tempo.
 
 ---
 
@@ -47,7 +49,7 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 - **Restaurar:** menu, **Configurações**, seção **Backup**, **Importar backup**, e escolha o arquivo. O app confere o arquivo inteiro antes de usar. Se ele estiver estragado, nada muda. Antes de substituir, o app guarda uma cópia automática dos dados atuais no aparelho.
 - **Trocar de aparelho:** exporte no aparelho antigo e importe no novo.
 
-> **Atenção:** o arquivo de backup **não é protegido por senha**. Quem tiver o arquivo consegue ler nomes, telefones e valores. Guarde-o como guardaria um caderno de clientes.
+> **Atenção:** por padrão o arquivo de backup **não tem senha**: quem tiver o arquivo lê nomes, telefones e valores. Ligue o **backup com senha** em Configurações > Privacidade e Segurança para que ele saia cifrado (AES-256). Se a senha for esquecida, o arquivo não abre para ninguém.
 
 ---
 
@@ -55,7 +57,7 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 
 - **Um aparelho por vez.** Não há sincronização: o que é feito num aparelho não aparece em outro.
 - **Espaço:** o navegador reserva cerca de 5 MB para os dados, divididos com outros apps publicados no mesmo endereço (`celsoalmeidalf.github.io`). Num estúdio movimentado, isso pode chegar ao limite com o tempo. Se a gravação falhar, o app desfaz a última alteração e avisa.
-- **Sem senha nem PIN:** quem pegar o aparelho desbloqueado vê e altera tudo.
+- **PIN opcional, mas só tranca a tela:** com o PIN desligado, quem pegar o aparelho desbloqueado vê e altera tudo. Com ele ligado, o app pede o PIN, mas os dados guardados continuam legíveis para quem tiver acesso técnico ao navegador do aparelho. Esquecer o PIN não tem recuperação: é apagar os dados do aparelho e importar um backup.
 - **Modo demonstração:** dados fictícios só aparecem abrindo o endereço com `?demo=1`. Não use isso com dados reais.
 
 ---
@@ -64,7 +66,7 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 
 - **O que o app guarda:** nomes e celulares de clientes, observações, agenda, valores recebidos, caixa e comissões.
 - **Onde fica:** só no aparelho, no armazenamento do navegador (`localStorage`, chave `zion-agenda.v1`). Nada é enviado para a Systekna nem para ninguém. Não há servidor, propaganda nem rastreamento. A fonte de letra também vem do próprio app, sem buscar nada no Google.
-- **Sem criptografia:** os dados ficam legíveis no aparelho e no arquivo de backup. Outro site publicado no mesmo endereço (`celsoalmeidalf.github.io`) conseguiria, em tese, ler esses dados. Por isso o time recomenda um endereço próprio para o ZION (decisão pendente do Celso).
+- **Sem criptografia dos dados no aparelho:** os dados ficam legíveis no aparelho (o PIN é só uma tranca de tela). O arquivo de backup pode ser cifrado com senha (opcional). Outro site publicado no mesmo endereço (`celsoalmeidalf.github.io`) conseguiria, em tese, ler esses dados. Por isso o time recomenda um endereço próprio para o ZION (decisão pendente do Celso).
 - **Quem responde pelos dados:** o estúdio (LGPD: controlador). A Systekna não recebe nem acessa os dados.
 - **Para apagar tudo:** limpe os dados do site nas configurações do navegador ou desinstale o app. Faça um backup antes, se quiser guardar.
 
