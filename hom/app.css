@@ -110,7 +110,19 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 
 /* ===================== COMPONENTES ===================== */
 .card{background:var(--surface-0);border:1.5px solid var(--border-card);border-radius:var(--radius-lg);padding:16px 18px}
-.card h3{margin:0 0 10px;font-size:19px;font-weight:900;display:flex;align-items:center;gap:10px}
+.card h3,.card h2{margin:0 0 10px;font-size:19px;font-weight:900;display:flex;align-items:center;gap:10px}
+.card h3.sub{font-size:16px;margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--border-default);color:var(--text-secondary)}
+.cfg-acoes{display:flex;flex-wrap:wrap;gap:10px}
+.cfg-acoes .btn{flex:1 1 200px}
+.passos{margin:0}
+.passos dt{font-weight:900;margin-top:10px}
+.passos dd{margin:2px 0 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.reservado{margin-top:20px;padding:14px 16px;border:2px dashed var(--border-block);border-radius:var(--radius-md);background:var(--surface-1)}
+.reservado h3{flex-wrap:wrap;margin:0 0 8px;font-size:17px}
+.reservado ul{margin:0;padding-left:20px}
+.check{display:flex;align-items:flex-start;gap:10px;min-height:44px;font-weight:700;font-size:15.5px;color:var(--text-primary);padding-top:8px}
+.check input{width:22px;height:22px;flex:none;margin:0}
+.lista-simples{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
 .stack{display:flex;flex-direction:column;gap:14px}
 .row{display:flex;align-items:center;gap:12px}
 .between{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -326,3 +338,21 @@ dialog::backdrop{background:var(--overlay)}
 .est-com-aviso{font-size:13.5px;font-weight:700;color:var(--text-secondary)}
 .est-com-aviso.over{color:#8a3b00}
 .est-com-sug{font-size:13px}
+
+/* ===================== BLOQUEIO DO APP (v0.5.0 parte 2) ===================== */
+body.bloqueado .app,body.oculto .app,body.oculto dialog,body.oculto .toast{visibility:hidden}
+.lock{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:var(--surface-2);overflow-y:auto}
+.lock-card{width:min(420px,100%);display:flex;flex-direction:column;gap:14px;padding:24px 20px;background:var(--surface-0);border:1.5px solid var(--border-card);border-radius:var(--radius-xl);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.15)}
+.lock-card h1{margin:0;font-size:22px;font-weight:900}
+.lock-ic{display:grid;place-items:center;width:64px;height:64px;margin:0 auto;border-radius:50%;background:var(--surface-2);color:var(--color-brand)}
+.lock-ic svg.i{width:32px;height:32px}
+.lock-card .err{margin:0;text-align:center}
+.pw{position:relative;display:flex}
+.pw input{flex:1;min-width:0;padding-right:54px}
+.pw .pw-eye{position:absolute;right:3px;top:3px;width:44px;height:44px;color:var(--text-secondary)}
+input[data-pin]{letter-spacing:.3em;font-variant-numeric:tabular-nums}
+.seg-expl section{padding:12px 14px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-1)}
+.seg-expl h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:16.5px}
+.seg-expl ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:15px}
+#blocoBloqueio{margin-top:6px}
+#blocoBloqueio h3.sub{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
