@@ -138,24 +138,13 @@ async def bloco_ui(w, rotulo):
     await p.js("Object.defineProperty(navigator,'standalone',{value:undefined,configurable:true});render()")
     T(f'{R}-I06', 'fora do modo instalado volta ao passo a passo', await p.js("/Android/.test(document.querySelector('#cfgInstalar').textContent)"))
 
-    # ---- 4. Sobre
-    r = await p.js("({v:document.querySelector('#sobreVersao').textContent,sec:document.querySelector('#cfgSobre').textContent})")
-    T(f'{R}-O01', 'Sobre: versao = APP_VERSION, o que o app faz, "Feito pela Systekna para o ZION" e privacidade (sem conta, servidor ou rastreamento)',
-      r['v'] == await p.js("APP_VERSION") == '0.5.0' and 'Feito pela Systekna para o ZION' in r['sec'] and 'Agenda de atendimentos' in r['sec'] and 'Sem conta, sem servidor e sem rastreamento' in r['sec'] and 'só neste aparelho' in r['sec'], r)
-    await p.js("document.querySelector('[data-act=novidades]').focus();document.querySelector('[data-act=novidades]').click()"); await asyncio.sleep(0.2)
-    r = await p.js("({t:document.querySelector('#dlgTitle').textContent,li:document.querySelectorAll('dialog[open] .lista-simples li').length,foco:document.activeElement.id||document.activeElement.tagName})")
-    T(f'{R}-O02', 'Novidades da versao abre dialogo com o resumo (titulo com a versao, itens) e o foco entra nele', r['t'] == 'Novidades da versão 0.5.0' and r['li'] >= 5, r)
-    await p.cmd('Input.dispatchKeyEvent', type='keyDown', key='Escape', code='Escape', windowsVirtualKeyCode=27); await p.cmd('Input.dispatchKeyEvent', type='keyUp', key='Escape', code='Escape', windowsVirtualKeyCode=27)
-    await asyncio.sleep(0.3)
-    r = await p.js("({aberto:!!document.querySelector('dialog[open]'),foco:document.activeElement.dataset.act})")
-    T(f'{R}-O03', 'Esc fecha o dialogo e o foco volta para o botao "Novidades"', not r['aberto'] and r['foco'] == 'novidades', r)
-    await p.js("document.querySelector('[data-act=licenca-fonte]').click()"); await asyncio.sleep(0.2)
-    r = await p.js("document.querySelector('dialog[open]').textContent")
-    T(f'{R}-O04', 'Licenca da fonte: Nunito Sans, SIL Open Font License 1.1 (OFL)', 'Nunito Sans' in r and 'SIL Open Font License' in r and 'OFL' in r, r[:120])
-    await p.js("closeDlg()")
+    # ---- 4. Sobre (limpo: apenas descricao e versao)
+    r = await p.js("({v:document.querySelector('#sobreVersao').textContent,sec:document.querySelector('#cfgSobre').textContent,nov:!!document.querySelector('#cfgSobre [data-act=novidades]'),lic:!!document.querySelector('#cfgSobre [data-act=licenca-fonte]')})")
+    T(f'{R}-O01', 'Sobre limpo: apenas nome, versao (= APP_VERSION) e descricao, sem botoes Novidades/Licenca nem textos extras',
+      r['v'] == await p.js("APP_VERSION") == '0.5.0' and 'Agenda de atendimentos' in r['sec'] and not r['nov'] and not r['lic'] and 'Systekna' not in r['sec'], r)
     # ---- 5. Privacidade e Seguranca
     r = await p.js("document.querySelector('#cfgPrivacidade').textContent")
-    T(f'{R}-P01', 'Privacidade: diz que os dados ficam so neste aparelho e neste navegador', 'neste aparelho e neste navegador' in r, r[:200])
+    T(f'{R}-P01', 'Privacidade limpa: sem textos explicativos longos, mostra Armazenamento, PIN, Backup com senha e Apagar', 'Armazenamento:' in r and 'Bloqueio do app com PIN' in r and 'Backup com senha' in r and 'neste aparelho e neste navegador' not in r, r[:200])
     async def persistencia(modo):
         js = {'nao': "window.__pers=false;navigator.storage.persisted=async()=>window.__pers;navigator.storage.persist=async()=>{window.__persPedido=(window.__persPedido||0)+1;window.__pers=true;return true}",
               'sim': "navigator.storage.persisted=async()=>true",
@@ -172,7 +161,7 @@ async def bloco_ui(w, rotulo):
     r = await persistencia('sim')
     T(f'{R}-P04', 'ja persistente: "Protegido" e sem botao', 'Protegido' in r['est'] and not r['btn'], r)
     r = await persistencia('indisp')
-    T(f'{R}-P05', 'navegador sem a API: mensagem neutra, sem botao e sem erro', 'não informa' in r['est'] and not r['btn'], r)
+    T(f'{R}-P05', 'navegador sem a API: estado Indisponivel, sem botao e sem erro', 'Indisponível' in r['est'] and not r['btn'], r)
     await p.js("persistente=null;navigator.storage.persisted=async()=>false;navigator.storage.persist=async()=>false;render()"); await p.esperar("persistente!==null")
     await p.js("document.querySelector('#persBtn').click()"); await asyncio.sleep(0.3)
     r = await p.js("({btn:!!document.querySelector('#persBtn'),toast:document.querySelector('#toast').textContent})")

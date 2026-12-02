@@ -89,7 +89,7 @@ async def bloco_ui(w, R):
       min:!!b.querySelector('#segMin'),ativa:segurancaAtiva()}})()""")
     T(f'{R}-U01', 'Privacidade e Seguranca: bloco "Bloqueio do app com PIN" desligado, botao Ativar PIN e "Backup com senha"; sem emoji',
       r['dentro'] and r['btn'] and not r['min'] and not r['ativa'] and not r['emoji'] and any('Bloqueio do app com PIN' in x and 'Desligado' in x for x in r['sub']) and any('Backup com senha' in x for x in r['sub']), r)
-    T(f'{R}-U02', 'o bloco diz com clareza que o PIN e uma tranca e nao embaralha os dados', 'não embaralha os dados' in r['txt'], r['txt'][:160])
+    T(f'{R}-U02', 'bloco de bloqueio limpo na tela de Configuracoes (sem textos explicativos longos; explicacao fica no dialogo de ativacao)', 'não embaralha os dados' not in r['txt'] and 'Ativar PIN' in r['txt'], r['txt'][:160])
     await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()")
     await espera_dlg(p, 'Antes de ativar')
     r = await p.js("""(()=>{const d=document.querySelector('dialog[open]'),t=d.textContent;return {pin:t.includes('PIN (6 números)'),bak:t.includes('Senha do backup'),
@@ -546,8 +546,8 @@ async def biometria():
     r = await p.cmd('WebAuthn.addVirtualAuthenticator', options={'protocol': 'ctap2', 'transport': 'internal', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True, 'automaticPresenceSimulation': True})
     aid = r['authenticatorId']
     await recarrega(p); await desbloqueia(p); await abre_config(p); await p.esperar("SEGURANCA.bio===true", 10); await asyncio.sleep(0.3)
-    T(f'{R}-02', 'com biometria de plataforma disponivel: aparece "Ativar biometria", com a explicacao do que ela faz (atalho; o celular diz sim/nao; PIN continua)',
-      await p.js("!!document.querySelector('#bioBtn')") and 'atalho da tranca' in await p.js("document.querySelector('#blocoBloqueio').textContent"))
+    T(f'{R}-02', 'com biometria de plataforma disponivel: aparece "Ativar biometria" de forma limpa (sem texto explicativo longo)',
+      await p.js("!!document.querySelector('#bioBtn')") and 'Ativar biometria' in await p.js("document.querySelector('#blocoBloqueio').textContent"))
     await p.js("document.querySelector('#bioBtn').click()")
     await p.esperar("segLer().bio!==null", 20)
     r = await p.js("({bio:segLer().bio,pin:!!segLer().pin,toast:document.querySelector('#toast').textContent,btn:document.querySelector('#bioBtn').textContent})")

@@ -653,7 +653,6 @@ async def q_a11y(w):
     await p.js("document.querySelector('[data-act=export]').click()"); await espera_dlg(p, 'Exportar backup com senha'); await pega('exportar-senha'); await p.foto(f'q15-exporta-senha-{w}.png')
     await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
     await p.js("document.querySelector('#apagarBtn').click()"); await espera_dlg(p, 'Apagar todos os dados'); await pega('apagar'); await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
-    await p.js("document.querySelector('[data-act=novidades]').click()"); await espera_dlg(p, 'Novidades'); await pega('novidades'); await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
     await p.js("segBloquear()"); await p.esperar(LOCK); await pega('lock', '#lockScr'); await p.foto(f'q15-lock-{w}.png')
     await p.js("document.querySelector('#lockScr [data-act=seg-esqueci]').click()"); await espera_dlg(p, 'Esqueci o PIN'); await pega('esqueci', 'dialog[open]')
     # olho em TODOS os campos

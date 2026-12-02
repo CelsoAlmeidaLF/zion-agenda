@@ -402,8 +402,8 @@ async def texto_instalar():
     await p.js("deferredPrompt={prompt(){},userChoice:Promise.resolve({outcome:'dismissed'})};render()")
     await p.ir('#/config'); await p.js("render()"); await asyncio.sleep(0.2)
     t = await p.js("document.querySelector('#view').innerText")
-    T('I01', 'B-50-04: o card "Instalar o app" diz "com menos risco de o navegador apagar os dados" e nao fala mais em "mais seguranca para os dados"',
-      'com menos risco de o navegador apagar os dados' in t and 'mais segurança' not in t, t[:500])
+    T('I01', 'B-50-04: o card "Instalar o app" e limpo (apenas o botao Instalar, sem textos explicativos longos nem "mais seguranca")',
+      await p.js("!!document.querySelector('#cfgInstalar [data-act=install]')") and 'mais segurança' not in t, t[:500])
 
 async def main():
     await bloco(360, 'W360')
