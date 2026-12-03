@@ -1172,13 +1172,13 @@ function reativarProfissional(pid) {
 
 /* RN-31: serviços. Duração livre de 5 a 720 min, de 5 em 5. Excluir de verdade só se nunca foi usado em agendamento; se já foi, desativa. */
 const servicoUsado = id => db.agendamentos.some(a => a.servicoId === id);
-function validarServico({nome, categoria, preco, duracao, profs}) {
+function validarServico({nome, categoria, preco, duracao, profs = []}) {
   const n = String(nome ?? '').trim(), c = String(categoria ?? '').trim();
   if (n.length < 2 || !c) throw new Error('Preencha nome e categoria.');
   if (n.length > 120 || c.length > 80) throw new Error('Nome (até 120) ou categoria (até 80) grande demais.');
   if (typeof preco !== 'number' || !isFinite(preco) || !(toC(preco) > 0 && toC(preco) <= LIMITE_PRECO * 100)) throw falha('Preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
   if (!Number.isInteger(duracao) || duracao < 5 || duracao > 720 || duracao % 5) throw falha('A duração deve ser de 5 a 720 minutos, de 5 em 5.', 'duracao');
-  if (!Array.isArray(profs) || !profs.length) throw new Error('Escolha ao menos um profissional.');
+  if (!Array.isArray(profs)) throw new Error('Lista de profissionais inválida.');
   if (profs.some(id => !byId('profissionais', id))) throw new Error('Profissional não encontrado.');
   return {nome: n, categoria: c, preco: fromC(toC(preco)), duracao, profs: [...new Set(profs)]};
 }
@@ -1859,7 +1859,10 @@ VIEWS.profissional = ({params: [pid]}) => {
 /* ---------- VIEW: Serviços ---------- */
 VIEWS.servicos = () => {
   setBar({title: 'Serviços'});
-  const linha = s => `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b>${s.ativo ? '' : ' <span class="tag-avulso">Desativado</span>'}<small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}</small></span><span class="row" style="gap:2px">${s.profs.map(id => byId('profissionais', id)).filter(p => p && p.ativo).map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`;
+  const linha = s => {
+    const ps = s.profs.map(id => byId('profissionais', id)).filter(p => p && p.ativo);
+    return `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b>${s.ativo ? '' : ' <span class="tag-avulso">Desativado</span>'}<small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}${ps.length ? '' : ' · Sem profissional'}</small></span><span class="row" style="gap:2px">${ps.map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`;
+  };
   const cats = {};
   db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
   const inativos = db.servicos.filter(s => !s.ativo);
@@ -2107,7 +2110,7 @@ function dlgServ(id) {
     <div class="field"><label for="sCat">Categoria</label><input id="sCat" name="categoria" list="catList" value="${esc(s.categoria)}" required maxlength="80"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
     <div class="field"><label for="sPreco">Preço (R$)</label><input id="sPreco" name="preco" inputmode="decimal" value="${esc(s.preco === '' ? '' : String(s.preco).replace('.', ','))}" required></div>
     <div class="field"><label for="sDur">Duração (minutos)</label><input id="sDur" name="duracao" type="number" inputmode="numeric" min="5" max="720" step="5" value="${esc(s.duracao)}" required data-desc="sDurDica" aria-describedby="sDurDica"><span class="hint" id="sDurDica">De 5 a 720, de 5 em 5.</span></div>
-    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa</legend><div class="chips" style="flex-wrap:wrap">${visiveis.map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div>${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>
+    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa (opcional)</legend>${visiveis.length ? `<div class="chips" style="flex-wrap:wrap">${visiveis.map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div>` : '<p class="hint" style="margin:0">Nenhum profissional ativo. Você pode vincular depois no cadastro do profissional.</p>'}${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>
     ${explica ? `<div style="grid-column:1/-1">${explica}</div>` : ''}
   </div><p class="err" role="alert"></p>`, `${botoes}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${esc(id || '')}"`);
 }

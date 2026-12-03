@@ -287,8 +287,10 @@ async def main():
     T('S02', 'duracao invalida recusada (4, 7, 12, 725, 0, negativa, decimal, 1440)', all(not x['ok'] and x['igual'] for x in r), r)
     r = await p.js("[0,-1,1000000.01,NaN].map(v=>tenta(()=>salvarServico({nome:'Z',categoria:'X',preco:v,duracao:30,profs:['p1']})))")
     T('S03', 'preco de servico invalido recusado', all(not x['ok'] for x in r), r)
-    r = await p.js("[tenta(()=>salvarServico({nome:'Z',categoria:'X',preco:10,duracao:30,profs:[]})),tenta(()=>salvarServico({nome:'',categoria:'X',preco:10,duracao:30,profs:['p1']})),tenta(()=>salvarServico({nome:'Z',categoria:'X',preco:10,duracao:30,profs:['zz']}))]")
-    T('S04', 'sem profissional, sem nome ou profissional inexistente: recusado', all(not x['ok'] for x in r), r)
+    r = await p.js("[tenta(()=>salvarServico({nome:'SemProf',categoria:'X',preco:10,duracao:30,profs:[]})),tenta(()=>salvarServico({nome:'',categoria:'X',preco:10,duracao:30,profs:['p1']})),tenta(()=>salvarServico({nome:'Z',categoria:'X',preco:10,duracao:30,profs:['zz']})),tenta(()=>salvarServico({nome:'Z',categoria:'X',preco:10,duracao:30,profs:'p1'}))]")
+    T('S04', 'servico sem profissional e aceito (opcional); sem nome, profissional inexistente ou lista invalida sao recusados',
+      r[0]['ok'] and all(not x['ok'] for x in r[1:]), r)
+    await p.js("db.servicos=db.servicos.filter(s=>s.nome!=='SemProf')")
     sid = await p.js("db.servicos.find(s=>s.nome==='D30').id")
     await p.js(f"salvarServico({{nome:'D30b',categoria:'Y',preco:12.5,duracao:45,profs:['p1','p2']}},'{sid}')")
     s = await p.js(f"byId('servicos','{sid}')")

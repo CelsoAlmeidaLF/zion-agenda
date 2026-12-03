@@ -405,10 +405,49 @@ async def texto_instalar():
     T('I01', 'B-50-04: o card "Instalar o app" e limpo (apenas o botao Instalar, sem textos explicativos longos nem "mais seguranca")',
       await p.js("!!document.querySelector('#cfgInstalar [data-act=install]')") and 'mais segurança' not in t, t[:500])
 
+async def fluxo_servico_sem_prof():
+    """Fluxo do gestor: cadastrar servico sem profissional (base vazia ou com equipe) e depois vincular ao cadastrar o profissional."""
+    p = await novo(390)
+    await p.ir('#/servicos'); await p.js("db=emptyDb();save();render()"); await asyncio.sleep(0.15)
+    # 1. Cadastrar servico sem nenhum profissional na base
+    await p.js("document.querySelector('[data-act=new-serv]').click()"); await p.esperar("document.querySelector('dialog form[data-form=serv]')")
+    dlg_txt = await p.js("document.querySelector('dialog').innerText")
+    await p.js("(()=>{const s=(id,v)=>{document.querySelector(id).value=v};s('#sNome','Design de Sobrancelha');s('#sCat','Estetica');s('#sPreco','55,00');s('#sDur','30')})()")
+    await p.js("document.querySelector('dialog form[data-form=serv]').requestSubmit()"); await asyncio.sleep(0.2)
+    sv = await p.js("db.servicos.find(s=>s.nome==='Design de Sobrancelha')")
+    view_txt = await p.js("document.querySelector('#view').innerText")
+    T('J01', 'base sem profissionais: cadastra servico com "Quem executa (opcional)" vazio e mostra "Sem profissional" em Servicos',
+      'Quem executa (opcional)' in dlg_txt and 'Nenhum profissional ativo' in dlg_txt
+      and await fechado(p) and sv and sv['profs'] == [] and 'Sem profissional' in view_txt, (dlg_txt[:200], sv, view_txt[:200]))
+
+    # 2. Cadastrar profissional selecionando o servico na lista
+    await abre_prof(p)
+    await p.js("document.querySelector('dialog #pNome').value='Lucas'")
+    await marca(p, sv['id'], True)
+    await salva(p)
+    pr = await p.js("db.profissionais.find(x=>x.nome==='Lucas')")
+    sv_apos = await p.js(f"byId('servicos','{sv['id']}')")
+    await p.ir('#/servicos'); await asyncio.sleep(0.1)
+    view_apos = await p.js("document.querySelector('#view').innerText")
+    T('J02', 'ao cadastrar profissional novo, seleciona o servico na lista: servico ganha vinculo e fica disponivel ao agendar',
+      await fechado(p) and pr and sv_apos and sv_apos['profs'] == [pr['id']]
+      and 'Sem profissional' not in view_apos
+      and await p.js(f"servicosDoProf('{pr['id']}').some(s=>s.id==='{sv['id']}')"), (pr, sv_apos, view_apos[:200]))
+
+    # 3. Mesmo com profissionais cadastrados, criar novo servico sem marcar ninguem e opcional
+    await p.js("document.querySelector('[data-act=new-serv]').click()"); await p.esperar("document.querySelector('dialog form[data-form=serv]')")
+    await p.js("(()=>{const s=(id,v)=>{document.querySelector(id).value=v};s('#sNome','Limpeza de Pele');s('#sCat','Estetica');s('#sPreco','120,00');s('#sDur','60')})()")
+    await p.js("document.querySelector('dialog form[data-form=serv]').requestSubmit()"); await asyncio.sleep(0.2)
+    sv2 = await p.js("db.servicos.find(s=>s.nome==='Limpeza de Pele')")
+    ok_db = await p.js("(()=>{try{validarDb(JSON.parse(localStorage.getItem(KEY)));return true}catch{return false}})()")
+    T('J03', 'com profissionais existentes, relacionar profissional no servico continua opcional e base valida em validarDb()',
+      await fechado(p) and sv2 and sv2['profs'] == [] and ok_db, (sv2, ok_db))
+
 async def main():
     await bloco(360, 'W360')
     await bloco(1440, 'W1440')
     await texto_instalar()
+    await fluxo_servico_sem_prof()
 
 asyncio.run(main())
 sys.exit(1 if E.resumo() else 0)
