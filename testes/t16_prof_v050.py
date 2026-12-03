@@ -446,12 +446,51 @@ async def fluxo_servico_sem_prof():
 
     # 3. Mesmo com profissionais cadastrados, criar novo servico sem marcar ninguem e opcional
     await p.js("document.querySelector('[data-act=new-serv]').click()"); await p.esperar("document.querySelector('dialog form[data-form=serv]')")
+    cb0 = await p.js("({exp:document.querySelector('dialog #sProfsBtn').getAttribute('aria-expanded'),hid:document.querySelector('dialog #sProfsDrop').hidden,chips:document.querySelectorAll('dialog #sProfs .chip').length,itens:document.querySelectorAll('dialog #sProfs .serv-item').length,res:document.querySelector('dialog #sProfsResumo').textContent})")
     await p.js("(()=>{const s=(id,v)=>{document.querySelector(id).value=v};s('#sNome','Limpeza de Pele');s('#sCat','Estetica');s('#sPreco','120,00');s('#sDur','60')})()")
     await p.js("document.querySelector('dialog form[data-form=serv]').requestSubmit()"); await asyncio.sleep(0.2)
     sv2 = await p.js("db.servicos.find(s=>s.nome==='Limpeza de Pele')")
     ok_db = await p.js("(()=>{try{validarDb(JSON.parse(localStorage.getItem(KEY)));return true}catch{return false}})()")
     T('J03', 'com profissionais existentes, relacionar profissional no servico continua opcional e base valida em validarDb()',
       await fechado(p) and sv2 and sv2['profs'] == [] and ok_db, (sv2, ok_db))
+
+    # 4. Combo box personalizado de Quem executa (opcional) no dialogo de Servicos
+    await p.js(f"document.querySelector('[data-act=edit-serv][data-id=\"{sv2['id']}\"]').click()"); await p.esperar("document.querySelector('dialog form[data-form=serv]')")
+    await p.clicar('dialog #sProfsBtn')
+    cb1 = await p.js("({exp:document.querySelector('dialog #sProfsBtn').getAttribute('aria-expanded'),hid:document.querySelector('dialog #sProfsDrop').hidden,dot:document.querySelectorAll('dialog #sProfs .serv-item .dot').length})")
+    await p.js("document.querySelector('dialog #sProfs input[name=profs]').click()")
+    cb2 = await p.js("({res:document.querySelector('dialog #sProfsResumo').textContent,cont:document.querySelector('dialog #sProfsCont').textContent})")
+    await tecla(p, 'Escape', 'Escape', 27)
+    cb3 = await p.js("({dlg:document.querySelector('dialog').open,hid:document.querySelector('dialog #sProfsDrop').hidden,foco:document.activeElement&&document.activeElement.id})")
+    T('J04', 'Quem executa (opcional) usa combo box personalizado (sem chips): abre/fecha, atualiza resumo/contador e Escape fecha so a lista',
+      cb0['exp'] == 'false' and cb0['hid'] and cb0['chips'] == 0 and cb0['itens'] == 1 and 'Selecionar' in cb0['res']
+      and cb1['exp'] == 'true' and not cb1['hid'] and cb1['dot'] == 1
+      and cb2['res'] == 'Lucas' and cb2['cont'] == '1 de 1 marcado'
+      and cb3 == {'dlg': True, 'hid': True, 'foco': 'sProfsBtn'}, (cb0, cb1, cb2, cb3))
+    await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
+
+    # 5. Com > 6 profissionais: filtro, Marcar todos, Limpar, contraste AA e 44px em 360px
+    p360 = await novo(360)
+    await p360.ir('#/servicos'); await p360.js("""(()=>{db=emptyDb();
+      for(let i=1;i<=8;i++)db.profissionais.push({id:'pr'+i,nome:(i<=3?'Estetica ':'Cabelo ')+i,area:'',cor:'#2f9a83',anel:'#2f9a83',bg:'#f7f7f9',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null});
+      save();render()})()"""); await asyncio.sleep(0.15)
+    await p360.js("document.querySelector('[data-act=new-serv]').click()"); await p360.esperar("document.querySelector('dialog form[data-form=serv]')")
+    await p360.clicar('dialog #sProfsBtn')
+    await p360.preencher('dialog #sProfsBusca', 'estetica')
+    await p360.clicar('dialog [data-act=serv-prof-todos]')
+    r_filt = await p360.js("({m:[...document.querySelectorAll('dialog #sProfs input[name=profs]:checked')].map(c=>c.value).sort(),res:document.querySelector('dialog #sProfsResumo').textContent,cont:document.querySelector('dialog #sProfsCont').textContent})")
+    r_a11y = await p360.js("""(()=>{const d=document.querySelector('dialog'),corpo=d.querySelector('.dlg-body')||d;
+      return {horiz:d.scrollWidth<=d.clientWidth+1&&corpo.scrollWidth<=corpo.clientWidth+1,emoji:new RegExp(%s,'u').test(d.innerText),
+        pequeno:[...d.querySelectorAll('#sProfs .serv-trigger,#sProfs .serv-item,#sProfs .serv-ferr .btn,#sProfsBusca')].filter(e=>e.getBoundingClientRect().height>0&&e.getBoundingClientRect().height<44).length}})()""" % json.dumps(EMOJI))
+    ruins = await p360.js(CONTRASTE)
+    await p360.js("(()=>{const s=(id,v)=>{document.querySelector(id).value=v};s('#sNome','Peeling');s('#sCat','Estetica');s('#sPreco','150,00');s('#sDur','45')})()")
+    await p360.js("document.querySelector('dialog form[data-form=serv]').requestSubmit()"); await asyncio.sleep(0.2)
+    sv3 = await p360.js("db.servicos.find(s=>s.nome==='Peeling')")
+    T('J05', 'combo box de Servicos com >6 profissionais filtra, marca so os filtrados e salva o vinculo',
+      r_filt['m'] == ['pr1', 'pr2', 'pr3'] and '+1' in r_filt['res'] and r_filt['cont'] == '3 de 8 marcados'
+      and sv3 and sorted(sv3['profs']) == ['pr1', 'pr2', 'pr3'], (r_filt, sv3))
+    T('J06', 'combo box de Servicos em 360 px: sem rolagem horizontal, sem emoji, alvos >= 44 px e contraste AA',
+      r_a11y['horiz'] and not r_a11y['emoji'] and r_a11y['pequeno'] == 0 and not ruins, (r_a11y, ruins))
 
 async def main():
     await bloco(360, 'W360')

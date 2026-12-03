@@ -3,6 +3,11 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.8.0] — 2026-12-02
+
+### Adicionado (`feat`)
+- **Combo box personalizado de Profissionais em Serviços (`Quem executa (opcional)`):** aplicado o mesmo componente `.serv-combo` dos Design System Tokens do ZION Agenda no cadastro e edição de Serviços, substituindo os botões/chips por lista suspensa personalizada com indicador de cor (`.dot`), nome, `% comissão`, resumo dinâmico no gatilho, contador, filtro + `Marcar todos`/`Limpar` (com mais de 6 profissionais), fechamento por `Escape`/clique externo e contraste AA.
+
 ## [0.7.0] — 2026-12-02
 
 ### Adicionado (`feat`)
