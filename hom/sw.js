@@ -7,7 +7,7 @@
  * em app.js e o README; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zionhom-';
-const VERSION = PREFIXO + 'v0.5.0-hom4';
+const VERSION = PREFIXO + 'v0.5.0-hom5';
 const SHELL = [
   './', './index.html', './app.js', './app.css', './manifest.webmanifest',
   './icon.svg', './icon-maskable.svg', './fonts/nunito-sans-latin.woff2'
