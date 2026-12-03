@@ -14,6 +14,7 @@ const SHELL = [
   './src/compat/globais-legado.js',
   './src/domain/catalogos.js',
   './src/domain/compartilhado/data-iso.js', './src/domain/compartilhado/dinheiro.js', './src/domain/compartilhado/erros.js', './src/domain/compartilhado/gerador-id.js', './src/domain/compartilhado/hora.js', './src/domain/compartilhado/percentual.js', './src/domain/compartilhado/relogio.js', './src/domain/compartilhado/telefone.js', './src/domain/compartilhado/texto.js',
+  './src/domain/estado/consulta-estado.js', './src/domain/estado/esquema-v5.js', './src/domain/estado/estado-inicial.js', './src/domain/estado/migracoes.js', './src/domain/estado/validador-estado.js', './src/domain/estado/validadores.js',
   './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js',
   './src/legado/app-legado.js',
   './src/program.js'

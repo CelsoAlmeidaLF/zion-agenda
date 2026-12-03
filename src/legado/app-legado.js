@@ -25,6 +25,15 @@ const parsePct = Percentual.interpretar, initials = iniciais, normTxt = normaliz
 const uid = () => ids.novo();
 const falha = (msg, campo) => new ErroDeDominio(msg, {campo});
 const STATUS = Object.fromEntries(Object.entries(STATUS_NOMES).map(([k, nome]) => [k, {nome, cor: `var(--status-${k === 'pendente' ? 'flag' : k})`}])); // as cores são de tela (vão para ui/shell/formatadores.js)
+/* ===== Etapa 3 da SPEC-001: esquema v5, validação e migração vivem em src/domain/estado ===== */
+import {DadosInvalidos} from '../domain/compartilhado/erros.js';
+import {ID_RE, COR_RE, CHAVES_PROIBIDAS, V, invalido, temChaveProibida} from '../domain/estado/validadores.js';
+import {DIN, DIN_POS, ESQUEMA, ESQUEMA_ESTORNO, ESQUEMA_COM_ESTORNO, COLECOES_OBRIGATORIAS} from '../domain/estado/esquema-v5.js';
+import {SCHEMA, estadoVazio, horarioPadrao, segurancaPadrao} from '../domain/estado/estado-inicial.js';
+import {MIGRACOES, migrar} from '../domain/estado/migracoes.js';
+import {ValidadorDeEstado} from '../domain/estado/validador-estado.js';
+const validador = new ValidadorDeEstado();
+const emptyDb = estadoVazio, validarDb = b => validador.validar(b), limparItem = (...a) => validador.limparItem(...a), limparEstornos = (...a) => validador.limparEstornos(...a), limparHorario = h => validador.limparHorario(h), limparSeguranca = s => validador.limparSeguranca(s);
 
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -74,7 +83,6 @@ const ICON = {
 
 /* ---------- store ---------- */
 let APP_VERSION = '';               // vem do src/program.js (fonte única da versão), injetado por configurar()
-const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
 const BAK_KEY = 'zion-agenda.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
@@ -92,171 +100,9 @@ let lembreteAdiado = false;
 /* RN-11: horário de funcionamento. dias[0] = domingo ... dias[6] = sábado (Date.getDay). Faixas em minutos desde 00:00, [início, fim).
    Cada dia: aberto, entrada, almoço opcional [início, fim] e saída (fechamento), em minutos desde 00:00. Faixas atendíveis: entrada–almoço e almoço–saída.
    O padrão é o comportamento da v0.3.0: 08:00-20:00 todos os dias, sem almoço, grade de 15 min. */
-const horarioPadrao = () => ({passo: 15, dias: Array.from({length: 7}, () => ({aberto: true, entrada: 8 * 60, almoco: null, saida: 20 * 60}))});
-function emptyDb() {
-  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal', lembreteBackupDias: LEMBRETE_PADRAO, seguranca: segurancaPadrao()}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
-}
 
 /* ---------- validação e migração dos dados (S-02, S-04, B-03, B-13) ---------- */
-class DadosInvalidos extends Error {}
-const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const COR_RE = /^#[0-9a-fA-F]{6}$/;
-const CHAVES_PROIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
-const V = {
-  id: v => typeof v === 'string' && ID_RE.test(v),
-  idOuNulo: v => v === null || (typeof v === 'string' && ID_RE.test(v)),
-  ids: v => Array.isArray(v) && v.length <= 500 && v.every(x => typeof x === 'string' && ID_RE.test(x)),
-  txt: max => v => typeof v === 'string' && v.length <= max,
-  data: isDate,
-  dataOuVazia: v => v === '' || isDate(v),
-  hora: v => typeof v === 'string' && HORA_RE.test(v),
-  cor: v => typeof v === 'string' && COR_RE.test(v),
-  bool: v => typeof v === 'boolean',
-  int: (min, max) => v => Number.isInteger(v) && v >= min && v <= max,
-  num: (min, max) => v => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max,
-  em: lista => v => lista.includes(v),
-  formaOuNula: v => v === null || (typeof v === 'string' && Object.hasOwn(FORMAS, v)),
-  motivo: v => typeof v === 'string' && v.length >= 3 && v.length <= 200,
-  lista: max => v => Array.isArray(v) && v.length <= max, // só o formato da lista; cada item é limpo em limparEstornos
-  pct: v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 100) / 100 === v, // percentual com até 2 casas
-  pctOuNulo: v => v === null || V.pct(v),
-  diasSemana: v => Array.isArray(v) && v.length <= 7 && v.every(x => Number.isInteger(x) && x >= 0 && x <= 6) && new Set(v).size === v.length,
-  almocoOuNulo: v => v === null || (Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] <= 1440 && v[0] < v[1])
-};
-const DIN = V.num(-LIMITE_DINHEIRO, LIMITE_DINHEIRO);
-const DIN_POS = V.num(0, LIMITE_DINHEIRO);
-// campo: [validador, padrão]. Sem padrão = obrigatório.
-const ESQUEMA = {
-  profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool], folgaDias: [V.diasSemana, []], almoco: [V.almocoOuNulo, null]}, // v4 (RN-34): folga e almoço fixos, recorrentes
-  servicos: {id: [V.id], categoria: [V.txt(80)], nome: [V.txt(120)], preco: [V.num(0, 1e6)], duracao: [V.int(1, 1440)], profs: [V.ids], ativo: [V.bool]},
-  clientes: {id: [V.id], nome: [V.txt(120)], tel: [V.txt(30)], obs: [V.txt(5000), ''], criadoEm: [V.dataOuVazia, '']},
-  // v4: comissaoPct é o % de comissão congelado quando o item fecha (RN-33; nulo = item aberto ou fechado antes da v0.4.0)
-  agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null], comissaoPct: [V.pctOuNulo, null]},
-  bloqueios: {id: [V.id], data: [V.data], profId: [V.id], inicio: [V.int(0, 1440)], fim: [V.int(0, 1440)], motivo: [V.txt(200), '']},
-  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN_POS], desconto: [DIN_POS], gorjeta: [DIN_POS], total: [DIN_POS], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
-  movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN_POS], forma: [V.em(Object.keys(FORMAS))]},
-  contaCliente: {id: [V.id], clienteId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], por: [V.txt(120), ''], valor: [DIN], forma: [V.formaOuNula, null]},
-  comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]},
-  // v4 (RN-32): % específico de um profissional para um serviço; sobrepõe o % padrão do profissional
-  regrasComissao: {id: [V.id], profId: [V.id], servicoId: [V.id], pct: [V.pct]}
-};
-// RN-10: cada estorno guardado no fechamento
-const ESQUEMA_ESTORNO = {id: [V.id], data: [V.data], hora: [V.hora], valor: [V.num(0.01, 1e9)], forma: [V.em(Object.keys(FORMAS))], motivo: [V.motivo], por: [V.txt(120), ''], comissoes: [V.lista(50), []]};
-const ESQUEMA_COM_ESTORNO = {profId: [V.id], valor: [V.num(0.01, 1e9)]}; // v4: comissão devolvida por profissional neste estorno
-const COLECOES_OBRIGATORIAS = ['profissionais', 'servicos', 'clientes', 'agendamentos'];
-const invalido = msg => { throw new DadosInvalidos(msg); };
 
-function temChaveProibida(x, nivel = 0) {
-  if (nivel > 12) return true;
-  if (Array.isArray(x)) return x.some(i => temChaveProibida(i, nivel + 1));
-  if (x && typeof x === 'object') return Object.keys(x).some(k => CHAVES_PROIBIDAS.has(k) || temChaveProibida(x[k], nivel + 1));
-  return false;
-}
-function limparItem(item, esquema, onde) {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) invalido(`${onde}: item inválido`);
-  const out = {};
-  for (const [campo, [ok, padrao]] of Object.entries(esquema)) {
-    let val = item[campo];
-    if (val === undefined && padrao !== undefined) val = padrao;
-    if (!ok(val)) invalido(`${onde}: campo "${campo}" inválido`);
-    out[campo] = val;
-  }
-  return out;
-}
-/* Estornos: limpa cada item e confere a coerência com o fechamento (soma <= total; pendente não tem estorno; "estornado" = soma igual ao total). */
-function limparEstornos(f, onde) {
-  const estornos = f.estornos.map((e, j) => { const x = limparItem(e, ESQUEMA_ESTORNO, `${onde}.estornos[${j}]`); x.comissoes = x.comissoes.map((c, k) => limparItem(c, ESQUEMA_COM_ESTORNO, `${onde}.estornos[${j}].comissoes[${k}]`)); return x; });
-  if (new Set(estornos.map(x => x.id)).size !== estornos.length) invalido(`${onde}: estornos com ids repetidos`);
-  const somaE = somaC(estornos, e => e.valor), totalC = toC(f.total);
-  if (somaE > totalC) invalido(`${onde}: estornos somam mais que o total do fechamento`);
-  if (estornos.length && f.status === 'pendente') invalido(`${onde}: fechamento pendente não pode ter estorno`);
-  if ((f.status === 'estornado') !== (estornos.length > 0 && somaE === totalC)) invalido(`${onde}: status "estornado" não confere com os estornos`);
-  return {...f, estornos};
-}
-// Migrações de esquema, em ordem. v1 -> v2: acrescenta config (estabelecimento e quem usa).
-const MIGRACOES = [
-  {de: 1, aplicar: d => ({...d, v: 2, config: d.config ?? {estabelecimento: 'ZION', usuario: ''}})},
-  // v2 -> v3: fechamentos ganham a lista de estornos (RN-10). Backup antigo importa com lista vazia.
-  {de: 2, aplicar: d => ({...d, v: 3, fechamentos: Array.isArray(d.fechamentos) ? d.fechamentos.map(f => (f && typeof f === 'object' && !Array.isArray(f) ? {...f, estornos: f.estornos ?? []} : f)) : d.fechamentos})},
-  // v3 -> v4 (v0.4.0): horário de funcionamento e periodicidade (padrões = comportamento antigo), folga/almoço fixos do profissional,
-  // % de comissão congelado (nulo nos itens já fechados: o que valeu na época está nos lançamentos de comissão) e regras de comissão.
-  {de: 3, aplicar: d => {
-    const cada = (l, fn) => (Array.isArray(l) ? l.map(x => (x && typeof x === 'object' && !Array.isArray(x) ? fn(x) : x)) : l);
-    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, horario: d.config.horario ?? horarioPadrao(), comissaoPeriodo: d.config.comissaoPeriodo ?? 'mensal'} : d.config;
-    return {...d, v: 4, config: cfg,
-      profissionais: cada(d.profissionais, p => ({...p, folgaDias: p.folgaDias ?? [], almoco: p.almoco ?? null})),
-      agendamentos: cada(d.agendamentos, a => ({...a, comissaoPct: a.comissaoPct ?? null})),
-      regrasComissao: d.regrasComissao ?? []};
-  }},
-  // v4 -> v5 (v0.5.0): frequência do lembrete de backup (7 dias = comportamento antigo) e estado do bloqueio do app (desligado).
-  {de: 4, aplicar: d => {
-    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, lembreteBackupDias: d.config.lembreteBackupDias ?? LEMBRETE_PADRAO, seguranca: d.config.seguranca ?? segurancaPadrao()} : d.config;
-    return {...d, v: 5, config: cfg};
-  }}
-];
-/* RN-11: confere o horário de funcionamento inteiro (passo da grade, 7 dias, faixas ordenadas e sem sobreposição). */
-function limparHorario(h) {
-  if (!h || typeof h !== 'object' || Array.isArray(h)) invalido('horário de funcionamento inválido');
-  if (!PASSOS_GRADE.includes(h.passo)) invalido('horário de funcionamento: intervalo da grade deve ser 15, 30 ou 60 min');
-  if (!Array.isArray(h.dias) || h.dias.length !== 7) invalido('horário de funcionamento: faltam os 7 dias da semana');
-  const dias = h.dias.map((dia, i) => {
-    if (!dia || typeof dia !== 'object' || typeof dia.aberto !== 'boolean' || !V.int(0, 1440)(dia.entrada) || !V.int(0, 1440)(dia.saida) || dia.entrada >= dia.saida) invalido(`horário de funcionamento: dia ${i} inválido`);
-    const al = dia.almoco ?? null;
-    if (!V.almocoOuNulo(al) || (al && (al[0] <= dia.entrada || al[1] >= dia.saida))) invalido(`horário de funcionamento: almoço inválido no dia ${i}`);
-    return {aberto: dia.aberto, entrada: dia.entrada, almoco: al ? [al[0], al[1]] : null, saida: dia.saida};
-  });
-  return {passo: h.passo, dias};
-}
-function migrar(d) {
-  if (!d || typeof d !== 'object' || Array.isArray(d)) invalido('o arquivo não é um backup do ZION Agenda');
-  if (!Number.isInteger(d.v) || d.v < 1) invalido('versão de esquema ausente');
-  if (d.v > SCHEMA) invalido('o arquivo é de uma versão mais nova do app');
-  let x = d;
-  while (x.v < SCHEMA) { const m = MIGRACOES.find(k => k.de === x.v); if (!m) invalido('versão de esquema sem migração'); x = m.aplicar(x); }
-  return x;
-}
-/* Valida o objeto INTEIRO e devolve uma cópia limpa (só campos conhecidos). Lança DadosInvalidos. */
-function validarDb(bruto) {
-  if (temChaveProibida(bruto)) invalido('contém chaves não permitidas');
-  const d = migrar(bruto);
-  for (const c of COLECOES_OBRIGATORIAS) if (!Array.isArray(d[c])) invalido(`faltam dados: "${c}"`);
-  const out = emptyDb();
-  out.seq = Number.isInteger(d.seq) && d.seq >= 0 ? d.seq : invalido('contador "seq" inválido');
-  const cfg = d.config;
-  if (!cfg || typeof cfg !== 'object' || !V.txt(60)(cfg.estabelecimento ?? '') || !V.txt(60)(cfg.usuario ?? '')) invalido('configuração inválida');
-  if (!Object.hasOwn(PERIODOS_COMISSAO, cfg.comissaoPeriodo)) invalido('periodicidade das comissões inválida');
-  if (!LEMBRETE_OPCOES.includes(cfg.lembreteBackupDias)) invalido('frequência do lembrete de backup inválida (use 0, 7, 15 ou 30 dias)');
-  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || '', horario: limparHorario(cfg.horario), comissaoPeriodo: cfg.comissaoPeriodo, lembreteBackupDias: cfg.lembreteBackupDias, seguranca: limparSeguranca(cfg.seguranca)};
-  for (const [col, esq] of Object.entries(ESQUEMA)) {
-    const lista = d[col] ?? [];
-    if (!Array.isArray(lista) || lista.length > 200000) invalido(`"${col}" inválido`);
-    out[col] = lista.map((it, i) => limparItem(it, esq, `${col}[${i}]`));
-    if (new Set(out[col].map(x => x.id)).size !== out[col].length) invalido(`"${col}" tem ids repetidos`);
-  }
-  out.fechamentos = out.fechamentos.map((f, i) => limparEstornos(f, `fechamentos[${i}]`)); // copia limpa (e nova) da lista de estornos
-  out.bloqueios.forEach((b, i) => { if (b.inicio >= b.fim) invalido(`bloqueios[${i}]: fim deve ser depois do início`); });
-  const ci = d.caixaInicial ?? {};
-  if (!ci || typeof ci !== 'object' || Array.isArray(ci) || Object.keys(ci).length > 50000) invalido('"caixaInicial" inválido');
-  for (const [k, v] of Object.entries(ci)) { if (!isDate(k) || !V.num(0, 1e9)(v)) invalido('"caixaInicial" inválido'); out.caixaInicial[k] = v; }
-  // integridade referencial: o que a tela dereferencia sem checar
-  const ids = col => new Set(out[col].map(x => x.id));
-  const cli = ids('clientes'), prof = ids('profissionais'), srv = ids('servicos'), ag = ids('agendamentos'), fech = ids('fechamentos');
-  const refs = [['agendamentos', 'clienteId', cli], ['agendamentos', 'profId', prof], ['agendamentos', 'servicoId', srv], ['bloqueios', 'profId', prof],
-    ['fechamentos', 'clienteId', cli], ['contaCliente', 'clienteId', cli], ['comissoes', 'profId', prof]];
-  refs.push(['regrasComissao', 'profId', prof], ['regrasComissao', 'servicoId', srv]);
-  for (const [col, campo, set] of refs) out[col].forEach((x, i) => { if (!set.has(x[campo])) invalido(`${col}[${i}]: "${campo}" aponta para um registro que não existe`); });
-  out.agendamentos.forEach((x, i) => { if (x.fechamentoId !== null && !fech.has(x.fechamentoId)) invalido(`agendamentos[${i}]: "fechamentoId" aponta para um fechamento que não existe`); });
-  out.fechamentos.forEach((x, i) => {
-    if (x.itens.some(id => !ag.has(id))) invalido(`fechamentos[${i}]: "itens" aponta para um agendamento que não existe`);
-    x.estornos.forEach((e, j) => { if (e.comissoes.some(c => !prof.has(c.profId))) invalido(`fechamentos[${i}].estornos[${j}]: "profId" aponta para um profissional que não existe`); });
-  });
-  out.servicos.forEach((x, i) => { if (x.profs.some(id => !prof.has(id))) invalido(`servicos[${i}]: "profs" aponta para um profissional que não existe`); });
-  if (new Set(out.fechamentos.map(f => f.numero)).size !== out.fechamentos.length) invalido('"fechamentos" tem números repetidos');
-  const maxNum = out.fechamentos.reduce((m, f) => (/^\d+$/.test(f.numero) ? Math.max(m, Number(f.numero)) : m), 0);
-  if (maxNum > out.seq) out.seq = maxNum;
-  if (new Set(out.regrasComissao.map(r => r.profId + '|' + r.servicoId)).size !== out.regrasComissao.length) invalido('"regrasComissao" tem regra repetida para o mesmo profissional e serviço');
-  return out;
-}
 
 /* ---------- persistência ---------- */
 function lerMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { return {}; } }
@@ -416,11 +262,6 @@ function salvarLembreteBackup(dias) {
    - Esqueci o PIN: sem porta dos fundos. O único caminho é apagar TUDO deste aparelho (inclusive cópia automática e resgates) e importar um backup.
    - Biometria: WebAuthn, autenticador da plataforma, userVerification "required". É atalho da tranca (o celular diz sim ou não); não cifra nada.
    - Backup cifrado: PBKDF2-SHA256 1.000.000 iterações, AES-256-GCM, sal 16 B, IV 12 B, cabeçalho autenticado (AAD), formato versionado. */
-function segurancaPadrao() { return {ativo: false}; }
-function limparSeguranca(s) { // reservado: o estado real do bloqueio fica em SEG_KEY (por aparelho), nunca no db nem no backup
-  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.ativo !== 'boolean') invalido('configuração de segurança inválida');
-  return {ativo: false};
-}
 const SEG_KEY = 'zion-agenda.seg';
 const SEG_PIN_ITER = 600000;
 const BACKUP_ITER = 1000000, BACKUP_ITER_MIN = 100000, BACKUP_ITER_MAX = 3000000;
@@ -3471,7 +3312,7 @@ export const PONTE = {
   dlgStatus: [() => dlgStatus, v => { dlgStatus = v; }],
   dlgValor: [() => dlgValor, v => { dlgValor = v; }],
   editarAgendamento: [() => editarAgendamento, v => { editarAgendamento = v; }],
-  emptyDb: [() => emptyDb, v => { emptyDb = v; }],
+  emptyDb: [() => emptyDb],
   esc: [() => esc],
   estCalc: [() => estCalc, v => { estCalc = v; }],
   estornar: [() => estornar, v => { estornar = v; }],
@@ -3497,9 +3338,9 @@ export const PONTE = {
   lembreteAdiado: [() => lembreteAdiado, v => { lembreteAdiado = v; }],
   lerArquivoPlanilha: [() => lerArquivoPlanilha, v => { lerArquivoPlanilha = v; }],
   lerMeta: [() => lerMeta, v => { lerMeta = v; }],
-  limparSeguranca: [() => limparSeguranca, v => { limparSeguranca = v; }],
+  limparSeguranca: [() => limparSeguranca],
   locked: [() => locked, v => { locked = v; }],
-  migrar: [() => migrar, v => { migrar = v; }],
+  migrar: [() => migrar],
   mudarStatus: [() => mudarStatus, v => { mudarStatus = v; }],
   nowMin: [() => nowMin],
   openDlg: [() => openDlg, v => { openDlg = v; }],
@@ -3552,7 +3393,7 @@ export const PONTE = {
   segurancaAtiva: [() => segurancaAtiva],
   segurancaConfigurar: [() => segurancaConfigurar, v => { segurancaConfigurar = v; }],
   segurancaDesativar: [() => segurancaDesativar, v => { segurancaDesativar = v; }],
-  segurancaPadrao: [() => segurancaPadrao, v => { segurancaPadrao = v; }],
+  segurancaPadrao: [() => segurancaPadrao],
   senhaBackupLigada: [() => senhaBackupLigada],
   serializarBackup: [() => serializarBackup],
   servicosDoProf: [() => servicosDoProf],
@@ -3565,7 +3406,7 @@ export const PONTE = {
   uid: [() => uid],
   ultimaAtividade: [() => ultimaAtividade, v => { ultimaAtividade = v; }],
   validarBloqueio: [() => validarBloqueio, v => { validarBloqueio = v; }],
-  validarDb: [() => validarDb, v => { validarDb = v; }],
+  validarDb: [() => validarDb],
   validarDisponibilidade: [() => validarDisponibilidade, v => { validarDisponibilidade = v; }],
   validarEnvelope: [() => validarEnvelope, v => { validarEnvelope = v; }],
 };
