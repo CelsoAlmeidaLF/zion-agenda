@@ -2,7 +2,10 @@
 // Quando indisponível (iOS Safari, Firefox ou desktop), informa false para acionar o fluxo guiado por .vcf / CSV.
 
 export function suportaSeletorContatos() {
-  return typeof navigator !== 'undefined' && !!navigator.contacts && typeof navigator.contacts.select === 'function';
+  const temApi = typeof navigator !== 'undefined' && !!navigator.contacts && typeof navigator.contacts.select === 'function';
+  if (!temApi) return false;
+  if (typeof window !== 'undefined' && !('ContactsManager' in window)) return false;
+  return true;
 }
 
 /**
@@ -11,14 +14,18 @@ export function suportaSeletorContatos() {
  */
 export async function selecionarContatosDoCelular() {
   if (!suportaSeletorContatos()) {
-    throw new Error('SELETOR_INDISPONIVEL');
+    const err = new Error('SELETOR_INDISPONIVEL');
+    err.code = 'SELETOR_INDISPONIVEL';
+    throw err;
   }
   try {
     const escolhidos = await navigator.contacts.select(['name', 'tel'], { multiple: true });
     if (!Array.isArray(escolhidos) || !escolhidos.length) return null;
     return escolhidos;
   } catch (err) {
-    if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return null;
+    // Cancelamento do usuário na Contact Picker API resolve com [] ou AbortError.
+    // Erros reais do navegador/PWA (NotAllowedError, SecurityError, InvalidStateError, TypeError) propagam para fallback guiado.
+    if (err && err.name === 'AbortError') return null;
     throw err;
   }
 }

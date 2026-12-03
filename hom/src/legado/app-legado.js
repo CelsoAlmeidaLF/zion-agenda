@@ -1229,9 +1229,9 @@ VIEWS.servicos = () => {
 const dlg = $('#dlg');
 let dlgOrigem = null;
 function openDlg(title, body, foot = '', formAttrs = '') {
-  dlgOrigem = focusKey(document.activeElement);
+  if (!dlg.open) dlgOrigem = focusKey(document.activeElement);
   dlg.innerHTML = `<form method="dialog" ${formAttrs} novalidate><div class="dlg-head"><h2 id="dlgTitle" tabindex="-1">${title}</h2><button type="button" class="ibtn" data-act="close-dlg" aria-label="Fechar">${ICON.close}</button></div><div class="dlg-body">${body}</div>${foot ? `<div class="dlg-foot">${foot}</div>` : ''}</form>`;
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
   /* Foco inicial: no desktop, o primeiro campo. No celular, o título (o teclado não abre sozinho e cobre o diálogo; o leitor de tela lê o contexto em vez de "Fechar") */
   const f = dlg.querySelector('input:not([type=hidden]),select,textarea');
   if (f && !isMobile()) f.focus(); else dlg.querySelector('#dlgTitle').focus();
@@ -2546,11 +2546,14 @@ function dlgMenuImportarClientes() {
     <button type="button" class="btn primary" data-act="imp-contatos-celular">${ICON.contacts} ${temPicker ? 'Escolher contatos do celular' : 'Contatos do celular (passo a passo)'}</button>
     <button type="button" class="btn ghost" data-act="imp-vcf">${ICON.up} Arquivo vCard (.vcf) do Android ou iPhone</button>
     <button type="button" class="btn ghost" data-act="imp-plan" data-tipo="clientes">${ICON.table} Google Contatos (.csv), Excel (.xlsx) ou JSON</button>
-  </div>`, `<button type="button" class="btn ghost" data-act="close-dlg">Fechar</button>`);
+  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Fechar</button>`);
 }
-function dlgGuiaContatosCelular() {
+function dlgGuiaContatosCelular(motivo = '') {
+  const avisoHtml = motivo
+    ? `<div class="aviso" role="alert"><b>O seletor direto de contatos não abriu neste PWA.</b><p style="margin:6px 0 0">${esc(motivo)}</p><p style="margin:6px 0 0">No Android, verifique em <b>Configurações › Apps › Chrome › Permissões › Contatos</b> ou importe agora em segundos via arquivo <b>.vcf</b> ou <b>Google Contatos</b> abaixo:</p></div>`
+    : `<p style="margin:0">Este navegador não permite abrir a agenda do celular diretamente, mas você pode importar todos os contatos em segundos usando um arquivo <b>.vcf</b> ou o <b>Google Contatos</b>:</p>`;
   openDlg('Importar contatos do celular', `<div class="form-grid">
-    <p style="margin:0">Este navegador não permite abrir a agenda do celular diretamente, mas você pode importar todos os contatos em segundos usando um arquivo <b>.vcf</b> ou o <b>Google Contatos</b>:</p>
+    ${avisoHtml}
     <dl class="passos" style="margin:0">
       <dt>No Android</dt>
       <dd>Abra o app <b>Contatos</b> › <b>Corrigir e gerenciar</b> › <b>Exportar para arquivo (.vcf)</b>. Depois toque no botão abaixo e escolha esse arquivo.</dd>
@@ -2562,15 +2565,28 @@ function dlgGuiaContatosCelular() {
   </div>`,
   `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Escolher arquivo (.vcf ou .csv)</button>`);
 }
+let selecionandoContatos = false;
 async function importarContatosDoCelular() {
-  if (bloqueado || estado.locked) return;
+  if (bloqueado || estado.locked || selecionandoContatos) return;
   if (!suportaSeletorContatos()) {
     dlgGuiaContatosCelular();
     return;
   }
+  selecionandoContatos = true;
+  // Fecha eventual modal aberto de forma síncrona antes de abrir o seletor nativo do Android (preserva ativação do gesto e evita conflito de top-layer)
+  if (dlg.open) closeDlg();
+  let escolhidos;
   try {
-    const escolhidos = await selecionarContatosDoCelular();
-    if (!escolhidos) return;
+    escolhidos = await selecionarContatosDoCelular();
+  } catch (er) {
+    selecionandoContatos = false;
+    const detalhe = er?.name && er?.message ? `${er.name}: ${er.message}` : (er?.message || 'O navegador/sistema bloqueou o seletor nativo.');
+    dlgGuiaContatosCelular(detalhe);
+    return;
+  }
+  selecionandoContatos = false;
+  if (!escolhidos) return;
+  try {
     const linhas = contatosPickerParaLinhas(escolhidos, PLAN_MAX_LINHAS);
     const plano = planejarImportacaoPlanilha('clientes', linhas);
     dlgPreviewPlanilha(plano, `Contatos do celular (${escolhidos.length} selecionado${escolhidos.length > 1 ? 's' : ''})`);
@@ -2607,7 +2623,7 @@ $('#planIn')?.addEventListener('change', async e => {
     const linhas = await lerArquivoPlanilha(file, tipo);
     const plano = planejarImportacaoPlanilha(tipo, linhas);
     dlgPreviewPlanilha(plano, file.name);
-  } catch (er) { toast(er.message || 'Não foi possível ler a planilha.'); }
+  } catch (er) { closeDlg(); toast(er.message || 'Não foi possível ler a planilha.'); }
 });
 /* Devolve true (backup em claro, sincrono) ou uma Promise<boolean> (backup com senha: depende do diálogo). */
 function exportar() {
