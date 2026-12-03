@@ -226,11 +226,15 @@ async def bloco(w, R):
     r = await p.js("(()=>{const o=JSON.parse(serializarBackup(db));o.profissionais.forEach(x=>x.area='Qualquer');return validarDb(o).profissionais.every(x=>x.area==='Qualquer')})()")
     T(f'{R}-D05', 'o validador do backup continua aceitando o campo area (texto de ate 60 caracteres)', r, r)
 
-    # ================= E: filtro e Marcar todos =================
+    # ================= E: filtro e Marcar todos (combo box personalizado) =================
     await zera(p, SETUP + ";[...Array(5)].forEach((_,i)=>db.servicos.push({id:'x'+i,categoria:i%2?'Unhas':'Cabelos',nome:'Extra '+i,preco:10,duracao:30,profs:[],ativo:true}));save()")
     await abre_prof(p, 'p3')
-    r = await p.js("({busca:!!document.querySelector('dialog #pServBusca'),btn:[...document.querySelectorAll('dialog .serv-ferr .btn')].map(b=>b.textContent.trim()),n:document.querySelectorAll('dialog input[name=servicos]').length,cont:document.querySelector('dialog #pServCont').textContent})")
-    T(f'{R}-E01', 'com muitos servicos (9 ativos) aparecem filtro, "Marcar todos" e "Limpar"', r['busca'] and r['btn'] == ['Marcar todos', 'Limpar'] and r['n'] == 9 and r['cont'] == '0 de 9 marcados', r)
+    fech0 = await p.js("({exp:document.querySelector('dialog #pServBtn').getAttribute('aria-expanded'),hid:document.querySelector('dialog #pServDrop').hidden,res:document.querySelector('dialog #pServResumo').textContent,chips:document.querySelectorAll('dialog #pServ .chip').length,itens:document.querySelectorAll('dialog #pServ .serv-item').length})")
+    await p.clicar('dialog #pServBtn')
+    r = await p.js("({exp:document.querySelector('dialog #pServBtn').getAttribute('aria-expanded'),hid:document.querySelector('dialog #pServDrop').hidden,busca:!!document.querySelector('dialog #pServBusca'),btn:[...document.querySelectorAll('dialog .serv-ferr .btn')].map(b=>b.textContent.trim()),n:document.querySelectorAll('dialog input[name=servicos]').length,cont:document.querySelector('dialog #pServCont').textContent})")
+    T(f'{R}-E01', 'combo box abre fechado sem chips (lista .serv-item), e ao abrir com 9 ativos mostra filtro, "Marcar todos" e "Limpar"',
+      fech0['exp'] == 'false' and fech0['hid'] and fech0['chips'] == 0 and fech0['itens'] == 9 and 'Selecionar' in fech0['res']
+      and r['exp'] == 'true' and not r['hid'] and r['busca'] and r['btn'] == ['Marcar todos', 'Limpar'] and r['n'] == 9 and r['cont'] == '0 de 9 marcados', (fech0, r))
     await p.preencher('dialog #pServBusca', 'extra')
     r = await p.js("({vis:[...document.querySelectorAll('dialog [data-serv-nome]:not([hidden])')].length,grupos:[...document.querySelectorAll('dialog [data-grupo]:not([hidden])')].length})")
     T(f'{R}-E02', 'filtrar por "extra" deixa so os 5 servicos Extra (dois grupos continuam, o filtro e por nome)', r['vis'] == 5 and r['grupos'] == 2, r)
@@ -354,31 +358,37 @@ async def bloco(w, R):
     # ================= H: a11y, 360 px, teclado =================
     await zera(p, SETUP + ";[...Array(5)].forEach((_,i)=>db.servicos.push({id:'x'+i,categoria:'Cabelos',nome:'Servico com nome comprido numero '+i,preco:10,duracao:30,profs:[],ativo:true}));save()")
     await abre_prof(p, 'p1')
+    await p.clicar('dialog #pServBtn')
     r = await p.js("""(()=>{const d=document.querySelector('dialog'),corpo=d.querySelector('.dlg-body')||d;
       const sem=[...d.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(e=>{const l=(e.labels&&e.labels.length)||e.getAttribute('aria-label')||e.closest('label');return !l}).map(e=>e.name||e.id);
       return {horiz:d.scrollWidth<=d.clientWidth+1&&corpo.scrollWidth<=corpo.clientWidth+1,semRotulo:sem,emoji:new RegExp(%s,'u').test(d.innerText),
-        pequeno:[...d.querySelectorAll('.chip,.serv-ferr .btn,select,input:not([type=checkbox]):not([type=hidden])')].filter(e=>e.getBoundingClientRect().height>0&&e.getBoundingClientRect().height<44).map(e=>(e.name||e.textContent).slice(0,20))}})()""" % json.dumps(EMOJI))
+        pequeno:[...d.querySelectorAll('.chip,.serv-trigger,.serv-item,.serv-ferr .btn,select,input:not([type=checkbox]):not([type=hidden])')].filter(e=>e.getBoundingClientRect().height>0&&e.getBoundingClientRect().height<44).map(e=>(e.name||e.textContent).slice(0,20))}})()""" % json.dumps(EMOJI))
     T(f'{R}-H01', f'dialogo do cadastro em {w} px: sem rolagem horizontal, todo campo com rotulo, sem emoji e alvos de toque com 44 px', r['horiz'] and not r['semRotulo'] and not r['emoji'] and not r['pequeno'], r)
     ic = await p.js("[...document.querySelectorAll('dialog .serv-ferr svg')].map(s=>[s.getAttribute('aria-hidden'),!!s.querySelector('circle,path')])")
     T(f'{R}-H02', 'icone da busca e SVG com aria-hidden (nenhum emoji como icone)', ic == [['true', True]], ic)
-    # teclado: Tab chega na busca, nos botoes e nos chips; Espaco marca; Enter no botao
+    # teclado: Tab chega no combo box, busca, botoes e itens da lista; Espaco marca; Enter no botao; Escape fecha so a lista
     await p.js("document.querySelector('dialog #pNome').focus()")
     ordem = []
     for _ in range(5):
         await tecla(p, 'Tab', 'Tab', 9)
         ordem.append(await p.js("(()=>{const e=document.activeElement;return e.id||e.name||e.textContent.trim().slice(0,14)})()"))
-    T(f'{R}-H03', 'Tab percorre o nome, a busca, Marcar todos, Limpar e o primeiro servico, nessa ordem', ordem[:4] == ['pServBusca', 'Marcar todos', 'Limpar', 'servicos'], ordem)
+    T(f'{R}-H03', 'Tab percorre nome, gatilho do combo, busca, Marcar todos, Limpar e o primeiro servico, nessa ordem', ordem[:5] == ['pServBtn', 'pServBusca', 'Marcar todos', 'Limpar', 'servicos'], ordem)
     antes = await p.js("document.activeElement.checked")
     await tecla(p, ' ', 'Space', 32, text=' ')
     depois = await p.js("document.activeElement.checked")
-    T(f'{R}-H04', 'a barra de espaco marca o servico focado e o contador acompanha', antes != depois and await p.js("document.querySelector('dialog #pServCont').textContent.startsWith('%d de')" % (3 if depois else 1)), (antes, depois))
+    T(f'{R}-H04', 'a barra de espaco marca o servico focado e o contador + resumo do combo acompanham',
+      antes != depois and await p.js("document.querySelector('dialog #pServCont').textContent.startsWith('%d de')" % (3 if depois else 1))
+      and ('Corte' in await p.js("document.querySelector('dialog #pServResumo').textContent")) == depois, (antes, depois))
     await p.js("document.querySelector('dialog #pServBusca').focus()")
     await p.js("document.querySelector('dialog [data-act=prof-serv-todos]').focus()")
     await tecla(p, 'Enter', 'Enter', 13, text='\r')
     r = await p.js("document.querySelectorAll('dialog input[name=servicos]:not(:checked)').length")
     T(f'{R}-H05', 'Enter no botao Marcar todos marca tudo (acionavel por teclado)', r == 0, r)
     r = await p.js(CONTRASTE)
-    T(f'{R}-H06', 'contraste AA (4.5:1) nos textos do dialogo do profissional', not r, r)
+    T(f'{R}-H06', 'contraste AA (4.5:1) nos textos do dialogo e da lista personalizada do combo box', not r, r)
+    await tecla(p, 'Escape', 'Escape', 27)
+    esc_r = await p.js("({dlg:document.querySelector('dialog').open,hid:document.querySelector('dialog #pServDrop').hidden,foco:document.activeElement&&document.activeElement.id})")
+    T(f'{R}-H06b', 'Escape fecha apenas a lista do combo box (sem fechar o dialogo) e devolve o foco ao gatilho', esc_r == {'dlg': True, 'hid': True, 'foco': 'pServBtn'}, esc_r)
     await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
     await p.ir('#/equipe'); await asyncio.sleep(0.15)
     r = await p.js("({h:document.documentElement.scrollWidth<=innerWidth,view:document.querySelector('#view').scrollWidth<=document.querySelector('#view').clientWidth,emoji:new RegExp(%s,'u').test(document.querySelector('#view').innerText)})" % json.dumps(EMOJI))

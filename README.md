@@ -2,7 +2,7 @@
 
 Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/agenda`), que é outro produto e tem outras regras.
 
-Versão atual: **v0.6.1**
+Versão atual: **v0.7.0**
 
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`

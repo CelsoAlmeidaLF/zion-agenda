@@ -119,7 +119,7 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.6.1';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const APP_VERSION = '0.7.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
 const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
@@ -2049,17 +2049,32 @@ function optionsAlmoco(atual) {
   const g = horasDaGrade(), l = atual != null && !g.includes(atual) ? [...g, atual].sort((a, b) => a - b) : g;
   return `<option value="" ${atual == null ? 'selected' : ''}>Sem almoço</option>` + l.map(m => `<option value="${hhmm(m)}" ${m === atual ? 'selected' : ''}>${hhmm(m)}${g.includes(m) ? '' : ' (fora da grade)'}</option>`).join('');
 }
-// "Serviços que faz": chips dos serviços ativos por categoria; com muitos, filtro e "Marcar todos"
+// "Serviços que faz": combo box personalizado com lista rolável agrupada por categoria, filtro e "Marcar todos"
+function textoResumoServicos(nomes) {
+  if (!nomes.length) return 'Selecionar serviços…';
+  return nomes.slice(0, 2).join(', ') + (nomes.length > 2 ? ` +${nomes.length - 2}` : '');
+}
 function camposServicosProf(id) {
   const ativos = db.servicos.filter(s => s.ativo).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
   const inativos = id ? db.servicos.filter(s => !s.ativo && s.profs.includes(id)).length : 0;
-  const marcados = id ? ativos.filter(s => s.profs.includes(id)).length : 0;
+  const marcadosL = id ? ativos.filter(s => s.profs.includes(id)) : [];
+  const marcados = marcadosL.length;
   const cats = [...new Set(ativos.map(s => s.categoria))];
   const muitos = ativos.length > 6;
-  const grupos = cats.map(c => `<div class="serv-grupo" data-grupo><b class="serv-cat">${esc(c)}</b><div class="chips" style="flex-wrap:wrap">${ativos.filter(s => s.categoria === c).map(s => `<label class="chip" data-serv-nome="${esc(s.nome.toLowerCase())}"><input type="checkbox" name="servicos" value="${esc(s.id)}" ${id && s.profs.includes(id) ? 'checked' : ''}>${esc(s.nome)}</label>`).join('')}</div></div>`).join('');
+  const durCurta = m => (m >= 60 ? (m / 60).toLocaleString('pt-BR') + ' h' : m + ' min');
+  const grupos = cats.map(c => `<div class="serv-grupo" data-grupo><b class="serv-cat">${esc(c)}</b>${ativos.filter(s => s.categoria === c).map(s => `<label class="serv-item" data-serv-nome="${esc(s.nome.toLowerCase())}" data-serv-label="${esc(s.nome)}"><input type="checkbox" name="servicos" value="${esc(s.id)}" ${id && s.profs.includes(id) ? 'checked' : ''}><span class="serv-item-nome">${esc(s.nome)}</span><span class="serv-item-meta">${brl(s.preco)} · ${durCurta(s.duracao)}</span></label>`).join('')}</div>`).join('');
+  const resumo = textoResumoServicos(marcadosL.map(s => s.nome));
   return `<fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0" id="pServ"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Serviços que faz</legend>
-    ${ativos.length ? `${muitos ? `<div class="serv-ferr"><label class="search">${ICON.search}<span class="sr">Filtrar serviços</span><input type="search" id="pServBusca" placeholder="Filtrar serviços" data-act-input="prof-serv-filtro" autocomplete="off"></label><button type="button" class="btn ghost" data-act="prof-serv-todos">Marcar todos</button><button type="button" class="btn ghost" data-act="prof-serv-nenhum">Limpar</button></div>` : ''}
-    <div class="serv-lista">${grupos}</div><p class="hint serv-vazio" hidden>Nenhum serviço com esse nome.</p>
+    ${ativos.length ? `<div class="serv-combo">
+      <button type="button" class="serv-trigger" id="pServBtn" data-act="prof-serv-toggle" aria-expanded="false" aria-controls="pServDrop">
+        <span class="serv-trigger-txt${marcados ? '' : ' vazio'}" id="pServResumo">${esc(resumo)}</span>
+        <span class="serv-trigger-dir">${ICON.chevDown}</span>
+      </button>
+      <div class="serv-drop" id="pServDrop" hidden>
+        ${muitos ? `<div class="serv-ferr"><label class="search">${ICON.search}<span class="sr">Filtrar serviços</span><input type="search" id="pServBusca" placeholder="Filtrar serviços" data-act-input="prof-serv-filtro" autocomplete="off"></label><button type="button" class="btn ghost" data-act="prof-serv-todos">Marcar todos</button><button type="button" class="btn ghost" data-act="prof-serv-nenhum">Limpar</button></div>` : ''}
+        <div class="serv-lista" role="group" aria-label="Lista de serviços">${grupos}</div><p class="hint serv-vazio" hidden>Nenhum serviço com esse nome.</p>
+      </div>
+    </div>
     <p class="hint" id="pServCont" aria-live="polite" style="margin:6px 0 0">${marcados} de ${ativos.length} marcado${marcados === 1 ? '' : 's'}</p>` : '<p class="hint" style="margin:0">Nenhum serviço ativo cadastrado. Cadastre em Serviços e volte aqui para marcar.</p>'}
     ${inativos ? `<p class="hint" style="margin:6px 0 0">Também faz ${inativos} serviço${inativos > 1 ? 's' : ''} desativado${inativos > 1 ? 's' : ''}: o vínculo continua ao salvar.</p>` : ''}</fieldset>`;
 }
@@ -2079,7 +2094,14 @@ function dlgProf(id) {
     <div id="dlgAviso" style="grid-column:1/-1"></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${esc(id || '')}"`);
 }
-// filtro por nome na lista de serviços do cadastro do profissional: esconde chips e categorias vazias (os marcados escondidos continuam marcados)
+// filtro por nome na lista de serviços do cadastro do profissional: esconde itens e categorias vazias (os marcados escondidos continuam marcados)
+function profServToggle(abrir) {
+  const btn = dlg.querySelector('#pServBtn'), drop = dlg.querySelector('#pServDrop');
+  if (!btn || !drop) return;
+  const vaiAbrir = abrir === undefined ? drop.hidden : !!abrir;
+  drop.hidden = !vaiAbrir;
+  btn.setAttribute('aria-expanded', String(vaiAbrir));
+}
 function profServFiltrar(q) {
   const t = String(q || '').trim().toLowerCase();
   dlg.querySelectorAll('#pServ [data-serv-nome]').forEach(l => { l.hidden = !!t && !l.dataset.servNome.includes(t); });
@@ -2088,9 +2110,14 @@ function profServFiltrar(q) {
   const vz = dlg.querySelector('.serv-vazio'); if (vz) vz.hidden = n > 0;
 }
 function profServContar() {
-  const el = dlg.querySelector('#pServCont'); if (!el) return;
-  const todos = dlg.querySelectorAll('#pServ input[name=servicos]'), m = [...todos].filter(c => c.checked).length;
-  el.textContent = `${m} de ${todos.length} marcado${m === 1 ? '' : 's'}`;
+  const el = dlg.querySelector('#pServCont'), res = dlg.querySelector('#pServResumo');
+  const todos = [...dlg.querySelectorAll('#pServ input[name=servicos]')], marc = todos.filter(c => c.checked);
+  if (el) el.textContent = `${marc.length} de ${todos.length} marcado${marc.length === 1 ? '' : 's'}`;
+  if (res) {
+    const nomes = marc.map(c => c.closest('[data-serv-label]')?.dataset.servLabel || '').filter(Boolean);
+    res.textContent = textoResumoServicos(nomes);
+    res.classList.toggle('vazio', !nomes.length);
+  }
 }
 function dlgServ(id) {
   const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: [], ativo: true};
@@ -2299,6 +2326,7 @@ function goDay(d) { const q = new URLSearchParams(route.q); q.set('d', d); locat
 
 const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']);
 document.addEventListener('click', e => {
+  if (dlg.open && !e.target.closest('#pServ')) profServToggle(false);
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
   if (bloqueado && !SEG_LOCK_ACTS.has(a)) return;
@@ -2357,6 +2385,7 @@ document.addEventListener('click', e => {
     }
     case 'est-voltar': estPasso(el.closest('form'), 'edita'); break;
     case 'receber': dlgValor('Receber fechamento', 'Valor', 'receber', `data-id="${esc(ds.id)}"`, 'only'); break;
+    case 'prof-serv-toggle': profServToggle(); break;
     case 'prof-serv-todos': case 'prof-serv-nenhum': {
       dlg.querySelectorAll('#pServ input[name=servicos]').forEach(c => { if (!c.closest('[hidden]')) c.checked = a === 'prof-serv-todos'; }); // só os listados (respeita o filtro)
       limparAviso(el.closest('form')); profServContar(); break;
@@ -2401,6 +2430,16 @@ document.addEventListener('click', e => {
     case 'rescue-empty': comecarVazio(); break;
     case 'install': instalarApp(); break;
   }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && dlg.open) {
+    const drop = dlg.querySelector('#pServDrop');
+    if (drop && !drop.hidden) { e.preventDefault(); e.stopPropagation(); profServToggle(false); dlg.querySelector('#pServBtn')?.focus(); }
+  }
+});
+dlg.addEventListener('cancel', e => {
+  const drop = dlg.querySelector('#pServDrop');
+  if (drop && !drop.hidden) { e.preventDefault(); profServToggle(false); dlg.querySelector('#pServBtn')?.focus(); }
 });
 document.addEventListener('input', e => {
   if (bloqueado) return;
@@ -3230,6 +3269,12 @@ addEventListener('storage', e => { // outra aba mudou o bloqueio: esta aba não 
   if (e.storageArea !== localStorage || e.key !== SEG_KEY) return;
   if (bloqueado && !segurancaAtiva()) segLiberar();
   else if (!bloqueado && route?.name === 'config' && !dlg.open && !locked) renderSafe();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && dlg.open) {
+    const drop = dlg.querySelector('#pServDrop');
+    if (drop && !drop.hidden) { e.preventDefault(); e.stopPropagation(); profServToggle(false); dlg.querySelector('#pServBtn')?.focus(); }
+  }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.dataset?.pin) { const l = t.value.replace(/\D/g, '').slice(0, 6); if (l !== t.value) t.value = l; if (t.id === 'lockPin' && l.length === 6) t.form?.requestSubmit(); } });
 function alternarSenha(btn) {
