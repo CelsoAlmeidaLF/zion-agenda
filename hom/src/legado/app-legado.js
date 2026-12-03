@@ -1,32 +1,107 @@
-'use strict';
+// Legado da migração hexagonal (SPEC-001): o antigo app.js, carregado como módulo. Será esvaziado etapa a etapa e apagado na etapa 12.
 /* =========================================================
    ZION Agenda — MVP (HTML + PWA, sem dependências)
    Camadas: utils → store (localStorage) → domínio (regras) → views → eventos
    ========================================================= */
 
+/* ===== Etapa 2 da SPEC-001: value objects e catálogos vivem em src/domain; os nomes antigos continuam como atalhos até a etapa 12 ===== */
+import {ErroDeDominio} from '../domain/compartilhado/erros.js';
+import {Dinheiro, LIMITE_DINHEIRO, LIMITE_PRECO, MSG_LIMITE} from '../domain/compartilhado/dinheiro.js';
+import {DataISO} from '../domain/compartilhado/data-iso.js';
+import {Hora, pad} from '../domain/compartilhado/hora.js';
+import {Telefone} from '../domain/compartilhado/telefone.js';
+import {Percentual} from '../domain/compartilhado/percentual.js';
+import {iniciais, normalizarTexto, normalizarCabecalho} from '../domain/compartilhado/texto.js';
+import {STATUS_NOMES, STATUS_MANUAIS, FORMAS, formaValida, PASSOS_GRADE, PERIODOS_COMISSAO, LEMBRETE_OPCOES, LEMBRETE_PADRAO, NOME_DIA, DIAS_ORDEM, MOTIVO_BLOQUEIO_PADRAO} from '../domain/catalogos.js';
+import {RelogioSistema} from '../infrastructure/navegador/relogio-sistema.adapter.js';
+import {GeradorIdCripto} from '../infrastructure/navegador/gerador-id-cripto.adapter.js';
+import {ehVCard, lerVCard, normalizarGoogleContatosCsv, contatosPickerParaLinhas} from '../domain/clientes/contatos-externos.js';
+import {suportaSeletorContatos, selecionarContatosDoCelular} from '../infrastructure/navegador/contatos-celular.adapter.js';
+const relogio = new RelogioSistema(), ids = new GeradorIdCripto();
+const brl = Dinheiro.formatar, toC = Dinheiro.paraCentavos, fromC = Dinheiro.deCentavos, somaC = Dinheiro.somarCentavos, rateio = Dinheiro.rateio, rateio2 = Dinheiro.rateioAcumulado, parseMoney = Dinheiro.interpretar;
+const iso = DataISO.deDate, isDate = DataISO.ehValida, DATE_RE = DataISO.RE, addDays = DataISO.somarDias, dateObj = DataISO.paraDate;
+const today = () => relogio.hoje(), cleanDate = s => DataISO.limpar(s, today());
+const hhmm = Hora.formatar, toMin = Hora.paraMinutos, HORA_RE = Hora.RE, nowMin = () => relogio.agoraMin(), nowHHMM = () => relogio.agoraHHMM();
+const TEL_RE = Telefone.RE, maskTel = Telefone.mascarar, normalizarCelularImport = Telefone.normalizarImportado;
+const parsePct = Percentual.interpretar, initials = iniciais, normTxt = normalizarTexto, normCab = normalizarCabecalho;
+const uid = () => ids.novo();
+const falha = (msg, campo) => new ErroDeDominio(msg, {campo});
+const STATUS = Object.fromEntries(Object.entries(STATUS_NOMES).map(([k, nome]) => [k, {nome, cor: `var(--status-${k === 'pendente' ? 'flag' : k})`}])); // as cores são de tela (vão para ui/shell/formatadores.js)
+/* ===== Etapa 3 da SPEC-001: esquema v5, validação e migração vivem em src/domain/estado ===== */
+import {DadosInvalidos} from '../domain/compartilhado/erros.js';
+import {ID_RE, COR_RE, CHAVES_PROIBIDAS, V, invalido, temChaveProibida} from '../domain/estado/validadores.js';
+import {DIN, DIN_POS, ESQUEMA, ESQUEMA_ESTORNO, ESQUEMA_COM_ESTORNO, COLECOES_OBRIGATORIAS} from '../domain/estado/esquema-v5.js';
+import {SCHEMA, estadoVazio, horarioPadrao, segurancaPadrao} from '../domain/estado/estado-inicial.js';
+import {MIGRACOES, migrar} from '../domain/estado/migracoes.js';
+import {ValidadorDeEstado} from '../domain/estado/validador-estado.js';
+const validador = new ValidadorDeEstado();
+const emptyDb = estadoVazio, validarDb = b => validador.validar(b), limparItem = (...a) => validador.limparItem(...a), limparEstornos = (...a) => validador.limparEstornos(...a), limparHorario = h => validador.limparHorario(h), limparSeguranca = s => validador.limparSeguranca(s);
+/* ===== Etapa 4 da SPEC-001: estado, unidade de trabalho e persistência vivem em src/application e src/infrastructure ===== */
+import {EventBus} from '../application/eventos/event-bus.js';
+import {EVENTOS} from '../application/eventos/nomes-eventos.js';
+import {EstadoDaAplicacao} from '../application/estado/estado-da-aplicacao.js';
+import {UnidadeDeTrabalho, MSG_OUTRA_ABA} from '../application/estado/unidade-de-trabalho.js';
+import {ConsultaEstado} from '../domain/estado/consulta-estado.js';
+import {LocalStorageRepositorioEstado, KEY, OLD_KEY, BAK_KEY, META_KEY, RESCUE_PREFIX} from '../infrastructure/persistencia/local-storage-repositorio-estado.adapter.js';
+import {SincronizacaoAbas} from '../infrastructure/persistencia/sincronizacao-abas.adapter.js';
+const bus = new EventBus(), estado = new EstadoDaAplicacao();
+const repositorio = new LocalStorageRepositorioEstado({storage: () => globalThis.localStorage, relogio});
+const uow = new UnidadeDeTrabalho({estado, repositorio, bus, relogio, validador});
+const consulta = new ConsultaEstado(estado);
+const salvarOriginal = uow.salvar.bind(uow);
+const load = () => uow.carregar(), save = () => uow.salvar(), tx = fn => uow.executar(fn), bloquear = (m, raw, erro) => uow.bloquear(m, raw, erro);
+const lerMeta = () => repositorio.lerMeta(), gravarMeta = patch => repositorio.gravarMeta(patch), revDe = raw => repositorio.revisaoDe(raw), guardarResgate = raw => repositorio.guardarResgate(raw);
+const backupAutomatico = (motivo, conteudo = JSON.stringify(estado.db)) => repositorio.guardarCopiaAutomatica(motivo, conteudo), temBackupAutomatico = () => repositorio.temCopiaAutomatica();
+const gravarBase = dados => { const r = repositorio.gravar(dados, estado.revCarregada); if (r.status !== 'ok') return false; estado.revCarregada = r.rev; return true; };
+const byId = (col, id) => consulta.porId(col, id), nomeDe = x => consulta.nomeDoCliente(x), autor = () => consulta.autor();
+/* a tela escuta os eventos da unidade de trabalho (antes a persistência chamava renderAlertas() e toast() direto) */
+bus.on(EVENTOS.ESTADO_GRAVADO, () => renderAlertas());
+bus.on(EVENTOS.ESTADO_GRAVACAO_FALHOU, () => renderAlertas());
+bus.on(EVENTOS.ESTADO_ALTERADO_EM_OUTRA_ABA, ev => { if ($('#view')) renderSafe(); renderAlertas(); toast(ev.dados.mensagem); });
+new SincronizacaoAbas({janela: window, storage: () => localStorage, unidadeDeTrabalho: uow}).iniciar();
+/* ===== Etapa 5 da SPEC-001: regras da agenda vivem em src/domain/agenda ===== */
+import {HorarioFuncionamento} from '../domain/agenda/horario-funcionamento.js';
+import {PoliticaDeConflito} from '../domain/agenda/politica-de-conflito.js';
+import {AgendaService} from '../domain/agenda/agenda.service.js';
+import {validarDisponibilidade as validarDisp, folgaFixa, almocoFixo} from '../domain/agenda/disponibilidade.js';
+const horario = new HorarioFuncionamento(estado), conflitos = new PoliticaDeConflito({estado, horario, consulta});
+const agenda = new AgendaService({estado, ids, horario, conflitos, consulta, relogio});
+const passoGrade = () => horario.passo(), faixasDoDia = data => horario.faixasDoDia(data), fmtFaixas = HorarioFuncionamento.formatarFaixas, foraDoHorario = (data, ini, fim) => horario.foraDoHorario(data, ini, fim);
+const janelaDoDia = data => horario.janelaDoDia(data, estado.db.agendamentos.filter(a => a.data === data), estado.db.bloqueios.filter(b => b.data === data));
+const iniciosDoDia = data => horario.iniciosDoDia(data), horasDaGrade = () => horario.horasDaGrade(), almocoDoEstudio = () => horario.almocoDoEstudio();
+const salvarHorario = h => { estado.db.config.horario = HorarioFuncionamento.validarEdicao(h); return estado.db.config.horario; }; // vira ConfiguracaoService.salvarHorario na etapa 7
+const validarDisponibilidade = (dados, atual = null) => validarDisp(dados, atual, horario.passo());
+const conflito = (ag, ignoreId) => conflitos.verificar(ag, ignoreId);
+const criarAgendamento = dados => agenda.criarAgendamento(dados), editarAgendamento = (id, dados) => agenda.editarAgendamento(id, dados), mudarStatus = (id, st) => agenda.mudarStatus(id, st);
+const validarBloqueio = (dados, atual = null) => agenda.validarBloqueio(dados, atual), agendamentosNoBloqueio = b => agenda.agendamentosNoBloqueio(b);
+const salvarBloqueio = (dados, id = null) => agenda.salvarBloqueio(dados, id), removerBloqueio = id => agenda.removerBloqueio(id);
+/* ===== Etapa 6 da SPEC-001: comanda, fechamento, estorno, comissões e caixa vivem em src/domain ===== */
+import {comandaItens as comandaItensDe, itensAbertos as itensAbertosDe} from '../domain/comanda/comanda.js';
+import {CalculoDeComissao} from '../domain/comissoes/calculo-de-comissao.js';
+import {ComissoesService} from '../domain/comissoes/comissoes.service.js';
+import {ClientesService} from '../domain/clientes/clientes.service.js';
+import {FechamentoService} from '../domain/comanda/fechamento.service.js';
+import {EstornoService} from '../domain/comanda/estorno.service.js';
+import {CaixaService} from '../domain/caixa/caixa.service.js';
+const dep = {estado, ids, relogio, consulta};
+const calculo = new CalculoDeComissao(), comissoes = new ComissoesService(dep), clientes = new ClientesService(dep);
+const fechamentos = new FechamentoService({...dep, comissoes, calculo, clientes}), estornos = new EstornoService(dep), caixa = new CaixaService(dep);
+const comandaItens = (cid, data) => comandaItensDe(estado.db.agendamentos, cid, data), itensAbertos = (cid, data) => itensAbertosDe(estado.db.agendamentos, cid, data);
+const saldoCliente = cid => clientes.saldo(cid), saldoProf = pid => comissoes.saldo(pid), proxNumero = () => fechamentos.proximoNumero(), pctEfetivo = (pid, sid) => comissoes.pctEfetivo(pid, sid);
+const fechar = dados => fechamentos.fechar(dados), registrarPagamento = (f, forma, data, hora) => fechamentos.registrarPagamento(f, forma, data, hora), receberPendente = (fid, forma) => fechamentos.receberPendente(fid, forma);
+const addCreditoCliente = (cid, valor, forma, desc) => clientes.adicionarCredito(cid, valor, forma, desc), pagarComissoes = (pid, forma, valor, obs) => comissoes.pagar(pid, forma, valor, obs);
+const estornadoC = f => estornos.estornadoC(f), saldoEstornavel = f => estornos.saldoEstornavel(f), refEstorno = f => estornos.referencia(f), comissaoEstorno = (f, vC) => estornos.comissaoEstorno(f, vC);
+const planejarEstorno = (fid, dados) => estornos.planejar(fid, dados), estornar = (fid, dados, opcoes) => estornos.estornar(fid, dados, opcoes);
+const salvarRegraComissao = (dados, id) => comissoes.salvarRegra(dados, id), removerRegraComissao = id => comissoes.removerRegra(id);
+const periodoComissao = (data, tipo) => comissoes.periodo(data, tipo), comissaoDoPeriodo = (pid, per) => comissoes.doPeriodo(pid, per), resumoCaixa = data => caixa.resumo(data);
+
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
-const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 // Dinheiro: todo cálculo é feito em CENTAVOS INTEIROS (sem somar float); o armazenamento segue em reais com 2 casas.
-const toC = v => Math.round(v * 100 + 1e-9 * Math.sign(v));
-const fromC = c => c / 100;
-const somaC = (arr, f) => arr.reduce((s, x) => s + toC(f(x)), 0);
-const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const today = () => iso(new Date());
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = s => { if (typeof s !== 'string' || !DATE_RE.test(s)) return false; const [y, m, d] = s.split('-').map(Number); const o = new Date(y, m - 1, d); return o.getFullYear() === y && o.getMonth() === m - 1 && o.getDate() === d; };
-const cleanDate = s => (isDate(s) ? s : today());
 const hex = c => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
-const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
-const hhmm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
-const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-const nowHHMM = () => hhmm(nowMin());
 const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const DIA = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
-const dateObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 function dayLabel(s, withYear = false) {
   const d = dateObj(s), t = today();
   const base = `${d.getDate()} ${MES[d.getMonth()]}` + (withYear ? ` ${d.getFullYear()}` : '');
@@ -36,41 +111,7 @@ function dayLabel(s, withYear = false) {
   return {strong: DIA[d.getDay()], rest: base};
 }
 const dayText = (s, y) => { const l = dayLabel(s, y); return `${l.strong}, ${l.rest}`; };
-const initials = n => { const p = n.trim().split(/\s+/); return p.length > 1 ? (p[0][0] + p[1][0]).toUpperCase() : p[0].slice(0, 2).replace(/^./, c => c.toUpperCase()); };
-const uid = () => {
-  if (globalThis.crypto?.getRandomValues) {
-    const b = crypto.getRandomValues(new Uint8Array(9));
-    let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
-};
-const TEL_RE = /^\(\d{2}\) 9?\d{4}-\d{4}$/;
-function maskTel(v) {
-  const d = v.replace(/\D/g, '').slice(0, 11);
-  if (d.length <= 2) return d ? `(${d}` : '';
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
-}
-const formaValida = k => typeof k === 'string' && Object.hasOwn(FORMAS, k);
 const formaNome = k => esc(formaValida(k) ? FORMAS[k].nome : '');
-/* Valor digitado -> número em reais (2 casas). Vazio vale 0; texto fora do formato vale NaN (nunca adivinha).
-   Aceita: "1.234,56", "1234,56", "73,5" (vírgula decimal, ponto só como milhar em grupos de 3), "1.234" (milhar completo)
-   e um único ponto decimal sem vírgula com 1 ou 2 casas ("73.5", "73.50"). Sinal "-" e prefixo "R$" são tolerados. */
-const LIMITE_DINHEIRO = 1e9; // mesmo teto do validador (DIN, estorno, caixaInicial): o que passa daqui não pode ser gravado
-const MSG_LIMITE = 'Valor inválido: use um valor de até R$ 1.000.000.000,00.';
-function parseMoney(v) {
-  const s = String(v ?? '').trim().replace(/^(-?)\s*R\$\s*/i, '$1');
-  if (s === '') return 0;
-  let n;
-  if (/^-?(\d{1,3}(\.\d{3})+|\d*),\d+$/.test(s)) n = s.replace(/\./g, '').replace(',', '.');
-  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) n = s.replace(/\./g, '');
-  else if (/^-?(\d+|\d*\.\d{1,2})$/.test(s)) n = s;
-  else return NaN;
-  n = Number(n);
-  return isFinite(n) && Math.abs(n) <= LIMITE_DINHEIRO ? fromC(toC(n)) : NaN; // acima do limite do validador = inválido (QA-B-07)
-}
 const ICON = {
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
   prev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
@@ -95,365 +136,32 @@ const ICON = {
   lock: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></svg>',
   info: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/></svg>',
   table: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>',
+  contacts: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 2v2M8 2v2"/><rect x="4" y="4" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M7.5 18a4.5 4.5 0 0 1 9 0"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;color:var(--text-disabled)"><path d="M9 6l6 6-6 6"/></svg>'
 };
 
 /* ---------- constantes de domínio ---------- */
-const STATUS = {
-  marcado:    {nome: 'Marcado',    cor: 'var(--status-marcado)'},
-  confirmado: {nome: 'Confirmado', cor: 'var(--status-confirmado)'},
-  espera:     {nome: 'Em espera',  cor: 'var(--status-espera)'},
-  iniciado:   {nome: 'Iniciado',   cor: 'var(--status-iniciado)'},
-  atrasado:   {nome: 'Atrasado',   cor: 'var(--status-atrasado)'},
-  cancelado:  {nome: 'Cancelado',  cor: 'var(--status-cancelado)'},
-  pago:       {nome: 'Pago',       cor: 'var(--status-pago)'},
-  pendente:   {nome: 'Fechado (pendente)', cor: 'var(--status-flag)'}
-};
-const STATUS_MANUAIS = ['marcado', 'confirmado', 'espera', 'iniciado', 'atrasado', 'cancelado'];
-const FORMAS = {
-  pix: {nome: 'Pix', sub: 'QR code / chave CNPJ'},
-  dinheiro: {nome: 'Dinheiro', sub: 'Espécie no caixa'},
-  credito: {nome: 'Crédito', sub: 'Maquininha'},
-  debito: {nome: 'Débito', sub: 'Maquininha'},
-  conta: {nome: 'Crédito do cliente', sub: 'Saldo da conta corrente'}
-};
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.8.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
-const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
-const KEY = 'zion-agenda-hom.v1';       // chave de dados (T-04); o esquema real fica em db.v
-const OLD_KEY = 'zion-agenda-hom.antigo';  // chave antiga: migrada automaticamente e só então removida
-const BAK_KEY = 'zion-agenda-hom.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
-const META_KEY = 'zion-agenda-hom.meta';
-const RESCUE_PREFIX = 'zion-agenda-hom.corrompido.';
-let db;
-let revCarregada = 0;   // revisão dos dados que ESTA aba carregou/gravou por último (proteção contra duas abas, QA-B-05)
-let conflitoAba = false; // o último save() foi recusado porque outra aba gravou antes
-const MSG_OUTRA_ABA = 'Os dados foram alterados em outra aba. A tela foi atualizada; refaça a operação.';
-let locked = null;       // {motivo, raw, erro, resgate}: leitura falhou, gravações bloqueadas (B-03)
-let saveFailed = false;  // última gravação falhou (B-06)
-let oldPendente = false; // chave antiga ainda a remover
-let lembreteAdiado = false;
-/* v0.5.0: frequência do lembrete de backup, em dias (0 = desligado). O padrão (7) é o comportamento das versões anteriores. */
-const LEMBRETE_OPCOES = [0, 7, 15, 30];
-const LEMBRETE_PADRAO = 7;
+let APP_VERSION = '';               // vem do src/program.js (fonte única da versão), injetado por configurar()
 
 /* RN-11: horário de funcionamento. dias[0] = domingo ... dias[6] = sábado (Date.getDay). Faixas em minutos desde 00:00, [início, fim).
    Cada dia: aberto, entrada, almoço opcional [início, fim] e saída (fechamento), em minutos desde 00:00. Faixas atendíveis: entrada–almoço e almoço–saída.
    O padrão é o comportamento da v0.3.0: 08:00-20:00 todos os dias, sem almoço, grade de 15 min. */
-const PASSOS_GRADE = [15, 30, 60];
-const PERIODOS_COMISSAO = {semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal'};
-const horarioPadrao = () => ({passo: 15, dias: Array.from({length: 7}, () => ({aberto: true, entrada: 8 * 60, almoco: null, saida: 20 * 60}))});
-function emptyDb() {
-  return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal', lembreteBackupDias: LEMBRETE_PADRAO, seguranca: segurancaPadrao()}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
-}
 
 /* ---------- validação e migração dos dados (S-02, S-04, B-03, B-13) ---------- */
-class DadosInvalidos extends Error {}
-const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-const COR_RE = /^#[0-9a-fA-F]{6}$/;
-const CHAVES_PROIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
-const V = {
-  id: v => typeof v === 'string' && ID_RE.test(v),
-  idOuNulo: v => v === null || (typeof v === 'string' && ID_RE.test(v)),
-  ids: v => Array.isArray(v) && v.length <= 500 && v.every(x => typeof x === 'string' && ID_RE.test(x)),
-  txt: max => v => typeof v === 'string' && v.length <= max,
-  data: isDate,
-  dataOuVazia: v => v === '' || isDate(v),
-  hora: v => typeof v === 'string' && HORA_RE.test(v),
-  cor: v => typeof v === 'string' && COR_RE.test(v),
-  bool: v => typeof v === 'boolean',
-  int: (min, max) => v => Number.isInteger(v) && v >= min && v <= max,
-  num: (min, max) => v => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max,
-  em: lista => v => lista.includes(v),
-  formaOuNula: v => v === null || (typeof v === 'string' && Object.hasOwn(FORMAS, v)),
-  motivo: v => typeof v === 'string' && v.length >= 3 && v.length <= 200,
-  lista: max => v => Array.isArray(v) && v.length <= max, // só o formato da lista; cada item é limpo em limparEstornos
-  pct: v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 100) / 100 === v, // percentual com até 2 casas
-  pctOuNulo: v => v === null || V.pct(v),
-  diasSemana: v => Array.isArray(v) && v.length <= 7 && v.every(x => Number.isInteger(x) && x >= 0 && x <= 6) && new Set(v).size === v.length,
-  almocoOuNulo: v => v === null || (Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] <= 1440 && v[0] < v[1])
-};
-const DIN = V.num(-LIMITE_DINHEIRO, LIMITE_DINHEIRO);
-const DIN_POS = V.num(0, LIMITE_DINHEIRO);
-// campo: [validador, padrão]. Sem padrão = obrigatório.
-const ESQUEMA = {
-  profissionais: {id: [V.id], nome: [V.txt(120)], area: [V.txt(60)], cor: [V.cor], anel: [V.cor], bg: [V.cor], comissao: [V.num(0, 100)], atende: [V.bool], ativo: [V.bool], folgaDias: [V.diasSemana, []], almoco: [V.almocoOuNulo, null]}, // v4 (RN-34): folga e almoço fixos, recorrentes
-  servicos: {id: [V.id], categoria: [V.txt(80)], nome: [V.txt(120)], preco: [V.num(0, 1e6)], duracao: [V.int(1, 1440)], profs: [V.ids], ativo: [V.bool]},
-  clientes: {id: [V.id], nome: [V.txt(120)], tel: [V.txt(30)], obs: [V.txt(5000), ''], criadoEm: [V.dataOuVazia, '']},
-  // v4: comissaoPct é o % de comissão congelado quando o item fecha (RN-33; nulo = item aberto ou fechado antes da v0.4.0)
-  agendamentos: {id: [V.id], data: [V.data], clienteId: [V.id], profId: [V.id], servicoId: [V.id], inicio: [V.int(0, 1439)], duracao: [V.int(1, 1440)], preco: [V.num(0, 1e6)], status: [V.em(Object.keys(STATUS))], obs: [V.txt(2000), ''], fechamentoId: [V.idOuNulo, null], comissaoPct: [V.pctOuNulo, null]},
-  bloqueios: {id: [V.id], data: [V.data], profId: [V.id], inicio: [V.int(0, 1440)], fim: [V.int(0, 1440)], motivo: [V.txt(200), '']},
-  fechamentos: {id: [V.id], numero: [V.txt(12)], data: [V.data], hora: [V.hora], clienteId: [V.id], dataAtendimento: [V.data], itens: [V.ids], subtotal: [DIN_POS], desconto: [DIN_POS], gorjeta: [DIN_POS], total: [DIN_POS], forma: [V.formaOuNula], status: [V.em(['pago', 'pendente', 'estornado'])], estornos: [V.lista(500), []]},
-  movimentos: {id: [V.id], data: [V.data], hora: [V.hora], tipo: [V.em(['entrada', 'saida'])], cat: [V.txt(60)], titulo: [V.txt(200)], desc: [V.txt(300), ''], valor: [DIN_POS], forma: [V.em(Object.keys(FORMAS))]},
-  contaCliente: {id: [V.id], clienteId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], por: [V.txt(120), ''], valor: [DIN], forma: [V.formaOuNula, null]},
-  comissoes: {id: [V.id], profId: [V.id], data: [V.data], hora: [V.hora], desc: [V.txt(300)], ref: [V.txt(300), ''], cliente: [V.txt(120), ''], valor: [DIN]},
-  // v4 (RN-32): % específico de um profissional para um serviço; sobrepõe o % padrão do profissional
-  regrasComissao: {id: [V.id], profId: [V.id], servicoId: [V.id], pct: [V.pct]}
-};
-// RN-10: cada estorno guardado no fechamento
-const ESQUEMA_ESTORNO = {id: [V.id], data: [V.data], hora: [V.hora], valor: [V.num(0.01, 1e9)], forma: [V.em(Object.keys(FORMAS))], motivo: [V.motivo], por: [V.txt(120), ''], comissoes: [V.lista(50), []]};
-const ESQUEMA_COM_ESTORNO = {profId: [V.id], valor: [V.num(0.01, 1e9)]}; // v4: comissão devolvida por profissional neste estorno
-const COLECOES_OBRIGATORIAS = ['profissionais', 'servicos', 'clientes', 'agendamentos'];
-const invalido = msg => { throw new DadosInvalidos(msg); };
 
-function temChaveProibida(x, nivel = 0) {
-  if (nivel > 12) return true;
-  if (Array.isArray(x)) return x.some(i => temChaveProibida(i, nivel + 1));
-  if (x && typeof x === 'object') return Object.keys(x).some(k => CHAVES_PROIBIDAS.has(k) || temChaveProibida(x[k], nivel + 1));
-  return false;
-}
-function limparItem(item, esquema, onde) {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) invalido(`${onde}: item inválido`);
-  const out = {};
-  for (const [campo, [ok, padrao]] of Object.entries(esquema)) {
-    let val = item[campo];
-    if (val === undefined && padrao !== undefined) val = padrao;
-    if (!ok(val)) invalido(`${onde}: campo "${campo}" inválido`);
-    out[campo] = val;
-  }
-  return out;
-}
-/* Estornos: limpa cada item e confere a coerência com o fechamento (soma <= total; pendente não tem estorno; "estornado" = soma igual ao total). */
-function limparEstornos(f, onde) {
-  const estornos = f.estornos.map((e, j) => { const x = limparItem(e, ESQUEMA_ESTORNO, `${onde}.estornos[${j}]`); x.comissoes = x.comissoes.map((c, k) => limparItem(c, ESQUEMA_COM_ESTORNO, `${onde}.estornos[${j}].comissoes[${k}]`)); return x; });
-  if (new Set(estornos.map(x => x.id)).size !== estornos.length) invalido(`${onde}: estornos com ids repetidos`);
-  const somaE = somaC(estornos, e => e.valor), totalC = toC(f.total);
-  if (somaE > totalC) invalido(`${onde}: estornos somam mais que o total do fechamento`);
-  if (estornos.length && f.status === 'pendente') invalido(`${onde}: fechamento pendente não pode ter estorno`);
-  if ((f.status === 'estornado') !== (estornos.length > 0 && somaE === totalC)) invalido(`${onde}: status "estornado" não confere com os estornos`);
-  return {...f, estornos};
-}
-// Migrações de esquema, em ordem. v1 -> v2: acrescenta config (estabelecimento e quem usa).
-const MIGRACOES = [
-  {de: 1, aplicar: d => ({...d, v: 2, config: d.config ?? {estabelecimento: 'ZION', usuario: ''}})},
-  // v2 -> v3: fechamentos ganham a lista de estornos (RN-10). Backup antigo importa com lista vazia.
-  {de: 2, aplicar: d => ({...d, v: 3, fechamentos: Array.isArray(d.fechamentos) ? d.fechamentos.map(f => (f && typeof f === 'object' && !Array.isArray(f) ? {...f, estornos: f.estornos ?? []} : f)) : d.fechamentos})},
-  // v3 -> v4 (v0.4.0): horário de funcionamento e periodicidade (padrões = comportamento antigo), folga/almoço fixos do profissional,
-  // % de comissão congelado (nulo nos itens já fechados: o que valeu na época está nos lançamentos de comissão) e regras de comissão.
-  {de: 3, aplicar: d => {
-    const cada = (l, fn) => (Array.isArray(l) ? l.map(x => (x && typeof x === 'object' && !Array.isArray(x) ? fn(x) : x)) : l);
-    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, horario: d.config.horario ?? horarioPadrao(), comissaoPeriodo: d.config.comissaoPeriodo ?? 'mensal'} : d.config;
-    return {...d, v: 4, config: cfg,
-      profissionais: cada(d.profissionais, p => ({...p, folgaDias: p.folgaDias ?? [], almoco: p.almoco ?? null})),
-      agendamentos: cada(d.agendamentos, a => ({...a, comissaoPct: a.comissaoPct ?? null})),
-      regrasComissao: d.regrasComissao ?? []};
-  }},
-  // v4 -> v5 (v0.5.0): frequência do lembrete de backup (7 dias = comportamento antigo) e estado do bloqueio do app (desligado).
-  {de: 4, aplicar: d => {
-    const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, lembreteBackupDias: d.config.lembreteBackupDias ?? LEMBRETE_PADRAO, seguranca: d.config.seguranca ?? segurancaPadrao()} : d.config;
-    return {...d, v: 5, config: cfg};
-  }}
-];
-/* RN-11: confere o horário de funcionamento inteiro (passo da grade, 7 dias, faixas ordenadas e sem sobreposição). */
-function limparHorario(h) {
-  if (!h || typeof h !== 'object' || Array.isArray(h)) invalido('horário de funcionamento inválido');
-  if (!PASSOS_GRADE.includes(h.passo)) invalido('horário de funcionamento: intervalo da grade deve ser 15, 30 ou 60 min');
-  if (!Array.isArray(h.dias) || h.dias.length !== 7) invalido('horário de funcionamento: faltam os 7 dias da semana');
-  const dias = h.dias.map((dia, i) => {
-    if (!dia || typeof dia !== 'object' || typeof dia.aberto !== 'boolean' || !V.int(0, 1440)(dia.entrada) || !V.int(0, 1440)(dia.saida) || dia.entrada >= dia.saida) invalido(`horário de funcionamento: dia ${i} inválido`);
-    const al = dia.almoco ?? null;
-    if (!V.almocoOuNulo(al) || (al && (al[0] <= dia.entrada || al[1] >= dia.saida))) invalido(`horário de funcionamento: almoço inválido no dia ${i}`);
-    return {aberto: dia.aberto, entrada: dia.entrada, almoco: al ? [al[0], al[1]] : null, saida: dia.saida};
-  });
-  return {passo: h.passo, dias};
-}
-function migrar(d) {
-  if (!d || typeof d !== 'object' || Array.isArray(d)) invalido('o arquivo não é um backup do ZION Agenda');
-  if (!Number.isInteger(d.v) || d.v < 1) invalido('versão de esquema ausente');
-  if (d.v > SCHEMA) invalido('o arquivo é de uma versão mais nova do app');
-  let x = d;
-  while (x.v < SCHEMA) { const m = MIGRACOES.find(k => k.de === x.v); if (!m) invalido('versão de esquema sem migração'); x = m.aplicar(x); }
-  return x;
-}
-/* Valida o objeto INTEIRO e devolve uma cópia limpa (só campos conhecidos). Lança DadosInvalidos. */
-function validarDb(bruto) {
-  if (temChaveProibida(bruto)) invalido('contém chaves não permitidas');
-  const d = migrar(bruto);
-  for (const c of COLECOES_OBRIGATORIAS) if (!Array.isArray(d[c])) invalido(`faltam dados: "${c}"`);
-  const out = emptyDb();
-  out.seq = Number.isInteger(d.seq) && d.seq >= 0 ? d.seq : invalido('contador "seq" inválido');
-  const cfg = d.config;
-  if (!cfg || typeof cfg !== 'object' || !V.txt(60)(cfg.estabelecimento ?? '') || !V.txt(60)(cfg.usuario ?? '')) invalido('configuração inválida');
-  if (!Object.hasOwn(PERIODOS_COMISSAO, cfg.comissaoPeriodo)) invalido('periodicidade das comissões inválida');
-  if (!LEMBRETE_OPCOES.includes(cfg.lembreteBackupDias)) invalido('frequência do lembrete de backup inválida (use 0, 7, 15 ou 30 dias)');
-  out.config = {estabelecimento: cfg.estabelecimento || 'ZION', usuario: cfg.usuario || '', horario: limparHorario(cfg.horario), comissaoPeriodo: cfg.comissaoPeriodo, lembreteBackupDias: cfg.lembreteBackupDias, seguranca: limparSeguranca(cfg.seguranca)};
-  for (const [col, esq] of Object.entries(ESQUEMA)) {
-    const lista = d[col] ?? [];
-    if (!Array.isArray(lista) || lista.length > 200000) invalido(`"${col}" inválido`);
-    out[col] = lista.map((it, i) => limparItem(it, esq, `${col}[${i}]`));
-    if (new Set(out[col].map(x => x.id)).size !== out[col].length) invalido(`"${col}" tem ids repetidos`);
-  }
-  out.fechamentos = out.fechamentos.map((f, i) => limparEstornos(f, `fechamentos[${i}]`)); // copia limpa (e nova) da lista de estornos
-  out.bloqueios.forEach((b, i) => { if (b.inicio >= b.fim) invalido(`bloqueios[${i}]: fim deve ser depois do início`); });
-  const ci = d.caixaInicial ?? {};
-  if (!ci || typeof ci !== 'object' || Array.isArray(ci) || Object.keys(ci).length > 50000) invalido('"caixaInicial" inválido');
-  for (const [k, v] of Object.entries(ci)) { if (!isDate(k) || !V.num(0, 1e9)(v)) invalido('"caixaInicial" inválido'); out.caixaInicial[k] = v; }
-  // integridade referencial: o que a tela dereferencia sem checar
-  const ids = col => new Set(out[col].map(x => x.id));
-  const cli = ids('clientes'), prof = ids('profissionais'), srv = ids('servicos'), ag = ids('agendamentos'), fech = ids('fechamentos');
-  const refs = [['agendamentos', 'clienteId', cli], ['agendamentos', 'profId', prof], ['agendamentos', 'servicoId', srv], ['bloqueios', 'profId', prof],
-    ['fechamentos', 'clienteId', cli], ['contaCliente', 'clienteId', cli], ['comissoes', 'profId', prof]];
-  refs.push(['regrasComissao', 'profId', prof], ['regrasComissao', 'servicoId', srv]);
-  for (const [col, campo, set] of refs) out[col].forEach((x, i) => { if (!set.has(x[campo])) invalido(`${col}[${i}]: "${campo}" aponta para um registro que não existe`); });
-  out.agendamentos.forEach((x, i) => { if (x.fechamentoId !== null && !fech.has(x.fechamentoId)) invalido(`agendamentos[${i}]: "fechamentoId" aponta para um fechamento que não existe`); });
-  out.fechamentos.forEach((x, i) => {
-    if (x.itens.some(id => !ag.has(id))) invalido(`fechamentos[${i}]: "itens" aponta para um agendamento que não existe`);
-    x.estornos.forEach((e, j) => { if (e.comissoes.some(c => !prof.has(c.profId))) invalido(`fechamentos[${i}].estornos[${j}]: "profId" aponta para um profissional que não existe`); });
-  });
-  out.servicos.forEach((x, i) => { if (x.profs.some(id => !prof.has(id))) invalido(`servicos[${i}]: "profs" aponta para um profissional que não existe`); });
-  if (new Set(out.fechamentos.map(f => f.numero)).size !== out.fechamentos.length) invalido('"fechamentos" tem números repetidos');
-  const maxNum = out.fechamentos.reduce((m, f) => (/^\d+$/.test(f.numero) ? Math.max(m, Number(f.numero)) : m), 0);
-  if (maxNum > out.seq) out.seq = maxNum;
-  if (new Set(out.regrasComissao.map(r => r.profId + '|' + r.servicoId)).size !== out.regrasComissao.length) invalido('"regrasComissao" tem regra repetida para o mesmo profissional e serviço');
-  return out;
-}
 
-/* ---------- persistência ---------- */
-function lerMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { return {}; } }
-function gravarMeta(patch) { try { localStorage.setItem(META_KEY, JSON.stringify({...lerMeta(), ...patch})); } catch { /* meta é só conveniência */ } }
-function guardarResgate(raw) {
-  try {
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(RESCUE_PREFIX) && localStorage.getItem(k) === raw) return k; }
-    const k = RESCUE_PREFIX + new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-    localStorage.setItem(k, raw);
-    return k;
-  } catch { return null; }
-}
-/* Revisão gravada junto com os dados (campo "rev" só no localStorage: não entra no db em memória nem no backup exportado). */
-function revDe(raw) { try { const r = JSON.parse(raw)?.rev; return Number.isInteger(r) && r >= 0 ? r : 0; } catch { return 0; } }
-function bloquear(motivo, raw, erro) {
-  revCarregada = raw !== null ? revDe(raw) : 0;
-  db = emptyDb();
-  locked = {motivo, raw, erro: erro ? erro.message : '', resgate: raw !== null ? guardarResgate(raw) : null};
-}
-function backupAutomatico(motivo, conteudo = JSON.stringify(db)) {
-  try { localStorage.setItem(BAK_KEY, JSON.stringify({em: new Date().toISOString(), motivo, dados: conteudo})); return true; } catch { return false; }
-}
-const temBackupAutomatico = () => { try { return localStorage.getItem(BAK_KEY) !== null; } catch { return false; } };
-/* B-03: NUNCA semeia dados de exemplo ao falhar a leitura. Preserva o texto bruto e bloqueia gravações. */
-function load() {
-  let raw = null, chave = KEY;
-  try {
-    raw = localStorage.getItem(KEY);
-    if (raw === null) { raw = localStorage.getItem(OLD_KEY); chave = OLD_KEY; }
-  } catch { bloquear('storage', null); return; }
-  if (raw === null) { db = emptyDb(); revCarregada = 0; return; } // primeira abertura: base vazia
-  let bruto;
-  try { bruto = JSON.parse(raw); db = validarDb(bruto); } catch (e) { bloquear('dados', raw, e); return; }
-  revCarregada = chave === KEY ? revDe(raw) : 0;
-  // Antes de migrar o esquema (v1/v2 -> v3) guarda o texto original em zion-agenda.bak (uma vez: não repete se a cópia já é esta)
-  if (chave === KEY && bruto.v < SCHEMA) {
-    let jaTem = false;
-    try { jaTem = JSON.parse(localStorage.getItem(BAK_KEY))?.dados === raw; } catch { /* sem cópia legível: grava */ }
-    if (!jaTem) backupAutomatico(`migracao-esquema-v${bruto.v}`, raw);
-  }
-  if (chave === OLD_KEY) { // T-04: ler, gravar na nova, conferir; só então remover a antiga (no próximo save bem-sucedido)
-    oldPendente = true;
-    if (save()) backupAutomatico('migracao-chave-antiga', raw);
-  }
-}
-/* Duas abas (QA-B-05): cada gravação leva um contador de revisão. Se o armazenamento já está numa revisão diferente da que
-   esta aba carregou, outra aba gravou antes: recusa, recarrega os dados e avisa (nunca sobrescreve em silêncio). */
-function gravarBase(dados) {
-  const atual = localStorage.getItem(KEY);
-  if (atual !== null && revDe(atual) !== revCarregada) return false;
-  const prox = revCarregada + 1;
-  localStorage.setItem(KEY, JSON.stringify({...dados, rev: prox}));
-  revCarregada = prox;
-  return true;
-}
-function recarregarDeOutraAba() {
-  locked = null; oldPendente = false;
-  load();
-  if (typeof renderSafe === 'function' && $('#view')) renderSafe();
-}
-function save() {
-  conflitoAba = false;
-  if (locked) { saveFailed = true; renderAlertas(); return false; }
-  try {
-    if (!gravarBase(db)) { conflitoAba = true; recarregarDeOutraAba(); saveFailed = false; renderAlertas(); toast(MSG_OUTRA_ABA); return false; }
-  } catch { saveFailed = true; renderAlertas(); return false; }
-  saveFailed = false;
-  if (oldPendente) { try { localStorage.removeItem(OLD_KEY); oldPendente = false; } catch { /* tenta de novo no próximo save */ } }
-  renderAlertas();
-  return true;
-}
-/* Mutação atômica (B-06, B-07): se a regra lançar erro ou a gravação falhar, a memória volta ao estado anterior. */
-function tx(fn) {
-  const antes = JSON.stringify(db);
-  let r;
-  try { r = fn(); } catch (e) { db = JSON.parse(antes); throw e; }
-  if (!save()) {
-    if (conflitoAba) throw Object.assign(new Error(MSG_OUTRA_ABA), {falhaGravacao: true}); // db já é o recarregado da outra aba: não desfazer por cima
-    db = JSON.parse(antes); throw Object.assign(new Error('Não foi possível salvar no aparelho. A alteração NÃO foi feita.'), {falhaGravacao: true}); }
-  return r;
-}
-const byId = (col, id) => db[col].find(x => x.id === id);
-const autor = () => db.config.usuario || db.config.estabelecimento || 'ZION';
 
 /* ---------- domínio / regras de negócio ---------- */
-const NOME_DIA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-const MOTIVO_BLOQUEIO_PADRAO = 'Ausência';
-const nomeDe = x => byId('clientes', x.clienteId)?.nome ?? ''; // nome do cliente do agendamento ou do fechamento
 
-// RN-11: horário de funcionamento por dia da semana (aberto/fechado, uma ou mais faixas) e intervalo da grade
-const passoGrade = () => db.config.horario.passo;
-const faixasDoDia = data => { const d = db.config.horario.dias[dateObj(data).getDay()]; return !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]; };
-const fmtFaixas = fx => fx.map(([i, e]) => `${hhmm(i)}–${hhmm(e)}`).join(' e ');
-function foraDoHorario(data, ini, fim) {
-  const fx = faixasDoDia(data);
-  if (!fx.length) return `Fechado neste dia (${NOME_DIA[dateObj(data).getDay()]}).`;
-  return fx.some(([a, b]) => ini >= a && fim <= b) ? null : `Fora do expediente (${fmtFaixas(fx)}).`;
-}
-/* Janela da grade do dia: as faixas do dia (dia fechado: o menor e o maior horário da semana) ESTENDIDA para cobrir qualquer
-   agendamento ou bloqueio já gravado, para que nada fique invisível depois de mudar o horário (RN-11). Alinhada em horas cheias. */
-function janelaDoDia(data) {
-  let fx = faixasDoDia(data);
-  if (!fx.length) fx = db.config.horario.dias.flatMap(d => !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]);
-  if (!fx.length) fx = [[8 * 60, 20 * 60]];
-  let ini = Math.min(...fx.map(f => f[0])), fim = Math.max(...fx.map(f => f[1]));
-  for (const a of db.agendamentos) if (a.data === data) { ini = Math.min(ini, a.inicio); fim = Math.max(fim, a.inicio + a.duracao); }
-  for (const b of db.bloqueios) if (b.data === data) { ini = Math.min(ini, b.inicio); fim = Math.max(fim, b.fim); }
-  return {ini: Math.floor(ini / 60) * 60, fim: Math.min(1440, Math.ceil(fim / 60) * 60)};
-}
-// pontos de início possíveis no dia (faixas abertas, de passo em passo)
-function iniciosDoDia(data) {
-  const out = [], p = passoGrade();
-  for (const [a, b] of faixasDoDia(data)) for (let m = a; m < b; m += p) out.push(m);
-  return out;
-}
-function salvarHorario(h) {
-  if (!h || !PASSOS_GRADE.includes(h.passo)) throw falha('Escolha o intervalo da grade: 15, 30 ou 60 minutos.', 'passo');
-  if (!Array.isArray(h.dias) || h.dias.length !== 7) throw new Error('Horário incompleto: faltam dias da semana.');
-  const ok = Number.isInteger, hh = m => (ok(m) ? hhmm(m) : '?');
-  const dias = h.dias.map((d, i) => {
-    const nome = NOME_DIA[i], {entrada, saida} = d, al = d.almoco ?? null;
-    if (d.aberto) {
-      if (!ok(entrada) || !ok(saida)) throw new Error(`${nome}: preencha a entrada e o fechamento, ou marque o dia como fechado.`);
-      if (entrada < 0 || saida > 1440 || entrada >= saida) throw new Error(`${nome}: o fechamento (${hh(saida)}) deve ser depois da entrada (${hh(entrada)}), no mesmo dia.`);
-      if (al) {
-        if (!ok(al[0]) || !ok(al[1])) throw new Error(`${nome}: preencha o início e o fim do almoço, ou retire o almoço.`);
-        if (al[0] >= al[1]) throw new Error(`${nome}: o fim do almoço (${hh(al[1])}) deve ser depois do início (${hh(al[0])}).`);
-        if (al[0] <= entrada || al[1] >= saida) throw new Error(`${nome}: o almoço deve ficar entre a entrada (${hh(entrada)}) e o fechamento (${hh(saida)}).`);
-      }
-      for (const m of [entrada, saida, ...(al || [])]) if (m % h.passo) throw new Error(`${nome}: os horários devem ser múltiplos de ${h.passo} min (intervalo da grade).`);
-    }
-    // dia fechado guarda os valores anteriores (ou o padrão) para o caso de reabrir
-    const v = d.aberto ? {entrada, saida, almoco: al ? [al[0], al[1]] : null} : {entrada: ok(entrada) && ok(saida) && entrada < saida ? entrada : 8 * 60, saida: ok(entrada) && ok(saida) && entrada < saida ? saida : 20 * 60, almoco: null};
-    return {aberto: !!d.aberto, ...v};
-  });
-  db.config.horario = limparHorario({passo: h.passo, dias});
-  return db.config.horario;
-}
 function salvarPeriodoComissao(tipo) {
   if (!Object.hasOwn(PERIODOS_COMISSAO, tipo)) throw new Error('Escolha semanal, quinzenal ou mensal.');
-  db.config.comissaoPeriodo = tipo;
+  estado.db.config.comissaoPeriodo = tipo;
 }
 function salvarLembreteBackup(dias) {
   if (!LEMBRETE_OPCOES.includes(dias)) throw new Error('Escolha 7, 15 ou 30 dias, ou desligue o lembrete.');
-  db.config.lembreteBackupDias = dias;
+  estado.db.config.lembreteBackupDias = dias;
 }
 
 /* ===== Bloqueio do app e backup com senha (v0.5.0 parte 2, Pedro) =====
@@ -461,8 +169,8 @@ function salvarLembreteBackup(dias) {
    - O PIN é uma TRAVA DE TELA, não cifra os dados guardados. Com 10^6 combinações, uma chave derivada do PIN seria quebrada offline
      em horas por quem copiasse o armazenamento; prometer "dados cifrados" seria falso, e esquecer o PIN destruiria os dados. A cifra
      forte fica no BACKUP COM SENHA (senha livre, escolhida por quem exporta). Cifra dos dados em repouso: ver ADR-007 (backlog).
-   - O estado do bloqueio fica em localStorage "zion-agenda.seg", FORA de db e do backup: o verificador do PIN (alvo de força bruta de
-     10^6) nunca vai para arquivo de backup, e restaurar um backup nunca liga, desliga nem derruba o PIN. db.config.seguranca fica
+   - O estado do bloqueio fica em localStorage "zion-agenda.seg", FORA de estado.db e do backup: o verificador do PIN (alvo de força bruta de
+     10^6) nunca vai para arquivo de backup, e restaurar um backup nunca liga, desliga nem derruba o PIN. estado.db.config.seguranca fica
      reservado e sempre {ativo:false} (o validador descarta o resto: um PIN em claro num backup é descartado, nunca gravado).
    - PIN: PBKDF2-SHA256, 600.000 iterações, sal de 16 bytes; guarda só sal, iterações e hash. Nunca o PIN.
    - Tentativas: a 5a falha seguida impõe espera (30 s, 1, 5, 15, 30 min). O contador é gravado ANTES de conferir (fechar a aba no meio
@@ -470,11 +178,6 @@ function salvarLembreteBackup(dias) {
    - Esqueci o PIN: sem porta dos fundos. O único caminho é apagar TUDO deste aparelho (inclusive cópia automática e resgates) e importar um backup.
    - Biometria: WebAuthn, autenticador da plataforma, userVerification "required". É atalho da tranca (o celular diz sim ou não); não cifra nada.
    - Backup cifrado: PBKDF2-SHA256 1.000.000 iterações, AES-256-GCM, sal 16 B, IV 12 B, cabeçalho autenticado (AAD), formato versionado. */
-function segurancaPadrao() { return {ativo: false}; }
-function limparSeguranca(s) { // reservado: o estado real do bloqueio fica em SEG_KEY (por aparelho), nunca no db nem no backup
-  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.ativo !== 'boolean') invalido('configuração de segurança inválida');
-  return {ativo: false};
-}
 const SEG_KEY = 'zion-agenda-hom.seg';
 const SEG_PIN_ITER = 600000;
 const BACKUP_ITER = 1000000, BACKUP_ITER_MIN = 100000, BACKUP_ITER_MAX = 3000000;
@@ -605,7 +308,7 @@ function lerBiometria() {
 }
 async function bioCriar() {
   const cred = await navigator.credentials.create({publicKey: {
-    rp: {name: 'ZION Agenda HOM'}, user: {id: aleatorio(16), name: 'zion-agenda', displayName: 'ZION Agenda HOM'}, challenge: aleatorio(32),
+    rp: {name: 'ZION Agenda'}, user: {id: aleatorio(16), name: 'zion-agenda', displayName: 'ZION Agenda'}, challenge: aleatorio(32),
     pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}],
     authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged'}, attestation: 'none', timeout: 60000}});
   if (!cred?.rawId) throw new Error('sem credencial');
@@ -627,7 +330,7 @@ function segBloquear() {
   bloqueado = true;
   closeDlg(); closeMenu({devolverFoco: false});
   document.body.classList.add('bloqueado'); $('.app').inert = true;
-  document.title = 'ZION Agenda HOM bloqueado';
+  document.title = 'ZION Agenda bloqueado';
   segMostrarBloqueio();
 }
 function segLiberar() {
@@ -818,26 +521,9 @@ function entregarBackup(texto, nome, depois) {
   return dlgSenhaExportar(texto, nome.replace(/\.json$/, '-cifrado.json'), depois);
 }
 
-/* RN-34: folga e almoço fixos (recorrentes) do profissional */
-function validarDisponibilidade({folgaDias, almoco}, atual = null) {
-  const f = [...new Set(folgaDias || [])].sort();
-  if (!V.diasSemana(f)) throw new Error('Dias de folga inválidos.');
-  let al = almoco ?? null;
-  if (al) {
-    if (!Number.isInteger(al[0]) || !Number.isInteger(al[1])) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', 'almocoIni');
-    if (al[0] >= al[1]) throw falha('O fim do almoço deve ser depois do início.', 'almocoFim');
-    const igualAtual = atual && atual[0] === al[0] && atual[1] === al[1]; // RN-47: o almoço já gravado fora da grade pode ser mantido como está
-    if (!igualAtual && (al[0] % passoGrade() || al[1] % passoGrade())) throw falha(`O almoço deve usar horários múltiplos de ${passoGrade()} min (intervalo da grade).`, 'almocoIni');
-    al = [al[0], al[1]];
-  }
-  return {folgaDias: f, almoco: al};
-}
-// indisponibilidade fixa do profissional num dia: {dia: true} se folga, {almoco: [a,b]} se almoço
-const folgaFixa = (pr, data) => !!pr && (pr.folgaDias || []).includes(dateObj(data).getDay());
-const almocoFixo = pr => (pr && pr.almoco) || null;
 
 /* RN-47: o profissional tem serviços (o vínculo é servicos[].profs, o mesmo de "Quem executa"); o almoço vem da grade de Configurações. */
-const servicosDoProf = pid => db.servicos.filter(s => s.ativo && s.profs.includes(pid)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+const servicosDoProf = pid => estado.db.servicos.filter(s => s.ativo && s.profs.includes(pid)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 // "Corte, Escova +3" (até 2 nomes); sem serviço: "Nenhum serviço" em tom muted
 function resumoServicos(pid) {
   const l = servicosDoProf(pid);
@@ -846,318 +532,17 @@ function resumoServicos(pid) {
 }
 // marca/desmarca o profissional nos serviços ATIVOS; serviços desativados em que ele já está não são tocados (continuam vinculados)
 function vincularServicos(pid, marcados) {
-  for (const s of db.servicos) {
+  for (const s of estado.db.servicos) {
     if (!s.ativo) continue;
     const tem = s.profs.includes(pid), quer = marcados.has(s.id);
     if (quer && !tem) s.profs.push(pid); else if (!quer && tem) s.profs = s.profs.filter(x => x !== pid);
   }
 }
-// horários oferecidos para o almoço: do menor horário de entrada ao maior de fechamento dos dias abertos, de passo em passo
-function horasDaGrade() {
-  const abertos = db.config.horario.dias.filter(d => d.aberto), p = passoGrade();
-  const ini = abertos.length ? Math.min(...abertos.map(d => d.entrada)) : 8 * 60, fim = abertos.length ? Math.max(...abertos.map(d => d.saida)) : 20 * 60;
-  const out = []; for (let m = Math.ceil(ini / p) * p; m <= fim; m += p) out.push(m);
-  return out;
-}
-// almoço sugerido para profissional novo: o do estúdio (se os dias abertos têm o mesmo; senão, o do primeiro dia aberto)
-function almocoDoEstudio() {
-  const abertos = DIAS_ORDEM.map(i => db.config.horario.dias[i]).filter(d => d.aberto); // ordem da tela: segunda a domingo
-  return abertos.length ? (abertos[0].almoco ? [abertos[0].almoco[0], abertos[0].almoco[1]] : null) : null;
-}
 
-// RN-01..03: conflitos de horário
-function conflito(ag, ignoreId) {
-  const fim = ag.inicio + ag.duracao;
-  const fora = foraDoHorario(ag.data, ag.inicio, fim);
-  if (fora) return fora;
-  const choque = db.agendamentos.find(a => a.id !== ignoreId && a.data === ag.data && a.profId === ag.profId && a.status !== 'cancelado' && a.inicio < fim && ag.inicio < a.inicio + a.duracao);
-  if (choque) return `Conflito com ${nomeDe(choque) || 'outro cliente'} às ${hhmm(choque.inicio)}.`;
-  const b = db.bloqueios.find(x => x.data === ag.data && x.profId === ag.profId && x.inicio < fim && ag.inicio < x.fim);
-  if (b) return `Profissional bloqueado: ${b.motivo} (${hhmm(b.inicio)}–${hhmm(b.fim)}).`;
-  const pr = byId('profissionais', ag.profId); // RN-34: folga e almoço fixos
-  if (folgaFixa(pr, ag.data)) return `Profissional bloqueado: folga fixa (${NOME_DIA[dateObj(ag.data).getDay()]}).`;
-  const al = almocoFixo(pr);
-  if (al && al[0] < fim && ag.inicio < al[1]) return `Profissional bloqueado: almoço (${hhmm(al[0])}–${hhmm(al[1])}).`;
-  return null;
-}
-function criarAgendamento(dados) {
-  if (!isDate(dados.data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(dados.inicio) || dados.inicio < 0 || dados.inicio > 1439) throw falha('Horário inválido.', 'inicio');
-  if (!byId('clientes', dados.clienteId)) throw falha('Cliente não encontrado.', 'cliente');
-  const prof = byId('profissionais', dados.profId);
-  if (!prof) throw falha('Profissional não encontrado.', 'prof');
-  if (!prof.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (!prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
-  const s = byId('servicos', dados.servicoId);
-  if (!s) throw falha('Serviço não encontrado.', 'servico');
-  if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
-  if (!s.profs.includes(prof.id)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
-  const st = dados.status || 'marcado';
-  if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inicial inválido.');
-  const obs = String(dados.obs ?? '');
-  if (obs.length > 2000) throw new Error('Observação grande demais (máximo de 2000 caracteres).');
-  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: prof.id, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: st, obs, fechamentoId: null, comissaoPct: null};
-  if (ag.inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-  const c = conflito(ag);
-  if (c) throw falha(c, 'inicio');
-  db.agendamentos.push(ag);
-  return ag;
-}
-const LIMITE_PRECO = 1e6; // teto do preço de serviço e de agendamento (o validador recusa acima disso)
-/* RN-19..22: editar/remarcar um agendamento ainda aberto. `dados`: {data, inicio, profId, servicoId, preco} (o que faltar fica como está).
-   Duração e preço ficam congelados; só mudam se trocar o serviço (preço/duração do novo) ou se editar o preço. */
-function editarAgendamento(id, dados) {
-  const a = byId('agendamentos', id);
-  if (!a) throw new Error('Agendamento não encontrado.');
-  if (a.fechamentoId) throw new Error('Item já fechado: não pode ser editado. Para corrigir, use o estorno.');
-  if (a.status === 'cancelado') throw new Error('Item cancelado não pode ser editado: volte o status para Marcado antes.');
-  const data = dados.data ?? a.data, inicio = dados.inicio ?? a.inicio, profId = dados.profId ?? a.profId, servicoId = dados.servicoId ?? a.servicoId;
-  if (!isDate(data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(inicio) || inicio < 0 || inicio > 1439) throw falha('Horário inválido.', 'inicio');
-  const prof = byId('profissionais', profId), s = byId('servicos', servicoId);
-  if (!prof) throw falha('Profissional não encontrado.', 'prof');
-  if (!s) throw falha('Serviço não encontrado.', 'servico');
-  const trocouServico = servicoId !== a.servicoId, mudouAgenda = data !== a.data || inicio !== a.inicio || profId !== a.profId;
-  if (trocouServico || profId !== a.profId) {
-    if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
-    if (!s.profs.includes(profId)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
-  }
-  if (profId !== a.profId && !prof.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (profId !== a.profId && !prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
-  // RN-22: data passada é permitida (às vezes acontece); a tela pede confirmação antes de chamar esta função
-  let preco = trocouServico ? s.preco : a.preco;
-  if (dados.preco !== undefined) {
-    const p = dados.preco;
-    if (typeof p !== 'number' || !isFinite(p)) throw falha('Preço inválido: use um valor de até R$ 1.000.000,00.', 'preco');
-    if (!(toC(p) > 0 && toC(p) <= LIMITE_PRECO * 100)) throw falha('O preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
-    preco = fromC(toC(p));
-  }
-  const duracao = trocouServico ? s.duracao : a.duracao;
-  const novo = {...a, data, inicio, profId, servicoId, duracao, preco};
-  // conflito e grade só valem se a agenda mudou (data, hora, profissional ou duração): editar só o preço de um item fora do novo horário é permitido
-  if (mudouAgenda || duracao !== a.duracao) {
-    if ((data !== a.data || inicio !== a.inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-    const c = conflito(novo, a.id);
-    if (c) throw falha(c, 'inicio');
-  }
-  if (mudouAgenda && a.status === 'confirmado') novo.status = 'marcado'; // RN-21: mudou data, hora ou profissional: confirmar de novo com a cliente
-  Object.assign(a, novo);
-  return a;
-}
-// RN-04: só status manuais; pago/pendente só por fechamento
-function mudarStatus(id, st) {
-  const a = byId('agendamentos', id);
-  if (!a) return;
-  if (a.fechamentoId) throw new Error('Item já fechado: o status não pode mais ser alterado.');
-  if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inválido.');
-  if (a.status === 'cancelado' && st !== 'cancelado') {
-    const pr = byId('profissionais', a.profId);
-    if (!pr || !pr.ativo) throw new Error('Este profissional está inativo.');
-    const c = conflito(a, a.id);
-    if (c) throw new Error(c);
-  }
-  a.status = st;
-}
 
-/* RN-23/24: bloqueio de agenda (folga, almoço). Início e fim no mesmo dia, fim depois do início, motivo até 60 (padrão "Ausência"). */
-function validarBloqueio({profId, data, inicio, fim, motivo}, atual = null) {
-  const pr = byId('profissionais', profId);
-  if (!pr) throw falha('Escolha o profissional.', 'prof');
-  if ((!atual || atual.profId !== profId) && !pr.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (!isDate(data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(inicio) || !Number.isInteger(fim) || inicio < 0 || fim > 1440) throw falha('Horário inválido.', 'inicio');
-  if (fim <= inicio) throw falha('O fim do bloqueio deve ser depois do início.', 'fim');
-  if ((!atual || atual.inicio !== inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-  const m = String(motivo ?? '').trim() || MOTIVO_BLOQUEIO_PADRAO;
-  if (m.length > 60) throw falha('O motivo pode ter até 60 caracteres.', 'motivo');
-  return {profId, data, inicio, fim, motivo: m};
-}
-// atendimentos já marcados (não cancelados) dentro do horário do bloqueio: a tela avisa antes de gravar (RN-24)
-const agendamentosNoBloqueio = ({profId, data, inicio, fim}) => db.agendamentos.filter(a => a.data === data && a.profId === profId && a.status !== 'cancelado' && a.inicio < fim && inicio < a.inicio + a.duracao).sort((x, y) => x.inicio - y.inicio);
-function salvarBloqueio(dados, id = null) {
-  const ex = id ? byId('bloqueios', id) : null;
-  if (id && !ex) throw new Error('Bloqueio não encontrado.');
-  const b = validarBloqueio(dados, ex);
-  if (!ex) { const novo = {id: uid(), ...b}; db.bloqueios.push(novo); return novo; }
-  return Object.assign(ex, b);
-}
-function removerBloqueio(id) {
-  if (!byId('bloqueios', id)) throw new Error('Bloqueio não encontrado.');
-  db.bloqueios = db.bloqueios.filter(b => b.id !== id);
-}
-
-/* RN-05: a comanda é o conjunto de agendamentos do mesmo cliente no mesmo dia. */
-const comandaItens = (cid, data) => db.agendamentos.filter(a => a.clienteId === cid && a.data === data).sort((a, b) => a.inicio - b.inicio);
-const itensAbertos = (cid, data) => comandaItens(cid, data).filter(a => !a.fechamentoId && a.status !== 'cancelado');
-const saldoCliente = cid => fromC(somaC(db.contaCliente.filter(x => x.clienteId === cid), x => x.valor));
-const saldoProf = pid => fromC(somaC(db.comissoes.filter(x => x.profId === pid), x => x.valor));
-const proxNumero = () => String(++db.seq).padStart(6, '0');
-// RN-05..09: fechamento, pagamento, comissão
-/* RN-32/33: % de comissão do item = regra específica (profissional x serviço) ou, sem ela, o % padrão do profissional. */
-const pctEfetivo = (profId, servicoId) => db.regrasComissao.find(r => r.profId === profId && r.servicoId === servicoId)?.pct ?? byId('profissionais', profId).comissao;
-function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora = true, dataFech = today(), hora = nowHHMM()}) {
-  const itens = itensAbertos(clienteId, data);
-  if (!itens.length) throw new Error('Não há itens em aberto nesta comanda.');
-  if (typeof desconto !== 'number' || !isFinite(desconto)) throw new Error('Desconto inválido.');
-  if (typeof gorjeta !== 'number' || !isFinite(gorjeta)) throw new Error('Gorjeta inválida.');
-  if (!isDate(dataFech) || typeof hora !== 'string' || !HORA_RE.test(hora)) throw new Error('Data ou hora do fechamento inválida.');
-  const subC = somaC(itens, a => a.preco), descC = toC(desconto), gorjC = toC(gorjeta);
-  if (!(descC >= 0) || descC > subC) throw new Error('Desconto deve estar entre R$ 0,00 e o subtotal.');
-  if (!(gorjC >= 0)) throw new Error('Gorjeta inválida.');
-  const totalC = subC - descC + gorjC;
-  if (totalC > LIMITE_DINHEIRO * 100) throw new Error('O total do fechamento passa do limite de R$ 1.000.000.000,00.');
-  const subtotal = fromC(subC), total = fromC(totalC);
-  if (pagarAgora && !formaValida(forma)) throw new Error('Escolha a forma de pagamento.');
-  if (!pagarAgora && totalC === 0) throw new Error('Com total R$ 0,00, finalize sem deixar pendente.');
-  if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
-  const nomeCli = nomeDe(itens[0]);
-  const numero = proxNumero();
-  const f = {id: uid(), numero, data: dataFech, hora, clienteId, dataAtendimento: data, itens: itens.map(a => a.id), subtotal, desconto: fromC(descC), gorjeta: fromC(gorjC), total, forma: pagarAgora ? forma : null, status: pagarAgora ? 'pago' : 'pendente', estornos: []};
-  db.fechamentos.push(f);
-  // RN-33: o % de cada item é congelado aqui (2 casas); mudar a regra ou o % do profissional depois não altera este fechamento.
-  itens.forEach(a => { a.fechamentoId = f.id; a.status = pagarAgora ? 'pago' : 'pendente'; a.comissaoPct = Math.round(pctEfetivo(a.profId, a.servicoId) * 100) / 100; });
-  // Comissões (em centavos, sem perder centavo no rateio — B-09):
-  //  - % do item (regra específica ou padrão do profissional) sobre o valor líquido do item; o arredondamento é acumulado, então a soma
-  //    das comissões do fechamento é exatamente o arredondamento do total (o resto cai no último item). Conta em BigInt (exata);
-  //  - gorjeta rateada em partes iguais; o resto vai para o último item.
-  // RN-37: o ZION não usa gorjeta (decisão do Celso, 02/12/2026): a tela não lança mais gorjeta e o fechamento novo grava 0. O parâmetro `gorjeta`
-  // continua aqui só para reproduzir/testar o histórico (fechamentos antigos com gorjeta seguem como foram lançados).
-  const n = itens.length, gBase = Math.floor(gorjC / n);
-  let acumN = 0n, pagoC = 0;
-  itens.forEach((a, i) => {
-    const p = byId('profissionais', a.profId), s = byId('servicos', a.servicoId);
-    if (subC) acumN += BigInt(toC(a.preco)) * BigInt(subC - descC) * BigInt(Math.round(a.comissaoPct * 100));
-    const ate = subC ? rateio2(acumN, BigInt(subC) * 10000n) : 0, comC = ate - pagoC; pagoC = ate;
-    const vC = comC + (i === n - 1 ? gorjC - gBase * (n - 1) : gBase);
-    if (vC) db.comissoes.push({id: uid(), profId: p.id, data: dataFech, hora, desc: s.nome, ref: `Fechamento nº ${numero}`, cliente: nomeCli, valor: fromC(vC)});
-  });
-  if (pagarAgora) registrarPagamento(f, forma, dataFech, hora);
-  else db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: dataFech, hora, desc: `Fechamento pendente nº ${numero}`, por: autor(), valor: -total, forma: null});
-  return f;
-}
-// n / d arredondado (meio para cima), n >= 0 e d > 0, ambos BigInt
-const rateio2 = (n, d) => Number((2n * n + d) / (2n * d));
-function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
-  if (toC(f.total) <= 0) return;
-  if (forma === 'conta') {
-    db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `Pagamento com crédito do cliente · nº ${f.numero}`, por: autor(), valor: -f.total, forma: 'conta'});
-  } else {
-    db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Fechamento', titulo: `Fechamento nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
-  }
-}
-function receberPendente(fid, forma) {
-  const f = byId('fechamentos', fid);
-  if (!f || f.status !== 'pendente') throw new Error('Fechamento não está pendente.');
-  if (!formaValida(forma) || forma === 'conta') throw new Error('Escolha uma forma de pagamento válida.');
-  f.status = 'pago'; f.forma = forma;
-  f.itens.forEach(id => { const a = byId('agendamentos', id); if (a) a.status = 'pago'; });
-  db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: today(), hora: nowHHMM(), desc: `Quitação do fechamento nº ${f.numero}`, por: autor(), valor: f.total, forma});
-  db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
-}
-function addCreditoCliente(cid, valor, forma, desc) {
-  const cli = byId('clientes', cid);
-  if (!cli) throw new Error('Cliente não encontrado.');
-  if (typeof valor !== 'number' || !isFinite(valor)) throw new Error(MSG_LIMITE);
-  const vC = toC(valor);
-  if (vC < 1) throw new Error('Informe um valor maior que zero.');
-  if (vC > LIMITE_DINHEIRO * 100) throw new Error(MSG_LIMITE);
-  if (!formaValida(forma) || forma === 'conta') throw new Error('Forma de pagamento inválida.');
-  const d = String(desc ?? '').trim() || 'Crédito / sinal';
-  if (d.length > 200) throw new Error('Descrição grande demais (máximo de 200 caracteres).');
-  const v = fromC(vC), data = today(), hora = nowHHMM();
-  db.contaCliente.push({id: uid(), clienteId: cid, data, hora, desc: d, por: autor(), valor: v, forma});
-  db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Crédito', titulo: d, desc: `Cliente: ${cli.nome}`, valor: v, forma});
-}
-/* RN-35: o gestor decide o valor. Valor livre > 0 (até o limite de dinheiro), menor ou maior que o saldo: maior que o saldo é adiantamento
-   e deixa o saldo negativo (descontado das próximas comissões). Sem `valor`, paga o saldo inteiro (comportamento antigo; exige saldo positivo). */
-function pagarComissoes(pid, forma, valor = null, obs = '') {
-  const p = byId('profissionais', pid);
-  if (!p) throw new Error('Profissional não encontrado.');
-  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma) || forma === 'conta') throw falha('Escolha a forma do pagamento (Pix, dinheiro, crédito ou débito).', 'forma');
-  let vC;
-  if (valor === null || valor === undefined) { vC = toC(saldoProf(pid)); if (vC <= 0) throw new Error('Nenhuma comissão pendente para pagar.'); }
-  else {
-    if (typeof valor !== 'number' || !isFinite(valor)) throw falha(MSG_LIMITE, 'valor');
-    vC = toC(valor);
-    if (vC < 1) throw falha('Informe um valor maior que zero.', 'valor');
-    if (vC > LIMITE_DINHEIRO * 100) throw falha(MSG_LIMITE, 'valor');
-  }
-  const o = String(obs ?? '').trim();
-  if (o.length > 200) throw falha('A observação pode ter até 200 caracteres.', 'obs');
-  const v = fromC(vC), data = today(), hora = nowHHMM();
-  db.comissoes.push({id: uid(), profId: pid, data, hora, desc: 'Pagamento de comissões', ref: FORMAS[forma].nome + (o ? ` · ${o}` : ''), cliente: '', valor: -v});
-  db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Comissão', titulo: 'Pagamento de comissões', desc: `Por: ${p.nome}` + (o ? ` · ${o}` : ''), valor: v, forma});
-}
-// RN-10: estorno de fechamento pago (total ou parcial, valor editável). Tudo em centavos.
-const estornadoC = f => somaC(f.estornos || [], e => e.valor);
-const saldoEstornavel = f => fromC(toC(f.total) - estornadoC(f));
-const refEstorno = f => `Estorno do fechamento nº ${f.numero}`;
-// a * b / c arredondado, sem estourar o limite do float (BigInt); a, b >= 0 e c > 0
-const rateio = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) / (2n * BigInt(c)));
-/* Só valida (não grava): serve ao diálogo, para conferir ANTES da confirmação final, e ao estornar(). */
-/* RN-10: comissão de cada profissional neste fechamento e a devolução SUGERIDA para um estorno de `vC` centavos (o estorno já somado ao que
-   foi estornado antes): proporcional ao estornado acumulado, com arredondamento acumulado por profissional; no estorno que zera o fechamento,
-   a sugestão é devolver tudo o que falta. É só sugestão: o gestor decide o valor final por profissional (de 0 até `faltaC`). Tudo em centavos. */
-function comissaoEstorno(f, vC) {
-  const ref = refEstorno(f), recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
-  for (const c of db.comissoes) {
-    if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
-    else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
-  }
-  const totC = toC(f.total);
-  if (totC <= 0) return [];
-  const estC = estornadoC(f) + vC, zera = estC >= totC;
-  return [...recebido].map(([profId, recC]) => {
-    const dev = devolvido.get(profId) || 0, faltaC = recC - dev;
-    const sugC = Math.max(0, Math.min(zera ? faltaC : rateio(recC, estC, totC) - dev, faltaC));
-    return {profId, recC, devC: dev, faltaC, sugC};
-  });
-}
-function planejarEstorno(fid, {valor, forma, motivo, comissoes}) {
-  const f = byId('fechamentos', fid);
-  if (!f) throw new Error('Fechamento não encontrado.');
-  if (f.status === 'pendente') throw new Error('Fechamento pendente não tem estorno: ainda não entrou dinheiro.');
-  if (f.status === 'estornado') throw new Error('Este fechamento já foi estornado por inteiro.');
-  const saldoC = toC(f.total) - estornadoC(f);
-  if (f.status !== 'pago' || saldoC <= 0) throw new Error('Não há valor a estornar neste fechamento.');
-  if (typeof valor !== 'number' || !isFinite(valor)) throw falha('Informe o valor do estorno.', 'valor');
-  const vC = toC(valor);
-  if (vC < 1) throw falha('O valor do estorno deve ser de pelo menos R$ 0,01.', 'valor');
-  if (vC > saldoC) throw falha(`O valor passa do máximo que ainda pode ser estornado (${brl(fromC(saldoC))}).`, 'valor');
-  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma)) throw falha('Escolha como o valor será devolvido.', 'forma');
-  const m = String(motivo ?? '').trim();
-  if (m.length < 3 || m.length > 200) throw falha('Informe o motivo do estorno (de 3 a 200 caracteres).', 'motivo');
-  // comissão a devolver por profissional: o que o gestor escolheu (`comissoes`: {profId: reais}) ou, sem escolha, a sugestão proporcional
-  const lista = comissaoEstorno(f, vC), escolha = new Map(lista.map(c => [c.profId, c.sugC]));
-  if (comissoes !== undefined && comissoes !== null) {
-    if (typeof comissoes !== 'object' || Array.isArray(comissoes)) throw falha('Comissões a devolver inválidas.', 'comissoes');
-    for (const [pid, v] of Object.entries(comissoes)) {
-      const c = lista.find(x => x.profId === pid), nome = byId('profissionais', pid)?.nome || 'profissional';
-      if (!c) throw falha('Comissão de um profissional que não recebeu neste fechamento.', 'comissoes');
-      if (typeof v !== 'number' || !isFinite(v)) throw falha(`Valor inválido na comissão de ${nome}.`, 'com-' + pid);
-      const dC = toC(v);
-      if (dC < 0) throw falha(`A comissão a devolver de ${nome} não pode ser negativa.`, 'com-' + pid);
-      if (dC > c.faltaC) throw falha(`A comissão a devolver de ${nome} passa do que ainda não foi devolvido (${brl(fromC(c.faltaC))}).`, 'com-' + pid);
-      escolha.set(pid, dC);
-    }
-  }
-  return {f, vC, saldoC, forma, motivo: m, comissoes: lista.map(c => ({...c, escolhidoC: escolha.get(c.profId)}))};
-}
-function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
-  const {f, vC, saldoC, forma, motivo, comissoes} = planejarEstorno(fid, dados);
-  const ref = refEstorno(f), valor = fromC(vC);
-  // RN-10: o estorno guarda quanto de comissão o gestor mandou devolver por profissional (a sugestão proporcional é só o ponto de partida)
-  const e = {id: uid(), data, hora, valor, forma, motivo, por: autor(), comissoes: comissoes.filter(c => c.escolhidoC > 0).map(c => ({profId: c.profId, valor: fromC(c.escolhidoC)}))};
-  f.estornos = [...(f.estornos || []), e];
-  if (vC === saldoC) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
-  if (forma === 'conta') db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `${ref} · ${motivo}`.slice(0, 300), por: autor(), valor, forma: 'conta'});
-  else db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Estorno', titulo: ref, desc: motivo, valor, forma});
-  for (const c of comissoes) if (c.escolhidoC > 0) db.comissoes.push({id: uid(), profId: c.profId, data, hora, desc: ref, ref, cliente: nomeDe(f), valor: -fromC(c.escolhidoC)});
-  return e;
-}
 /* RN-30: inativar e reativar profissional. Inativo some da agenda e das listas de novo agendamento; histórico, comissões e extrato
    continuam. Quem inativa recebe antes a lista de atendimentos futuros ainda abertos (a tela avisa e pede confirmação). */
-const futurosAbertosDoProf = pid => db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => x.data.localeCompare(y.data) || x.inicio - y.inicio);
+const futurosAbertosDoProf = pid => estado.db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => x.data.localeCompare(y.data) || x.inicio - y.inicio);
 function inativarProfissional(pid) {
   const p = byId('profissionais', pid);
   if (!p) throw new Error('Profissional não encontrado.');
@@ -1171,7 +556,7 @@ function reativarProfissional(pid) {
 }
 
 /* RN-31: serviços. Duração livre de 5 a 720 min, de 5 em 5. Excluir de verdade só se nunca foi usado em agendamento; se já foi, desativa. */
-const servicoUsado = id => db.agendamentos.some(a => a.servicoId === id);
+const servicoUsado = id => estado.db.agendamentos.some(a => a.servicoId === id);
 function validarServico({nome, categoria, preco, duracao, profs = []}) {
   const n = String(nome ?? '').trim(), c = String(categoria ?? '').trim();
   if (n.length < 2 || !c) throw new Error('Preencha nome e categoria.');
@@ -1184,7 +569,7 @@ function validarServico({nome, categoria, preco, duracao, profs = []}) {
 }
 function salvarServico(dados, id = null) {
   const v = validarServico(dados);
-  if (!id) { const s = {id: uid(), ...v, ativo: true}; db.servicos.push(s); return s; }
+  if (!id) { const s = {id: uid(), ...v, ativo: true}; estado.db.servicos.push(s); return s; }
   const s = byId('servicos', id);
   if (!s) throw new Error('Serviço não encontrado.');
   return Object.assign(s, v); // agendamentos já feitos têm preço e duração congelados: não mudam
@@ -1193,8 +578,8 @@ function excluirServico(id) {
   const s = byId('servicos', id);
   if (!s) throw new Error('Serviço não encontrado.');
   if (servicoUsado(id)) throw new Error('Este serviço já foi usado em agendamentos e não pode ser excluído. Desative-o: ele deixa de aparecer para novos agendamentos e o histórico fica.');
-  db.servicos = db.servicos.filter(x => x.id !== id);
-  db.regrasComissao = db.regrasComissao.filter(r => r.servicoId !== id);
+  estado.db.servicos = estado.db.servicos.filter(x => x.id !== id);
+  estado.db.regrasComissao = estado.db.regrasComissao.filter(r => r.servicoId !== id);
 }
 function ativarServico(id, ativo) {
   const s = byId('servicos', id);
@@ -1202,46 +587,11 @@ function ativarServico(id, ativo) {
   s.ativo = !!ativo;
 }
 
-/* RN-32: comissão específica de um profissional para um serviço. Sobrepõe o % padrão do profissional; sem regra vale o padrão.
-   Só vale para fechamentos futuros (RN-33): o % de cada item fica congelado quando o fechamento é feito. */
-function salvarRegraComissao({profId, servicoId, pct}, id = null) {
-  if (!byId('profissionais', profId)) throw falha('Escolha o profissional.', 'prof');
-  if (!byId('servicos', servicoId)) throw falha('Escolha o serviço.', 'servico');
-  if (typeof pct !== 'number' || !V.pct(pct)) throw falha('O percentual deve ficar entre 0 e 100, com até 2 casas decimais.', 'pct');
-  if (id && !byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
-  if (db.regrasComissao.some(r => r.id !== id && r.profId === profId && r.servicoId === servicoId)) throw falha('Já existe uma regra para este profissional e serviço: edite a existente.', 'servico');
-  if (!id) { const r = {id: uid(), profId, servicoId, pct}; db.regrasComissao.push(r); return r; }
-  return Object.assign(byId('regrasComissao', id), {profId, servicoId, pct});
-}
-function removerRegraComissao(id) {
-  if (!byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
-  db.regrasComissao = db.regrasComissao.filter(r => r.id !== id);
-}
-/* RN-36: periodicidade do pagamento de comissões (Configurações). Semanal: segunda a domingo; quinzenal: dia 1-15 e 16-fim do mês; mensal: o mês.
-   O período só organiza a tela (saldo gerado no período e vencimento = último dia do período); o pagamento continua de valor livre (RN-35). */
-function periodoComissao(data = today(), tipo = db.config.comissaoPeriodo) {
-  const [y, m, d] = data.split('-').map(Number), ultimo = new Date(y, m, 0).getDate(), ymd = dia => `${y}-${pad(m)}-${pad(dia)}`;
-  if (tipo === 'semanal') { const dow = (dateObj(data).getDay() + 6) % 7; return {ini: addDays(data, -dow), fim: addDays(data, 6 - dow)}; }
-  if (tipo === 'quinzenal') return d <= 15 ? {ini: ymd(1), fim: ymd(15)} : {ini: ymd(16), fim: ymd(ultimo)};
-  return {ini: ymd(1), fim: ymd(ultimo)};
-}
-// comissão gerada no período (fechamentos e estornos; os pagamentos não entram)
-const comissaoDoPeriodo = (pid, per) => fromC(somaC(db.comissoes.filter(c => c.profId === pid && c.data >= per.ini && c.data <= per.fim && c.desc !== 'Pagamento de comissões'), c => c.valor));
-function resumoCaixa(data) {
-  const mv = db.movimentos.filter(m => m.data === data);
-  const ent = mv.filter(m => m.tipo === 'entrada'), sai = mv.filter(m => m.tipo === 'saida');
-  const cEnt = somaC(ent, m => m.valor), cSai = somaC(sai, m => m.valor);
-  const cIni = toC(db.caixaInicial[data] || 0);
-  const porFormaC = {};
-  mv.forEach(m => { porFormaC[m.forma] = (porFormaC[m.forma] || 0) + (m.tipo === 'entrada' ? toC(m.valor) : -toC(m.valor)); });
-  const porForma = Object.fromEntries(Object.entries(porFormaC).map(([k, c]) => [k, fromC(c)]));
-  return {mv, nEnt: ent.length, nSai: sai.length, sEnt: fromC(cEnt), sSai: fromC(cSai), inicial: fromC(cIni), final: fromC(cIni + cEnt - cSai), porForma};
-}
 
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
 function seed() {
-  db = emptyDb();
-  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null});
+  estado.db = emptyDb();
+  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => estado.db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null});
   P('p1', 'Patrícia', 'Gerência', '#2a8ad6', '#2a8ad6', '#e9f3fb', 50);
   P('p2', 'Camila Rocha', 'Estética', '#9a6fd0', '#9a6fd0', '#f6f1fb', 40);
   P('p3', 'Juliana Prado', 'Cabelos', '#6aae5c', '#8cc97e', '#f3f9f1', 40);
@@ -1250,7 +600,7 @@ function seed() {
   P('p6', 'Bianca Lopes', 'Manicure', '#c07a2c', '#3aa58e', '#fbf4ec', 42);
   P('p7', 'Sueli Andrade', 'Manicure', '#a85a6e', '#3aa58e', '#f9eff2', 42);
   P('p8', 'Recepção', 'Recepção', '#b39a3e', '#b39a3e', '#f8f5ea', 0, false);
-  const S = (id, cat, nome, preco, duracao, profs) => db.servicos.push({id, categoria: cat, nome, preco, duracao, profs, ativo: true});
+  const S = (id, cat, nome, preco, duracao, profs) => estado.db.servicos.push({id, categoria: cat, nome, preco, duracao, profs, ativo: true});
   const est = ['p1', 'p2'], man = ['p5', 'p6', 'p7'], cab = ['p3', 'p4'];
   S('s1', 'Sobrancelha', 'Design de sobrancelha', 50, 40, est);
   S('s2', 'Sobrancelha', 'Design + Buço - COMBO', 70, 60, est);
@@ -1271,7 +621,7 @@ function seed() {
   S('s17', 'Cabelos', 'Escova', 70, 45, cab);
   S('s18', 'Cabelos', 'Escova + Hidratação', 120, 90, cab);
   S('s19', 'Cabelos', 'Corte feminino', 90, 60, cab);
-  const C = (id, nome, tel, obs = '') => db.clientes.push({id, nome, tel, obs, criadoEm: today()});
+  const C = (id, nome, tel, obs = '') => estado.db.clientes.push({id, nome, tel, obs, criadoEm: today()});
   C('c1', 'Renata Oliveira', '(11) 90000-1234', 'Prefere linha, mas aceita pinça e cera com a Camila.');
   C('c2', 'Maria Souza', '(11) 90000-0110'); C('c3', 'Cristina Alves', '(11) 90000-0111'); C('c4', 'Natália Ribeiro', '(11) 90000-0112');
   C('c5', 'Bianca Torres', '(11) 90000-0113'); C('c6', 'Silvia Brandão', '(11) 90000-0114'); C('c7', 'Carolina Pires', '(11) 90000-0115');
@@ -1283,7 +633,7 @@ function seed() {
   // histórico da Renata (há 14 dias) → fechado e pago
   A(Dm, 'c1', 'p2', 's2', '12:30'); A(Dm, 'c1', 'p6', 's10', '12:30');
   fechar({clienteId: 'c1', data: Dm, forma: 'pix', dataFech: Dm, hora: '13:40'});
-  db.contaCliente.push({id: uid(), clienteId: 'c14', data: Dm, hora: '10:00', desc: 'Vale-presente Day Spa', por: 'Patrícia', valor: 150, forma: 'pix'});
+  estado.db.contaCliente.push({id: uid(), clienteId: 'c14', data: Dm, hora: '10:00', desc: 'Vale-presente Day Spa', por: 'Patrícia', valor: 150, forma: 'pix'});
   // hoje
   A(D0, 'c11', 'p5', 's16', '09:00'); A(D0, 'c11', 'p5', 's11', '10:30');
   A(D0, 'c12', 'p3', 's18', '09:30'); A(D0, 'c15', 'p6', 's10', '11:00');
@@ -1292,10 +642,10 @@ function seed() {
   fechar({clienteId: 'c11', data: D0, forma: 'credito', hora: '11:05'});
   fechar({clienteId: 'c12', data: D0, forma: 'dinheiro', hora: '11:10'});
   fechar({clienteId: 'c15', data: D0, forma: 'pix', hora: '11:35'});
-  db.movimentos.push({id: uid(), data: D0, hora: '12:20', tipo: 'saida', cat: 'Saída', titulo: 'Compra de materiais', desc: 'Por: Patrícia', valor: 140, forma: 'pix'});
+  estado.db.movimentos.push({id: uid(), data: D0, hora: '12:20', tipo: 'saida', cat: 'Saída', titulo: 'Compra de materiais', desc: 'Por: Patrícia', valor: 140, forma: 'pix'});
   // amanhã (tela "Agenda (grade)")
-  db.bloqueios.push({id: uid(), data: D1, profId: 'p1', inicio: 8 * 60, fim: 20 * 60, motivo: 'Ausência'});
-  db.bloqueios.push({id: uid(), data: D1, profId: 'p2', inicio: toMin('13:00'), fim: toMin('14:00'), motivo: 'Almoço'});
+  estado.db.bloqueios.push({id: uid(), data: D1, profId: 'p1', inicio: 8 * 60, fim: 20 * 60, motivo: 'Ausência'});
+  estado.db.bloqueios.push({id: uid(), data: D1, profId: 'p2', inicio: toMin('13:00'), fim: toMin('14:00'), motivo: 'Almoço'});
   A(D1, 'c2', 'p2', 's7', '10:00'); A(D1, 'c1', 'p2', 's2', '12:00');
   A(D1, 'c1', 'p6', 's10', '11:30'); A(D1, 'c1', 'p7', 's12', '12:00');
   A(D1, 'c3', 'p2', 's8', '14:00'); A(D1, 'c3', 'p2', 's1', '15:30', 'marcado');
@@ -1319,9 +669,9 @@ function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
   document.querySelector('.menu-btn').style.display = back && isMobile() ? 'none' : '';
   $('#acts').innerHTML = actions;
-  document.title = bloqueado ? 'ZION Agenda HOM bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda HOM';
+  document.title = bloqueado ? 'ZION Agenda bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda';
 }
-const profsAgenda = () => db.profissionais.filter(p => p.ativo && p.atende);
+const profsAgenda = () => estado.db.profissionais.filter(p => p.ativo && p.atende);
 
 /* ---------- router ---------- */
 let route = {name: 'agenda', params: [], q: {}};
@@ -1341,7 +691,7 @@ function parseHash() {
 }
 const VIEWS = {};
 function renderChrome() {
-  const c = db.config;
+  const c = estado.db.config;
   $('#studioNome').textContent = c.estabelecimento || 'ZION';
   $('#whoAv').textContent = initials(c.usuario || c.estabelecimento || 'ZION');
   $('#whoNome').textContent = c.usuario || 'Identificar quem usa';
@@ -1349,10 +699,10 @@ function renderChrome() {
 }
 function recuperacaoHTML() {
   setBar({title: 'Recuperação de dados'});
-  if (locked.motivo === 'storage') return `<div class="wrap stack"><div class="card"><h3>Armazenamento indisponível</h3><p>O navegador não deixou ler os dados deste aparelho (modo privado ou dados do site bloqueados). Nada foi alterado e nada será gravado enquanto isso continuar. Libere o armazenamento do site e recarregue a página.</p></div></div>`;
+  if (estado.locked.motivo === 'storage') return `<div class="wrap stack"><div class="card"><h3>Armazenamento indisponível</h3><p>O navegador não deixou ler os dados deste aparelho (modo privado ou dados do site bloqueados). Nada foi alterado e nada será gravado enquanto isso continuar. Libere o armazenamento do site e recarregue a página.</p></div></div>`;
   return `<div class="wrap stack"><div class="card"><h3>Os dados guardados não puderam ser lidos</h3>
-    <p>Seus dados <b>não foram apagados nem substituídos</b>. ${locked.resgate ? 'Uma cópia do conteúdo original foi guardada no aparelho.' : 'Não foi possível guardar uma cópia no aparelho: exporte o arquivo abaixo antes de qualquer outra ação.'}</p>
-    <p class="muted">Motivo: ${esc(locked.erro)}</p>
+    <p>Seus dados <b>não foram apagados nem substituídos</b>. ${estado.locked.resgate ? 'Uma cópia do conteúdo original foi guardada no aparelho.' : 'Não foi possível guardar uma cópia no aparelho: exporte o arquivo abaixo antes de qualquer outra ação.'}</p>
+    <p class="muted">Motivo: ${esc(estado.locked.erro)}</p>
     <div class="stack"><button class="btn primary block" data-act="rescue-export">Exportar dados originais</button>
     <button class="btn ghost block" data-act="import">Importar um backup</button>
     <button class="btn danger block" data-act="rescue-empty">Começar com base vazia</button></div></div></div>`;
@@ -1386,7 +736,7 @@ function render() {
   const ag = $('#agendaScroll'), agAntes = ag && lastAgendaKey === (route.q.d || today()) ? {t: ag.scrollTop, l: ag.scrollLeft} : null;
   lastRouteKey = rKey;
   renderChrome(); renderAlertas();
-  if (locked) { $('#acts').innerHTML = ''; $('#view').innerHTML = recuperacaoHTML(); $('#detail').innerHTML = ''; closeMenu(); return; }
+  if (estado.locked) { $('#acts').innerHTML = ''; $('#view').innerHTML = recuperacaoHTML(); $('#detail').innerHTML = ''; closeMenu(); return; }
   const v = VIEWS[route.name];
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
   const navKey = {comanda: 'comandas', fechamento: 'comandas', cliente: 'clientes', profissional: 'equipe'}[route.name] || route.name;
@@ -1434,14 +784,14 @@ VIEWS.agenda = ({q}) => {
   const todos = profsAgenda();
   if (!filtroProfs) filtroProfs = new Set(todos.map(p => p.id));
   const profs = todos.filter(p => filtroProfs.has(p.id));
-  const nAg = db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
+  const nAg = estado.db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
   setBar({title: 'Agenda', actions: `<button class="ibtn" data-act="new-blk" data-d="${esc(d)}" aria-label="Bloquear horário (folga, almoço)">${ICON.block}</button><a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
   const J = janelaDoDia(d), H = J.fim - J.ini, HP = hourPx(), px = m => (m / 60) * HP;
   const horas = []; for (let m = J.ini; m < J.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
   const fechados = trechosFechados(d, J).map(([a, b]) => `<div class="off" aria-hidden="true" style="top:${px(a - J.ini)}px;height:${px(b - a)}px"></div>`).join('');
   const cols = profs.map(p => {
-    const ags = db.agendamentos.filter(a => a.data === d && a.profId === p.id).sort((a, b) => a.inicio - b.inicio);
-    const blks = db.bloqueios.filter(b => b.data === d && b.profId === p.id);
+    const ags = estado.db.agendamentos.filter(a => a.data === d && a.profId === p.id).sort((a, b) => a.inicio - b.inicio);
+    const blks = estado.db.bloqueios.filter(b => b.data === d && b.profId === p.id);
     const items = ags.map(a => {
       const cli = byId('clientes', a.clienteId), nome = cli.nome, s = byId('servicos', a.servicoId);
       const top = px(a.inicio - J.ini) + 2, h = Math.max(px(a.duracao) - 5, 30), short = a.duracao <= 30;
@@ -1458,7 +808,7 @@ VIEWS.agenda = ({q}) => {
     const novo = `<button type="button" class="ag-new" data-act="new-slot" data-prof="${esc(p.id)}" data-d="${esc(d)}">Novo horário com ${esc(p.nome)}</button>`;
     return `<div class="ag-col" role="group" aria-label="${esc(p.nome)}" style="--bg:${hex(p.bg)};height:${px(H)}px" data-act="slot" data-prof="${esc(p.id)}" data-d="${esc(d)}" data-ini="${esc(J.ini)}">${novo}${fechados}${fixos}${bl}${items}${now}</div>`;
   }).join('');
-  const heads = profs.map(p => { const n = db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
+  const heads = profs.map(p => { const n = estado.db.agendamentos.filter(a => a.data === d && a.profId === p.id && a.status !== 'cancelado').length; return `<div class="ag-head" style="--c:${hex(p.anel)}">${esc(p.nome)}${n ? ` <span class="badge">${n}</span>` : ''}</div>`; }).join('');
   const chips = todos.map(p => `<button class="chip" data-act="toggle-prof" data-id="${esc(p.id)}" aria-pressed="${esc(filtroProfs.has(p.id))}">${avatar(p)}${esc(p.nome.split(' ')[0])}${ICON.check}</button>`).join('');
   const fx = faixasDoDia(d);
   const aviso = fx.length ? '' : `<p class="dia-fechado" role="status">${ICON.block} Fechado neste dia (${NOME_DIA[dateObj(d).getDay()]}). ${nAg ? 'Os atendimentos já marcados continuam aparecendo.' : 'Para abrir, ajuste em Horário de funcionamento, no menu.'}</p>`;
@@ -1474,7 +824,7 @@ VIEWS.agenda = ({q}) => {
   ${profs.length ? `<div class="agenda" id="agendaScroll"><div class="ag-grid" style="--cols:${profs.length}">
     <div class="ag-corner"></div>${heads}
     <div class="ag-hours" style="height:${px(H)}px">${horas.join('')}</div>${cols}
-  </div></div>` : (db.profissionais.length ? `<div class="empty"><b>Nenhum profissional visível</b>Ative ao menos um profissional nos filtros acima.</div>` : `<div class="empty"><b>Primeiros passos</b>Para começar, cadastre a <a href="#/equipe">equipe</a> e os <a href="#/servicos">serviços</a>. Depois é só agendar.</div>`)}
+  </div></div>` : (estado.db.profissionais.length ? `<div class="empty"><b>Nenhum profissional visível</b>Ative ao menos um profissional nos filtros acima.</div>` : `<div class="empty"><b>Primeiros passos</b>Para começar, cadastre a <a href="#/equipe">equipe</a> e os <a href="#/servicos">serviços</a>. Depois é só agendar.</div>`)}
   <button class="fab" data-act="new-ag" data-d="${esc(d)}" aria-label="Novo agendamento">${ICON.plus}</button>`;
 };
 function scrollAgenda() {
@@ -1488,7 +838,7 @@ function scrollAgenda() {
 VIEWS.comandas = ({q}) => {
   const d = q.d || today();
   const grupos = {};
-  db.agendamentos.filter(a => a.data === d).forEach(a => (grupos[a.clienteId] ||= []).push(a));
+  estado.db.agendamentos.filter(a => a.data === d).forEach(a => (grupos[a.clienteId] ||= []).push(a));
   const lista = Object.entries(grupos).map(([cid, ags]) => ({cid, ags: ags.sort((a, b) => a.inicio - b.inicio)})).sort((a, b) => a.ags[0].inicio - b.ags[0].inicio);
   const abertas = lista.filter(g => g.ags.some(a => !a.fechamentoId && a.status !== 'cancelado')).length;
   setBar({sup: dayText(d), title: `Comandas · ${abertas} abertas`, actions: `<a class="ibtn" href="#/agenda?d=${esc(d)}" aria-label="Ver agenda em grade">${ICON.cal}</a>`});
@@ -1636,7 +986,7 @@ VIEWS.caixa = ({q}) => {
 
 /* ---------- VIEW: Clientes ---------- */
 VIEWS.clientes = ({q}) => {
-  setBar({title: 'Clientes', actions: ''});
+  setBar({title: 'Clientes', actions: `<button class="btn ghost" style="min-height:40px;padding:0 12px" data-act="imp-contatos-menu" aria-label="Importar contatos">${ICON.up} Importar</button>`});
   if (q.novo) setTimeout(() => { history.replaceState(null, '', '#/clientes'); dlgCliente(); });
   return `<div class="wrap stack">
     <label class="search">${ICON.search}<span class="sr">Buscar cliente</span><input type="search" id="cliBusca" placeholder="Buscar por nome ou telefone" data-act-input="busca-cli" autocomplete="off"></label>
@@ -1645,7 +995,7 @@ VIEWS.clientes = ({q}) => {
 };
 function listaClientes(term) {
   const t = term.trim().toLowerCase(), td = t.replace(/\D/g, '');
-  const l = db.clientes.filter(c => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const l = estado.db.clientes.filter(c => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   if (!l.length) return `<div class="empty"><b>Nenhum cliente encontrado</b>Tente outro termo ou cadastre um novo.</div>`;
   return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id); return `<a class="li card" href="#/cliente/${esc(c.id)}" style="border-radius:var(--radius-lg)"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}${ICON.chev}</a>`; }).join('')}</div>`;
 }
@@ -1656,7 +1006,7 @@ VIEWS.cliente = ({params: [cid], q}) => {
   setBar({sup: 'Ficha de cliente', title: c.nome, back: '#/clientes', actions: `<button class="ibtn" data-act="edit-cli" data-id="${esc(cid)}" aria-label="Editar cliente">${ICON.edit}</button>`});
   const tabs = [['geral', 'Visão geral'], ['agendamentos', 'Agendamentos'], ['conta', 'Conta corrente'], ['fechamentos', 'Fechamentos']]
     .map(([k, n]) => `<a class="tab" href="#/cliente/${esc(cid)}?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('');
-  const ags = db.agendamentos.filter(a => a.clienteId === cid);
+  const ags = estado.db.agendamentos.filter(a => a.clienteId === cid);
   const t = today();
   const passadas = ags.filter(a => (a.data < t || a.fechamentoId) && a.status !== 'cancelado').sort((a, b) => b.data.localeCompare(a.data) || b.inicio - a.inicio);
   const futuras = ags.filter(a => a.data >= t && !a.fechamentoId && a.status !== 'cancelado').sort((a, b) => a.data.localeCompare(b.data) || a.inicio - b.inicio);
@@ -1677,11 +1027,11 @@ VIEWS.cliente = ({params: [cid], q}) => {
     const all = ags.slice().sort((a, b) => b.data.localeCompare(a.data) || b.inicio - a.inicio);
     body = all.length ? `<div class="list">${all.map(a => `<button class="li" data-act="open-comanda-route" data-c="${esc(cid)}" data-d="${esc(a.data)}"><span class="grow"><b>${dayText(a.data, true)} · ${hhmm(a.inicio)}</b><small>${esc(byId('servicos', a.servicoId).nome)} · ${esc(byId('profissionais', a.profId).nome)}</small></span><span class="val">${pill(a.status)}<br><span class="money">${brl(a.preco)}</span></span></button>`).join('')}</div>` : `<div class="empty"><b>Sem agendamentos</b></div>`;
   } else if (tab === 'conta') {
-    const l = db.contaCliente.filter(x => x.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+    const l = estado.db.contaCliente.filter(x => x.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
     body = `<div class="card between"><span><span class="muted">Saldo atual</span><br><b class="money ${saldo >= 0 ? 'pos' : 'neg'}" style="font-size:22px">${brl(saldo)}</b></span><button class="btn primary" data-act="add-credito" data-id="${esc(cid)}">Adicionar crédito</button></div>
     ${l.length ? `<div class="list">${l.map(x => `<div class="li"><span class="grow"><small>${dayText(x.data, true)} · ${esc(x.hora)}</small><b>${esc(x.desc)}</b><small>Por: ${esc(x.por)}${x.forma ? ' · ' + formaNome(x.forma) : ''}</small></span><span class="val money ${x.valor >= 0 ? 'pos' : 'neg'}">${x.valor >= 0 ? '+' : ''}${brl(x.valor)}</span></div>`).join('')}</div>` : `<div class="empty"><b>Sem lançamentos</b></div>`}`;
   } else {
-    const l = db.fechamentos.filter(f => f.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+    const l = estado.db.fechamentos.filter(f => f.clienteId === cid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
     body = l.length ? `<div class="list">${l.map(f => `<div class="li" style="flex-wrap:wrap"><span class="grow"><small>${dayText(f.data, true)}</small><b>#${esc(f.numero)} · ${brl(f.total)}</b><small>${f.itens.map(id => esc(byId('servicos', byId('agendamentos', id)?.servicoId)?.nome || '')).join(' · ')}${f.forma ? ' · ' + formaNome(f.forma) : ''}</small></span>${acoesFech(f)}</div>`).join('')}</div>` : `<div class="empty"><b>Sem fechamentos</b></div>`;
   }
   return `<div style="background:var(--surface-0);padding:12px 16px 0"><span class="badge" style="background:${saldo < 0 ? 'var(--fin-negative)' : saldo > 0 ? 'var(--fin-positive)' : 'var(--badge-neutral)'}">${brl(saldo)}</span></div>
@@ -1698,6 +1048,7 @@ const acoesFech = f => f.status === 'pendente' ? `<button class="btn brand" styl
 /* v0.5.0: em seções. Ordem fixa: Identificação, Horário de funcionamento, Pagamento de comissões, Backup, Instalar o app,
    Privacidade e Segurança, Sobre. O que é do estúdio e do gestor fica aqui. */
 const NOVIDADES = [  // resumo embutido do CHANGELOG da versão atual (funciona offline; o .md não vai para o celular)
+  'Importar contatos direto do celular sem precisar de outro app: seletor nativo de contatos (Chrome/Android), arquivo .vcf (vCard de Android e iPhone) e CSV direto do Google Contatos, com acesso rápido na tela Clientes e em Configurações.',
   'Configurações agora tem seções: Backup, Instalar o app, Privacidade e Segurança e Sobre.',
   'Exportar e importar backup saíram do menu lateral e ficam em Configurações > Backup, com a data do último backup.',
   'Lembrete de backup configurável: a cada 7, 15 ou 30 dias, ou desligado.',
@@ -1718,7 +1069,7 @@ let persistente = null; // null = ainda não lido; true/false = navigator.storag
 async function lerPersistencia() {
   let novo;
   try { novo = navigator.storage?.persisted ? await navigator.storage.persisted() : 'indisponivel'; } catch { novo = 'indisponivel'; }
-  if (novo !== persistente) { persistente = novo; if (route?.name === 'config' && !locked) renderSafe(); }
+  if (novo !== persistente) { persistente = novo; if (route?.name === 'config' && !estado.locked) renderSafe(); }
 }
 async function pedirPersistencia() {
   try {
@@ -1736,19 +1087,21 @@ function dataBackupTexto() {
 }
 const lembreteNome = n => (n === 0 ? 'Desligado' : `A cada ${n} dias`);
 function secBackupHTML() {
-  const ult = dataBackupTexto(), n = db.config.lembreteBackupDias;
+  const ult = dataBackupTexto(), n = estado.db.config.lembreteBackupDias;
   return `<section class="card" aria-labelledby="secBackup" id="cfgBackup"><h2 id="secBackup">${ICON.archive} Backup</h2>
     <p style="margin:0 0 12px">Último backup: <b id="ultBackup">${ult ? esc(ult) : 'nenhum ainda'}</b></p>
     <div class="cfg-acoes"><button class="btn primary" data-act="export">${ICON.down} Exportar backup</button><button class="btn ghost" data-act="import">${ICON.up} Importar backup</button>${temBackupAutomatico() ? `<button class="btn ghost" data-act="export-bak" id="bakBtn">${ICON.down} Baixar cópia automática</button>` : ''}</div>
     <div class="field" style="margin-top:14px"><label for="lembDias">Lembrete de backup</label><select id="lembDias" data-act-change="lembrete-dias">${LEMBRETE_OPCOES.map(o => `<option value="${o}" ${o === n ? 'selected' : ''}>${lembreteNome(o)}</option>`).join('')}</select></div></section>`;
 }
 function secPlanilhasHTML() {
-  return `<section class="card" aria-labelledby="secPlan" id="cfgPlanilhas"><h2 id="secPlan">${ICON.table} Importar planilhas</h2>
+  return `<section class="card" aria-labelledby="secPlan" id="cfgPlanilhas"><h2 id="secPlan">${ICON.table} Importar contatos e planilhas</h2>
     <div class="cfg-acoes">
+      <button class="btn primary" data-act="imp-contatos-celular">${ICON.contacts} Contatos do celular</button>
+      <button class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Clientes (.vcf, .csv, .xlsx)</button>
       <button class="btn primary" data-act="imp-plan" data-tipo="servicos">${ICON.up} Serviços</button>
-      <button class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Clientes (ZION Clientes)</button>
       <button class="btn primary" data-act="imp-plan" data-tipo="profissionais">${ICON.up} Profissionais</button>
     </div>
+    <p class="muted" style="margin:10px 0 0;font-size:13px">Em Clientes você pode importar contatos direto da agenda do celular, arquivo vCard (.vcf), CSV do Google Contatos, Excel (.xlsx) ou JSON.</p>
     <h3 class="sub">Modelos (Excel e CSV)</h3>
     <div class="cfg-acoes">
       <button class="btn ghost" data-act="mod-xlsx">${ICON.down} Modelo Excel (.xlsx)</button>
@@ -1784,7 +1137,7 @@ function secSobreHTML() {
 VIEWS.config = () => {
   setBar({title: 'Configurações'});
   lerPersistencia();
-  const h = db.config.horario, c = db.config;
+  const h = estado.db.config.horario, c = estado.db.config;
   const linha = i => { const d = h.dias[i]; return `<div class="between" style="padding:6px 0;border-top:1px solid var(--border-default)"><span style="text-transform:capitalize">${esc(NOME_DIA[i])}</span><span class="money">${!d.aberto ? 'Fechado' : `${hhmm(d.entrada)} às ${hhmm(d.saida)}${d.almoco ? ` · almoço ${hhmm(d.almoco[0])}–${hhmm(d.almoco[1])}` : ''}`}</span></div>`; };
   return `<div class="wrap stack">
     <section class="card" aria-labelledby="secId"><div class="between"><h2 id="secId" style="margin:0">Identificação</h2><button class="link" data-act="config">${ICON.edit} Editar</button></div>
@@ -1814,18 +1167,18 @@ function dlgApagarTudo() {
 }
 function apagarTudoDoAparelho(exportado) {
   if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.'); // defesa em profundidade: tela trancada não executa ações
-  if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
+  if (estado.locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
   if (!backupAutomatico('antes-de-apagar-tudo') && !exportado) throw new Error('Sem espaço para a cópia automática. Exporte um backup antes de apagar.');
-  const antes = db; db = emptyDb();
-  if (!save()) { if (!conflitoAba) db = antes; throw Object.assign(new Error(conflitoAba ? MSG_OUTRA_ABA : 'Não foi possível apagar os dados. Nada foi alterado.'), {falhaGravacao: true}); }
+  const antes = estado.db; estado.db = emptyDb();
+  if (!save()) { if (!estado.conflitoAba) estado.db = antes; throw Object.assign(new Error(estado.conflitoAba ? MSG_OUTRA_ABA : 'Não foi possível apagar os dados. Nada foi alterado.'), {falhaGravacao: true}); }
   gravarMeta({since: today(), lastBackup: undefined});
-  lembreteAdiado = false; filtroProfs = null; detailSel = null;
+  estado.lembreteAdiado = false; filtroProfs = null; detailSel = null;
 }
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
 VIEWS.equipe = () => {
   setBar({title: 'Equipe'});
-  const l = db.profissionais.filter(p => p.ativo), inativos = db.profissionais.filter(p => !p.ativo);
+  const l = estado.db.profissionais.filter(p => p.ativo), inativos = estado.db.profissionais.filter(p => !p.ativo);
   const linha = p => `<a class="li card" href="#/profissional/${esc(p.id)}" style="border-radius:var(--radius-lg)">${avatar(p, 'm')}<span class="grow"><b>${esc(p.nome)}</b><small>${resumoServicos(p.id)} · ${p.comissao}% comissão${p.ativo ? '' : ' · inativo'}</small></span><span class="money" style="font-weight:800">${brl(saldoProf(p.id))}</span>${ICON.chev}</a>`;
   const vazio = !l.length ? `<div class="empty"><b>${inativos.length ? 'Nenhum profissional ativo' : 'Nenhum profissional cadastrado'}</b>Toque em + para cadastrar${inativos.length ? ' ou reative um profissional abaixo' : ' o primeiro'}.</div>` : '';
   return `<div class="wrap stack">${vazio}${l.length ? `<div class="grid-cards">${l.map(linha).join('')}</div>` : ''}
@@ -1836,14 +1189,14 @@ VIEWS.profissional = ({params: [pid]}) => {
   const p = byId('profissionais', pid);
   if (!p) { setBar({title: 'Profissional', back: '#/equipe'}); return `<div class="empty"><b>Profissional não encontrado</b></div>`; }
   setBar({sup: 'Ficha do profissional', title: p.nome, back: '#/equipe', actions: `<button class="ibtn" data-act="edit-prof" data-id="${esc(pid)}" aria-label="Editar profissional">${ICON.edit}</button>`});
-  const l = db.comissoes.filter(x => x.profId === pid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+  const l = estado.db.comissoes.filter(x => x.profId === pid).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
   const ent = l.filter(x => x.valor > 0), sai = l.filter(x => x.valor < 0), saldo = saldoProf(pid);
   const per = periodoComissao();
-  const regras = db.regrasComissao.filter(r => r.profId === pid).map(r => ({r, s: byId('servicos', r.servicoId)})).sort((x, y) => x.s.nome.localeCompare(y.s.nome, 'pt-BR'));
+  const regras = estado.db.regrasComissao.filter(r => r.profId === pid).map(r => ({r, s: byId('servicos', r.servicoId)})).sort((x, y) => x.s.nome.localeCompare(y.s.nome, 'pt-BR'));
   return `<div class="wrap stack">
     <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${resumoServicos(p.id)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
       <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px">Pagar comissões</button></span></div>
-    <div class="card" aria-labelledby="perTit"><h3 id="perTit" style="margin:0 0 6px">Comissões do período (${esc(PERIODOS_COMISSAO[db.config.comissaoPeriodo].toLowerCase())})</h3>
+    <div class="card" aria-labelledby="perTit"><h3 id="perTit" style="margin:0 0 6px">Comissões do período (${esc(PERIODOS_COMISSAO[estado.db.config.comissaoPeriodo].toLowerCase())})</h3>
       <div class="between"><span class="muted">${esc(dayText(per.ini))} a ${esc(dayText(per.fim))}</span><b class="money">${brl(comissaoDoPeriodo(pid, per))}</b></div>
       <p class="muted" style="margin:6px 0 0">Próximo pagamento: <b>${esc(dayText(per.fim, true))}</b>${per.fim === today() ? ' (hoje)' : ` (em ${Math.round((dateObj(per.fim) - dateObj(today())) / 864e5)} dia(s))`}. O saldo total a receber é ${brl(saldo)}; você decide o valor a pagar.</p></div>
     <div class="card summary"><div><div class="k" style="color:var(--fin-income)">Entradas | ${ent.length}</div><div class="money" style="font-size:18px">${brl(fromC(somaC(ent, x => x.valor)))}</div></div><div><div class="k" style="color:var(--fin-outcome)">Saídas | ${sai.length}</div><div class="money" style="font-size:18px">${brl(fromC(somaC(sai, x => x.valor)))}</div></div></div>
@@ -1864,8 +1217,8 @@ VIEWS.servicos = () => {
     return `<button class="li" data-act="edit-serv" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.nome)}</b>${s.ativo ? '' : ' <span class="tag-avulso">Desativado</span>'}<small>${brl(s.preco)} | ${s.duracao >= 60 ? (s.duracao / 60).toLocaleString('pt-BR') + ' h' : s.duracao + ' min'}${ps.length ? '' : ' · Sem profissional'}</small></span><span class="row" style="gap:2px">${ps.map(p => avatar(p)).join('')}</span>${ICON.chev}</button>`;
   };
   const cats = {};
-  db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
-  const inativos = db.servicos.filter(s => !s.ativo);
+  estado.db.servicos.filter(s => s.ativo).forEach(s => (cats[s.categoria] ||= []).push(s));
+  const inativos = estado.db.servicos.filter(s => !s.ativo);
   if (!Object.keys(cats).length && !inativos.length) return `<div class="wrap"><div class="empty"><b>Nenhum serviço cadastrado</b>Toque em + para cadastrar o primeiro.</div></div><button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
   return `<div class="wrap">${Object.entries(cats).map(([cat, l]) => `<div class="sec-title">${esc(cat)}</div><div class="list">${l.map(linha).join('')}</div>`).join('')}
     ${inativos.length ? `<div class="sec-title">Desativados (${inativos.length})</div><p class="muted" style="margin:0 2px 8px">Não aparecem ao agendar. O histórico continua. Toque para reativar ou editar.</p><div class="list">${inativos.map(linha).join('')}</div>` : ''}</div>
@@ -1889,7 +1242,6 @@ const closeDlg = () => { if (dlg.open) { dlg.close(); limparDlg(); } };
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
 /* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
-const falha = (msg, campo) => Object.assign(new Error(msg), {campo});
 const dlgErr = (m, campo) => {
   const e = dlg.querySelector('.err'); if (!e) return;
   dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.dataset.desc ? x.setAttribute('aria-describedby', x.dataset.desc) : x.removeAttribute('aria-describedby'); });
@@ -1918,11 +1270,11 @@ function inicioPadrao(d) {
 
 function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
   const profs = profsAgenda().filter(x => servicosDoProf(x.id).length); // RN-47: sem serviço marcado, o profissional não é oferecido ao agendar
-  if (!profs.length || !db.servicos.some(s => s.ativo)) { toast(profsAgenda().length && db.servicos.some(s => s.ativo) ? 'Marque os serviços de ao menos um profissional (no cadastro dele) antes de agendar.' : 'Cadastre ao menos um profissional e um serviço antes de agendar.'); return; }
+  if (!profs.length || !estado.db.servicos.some(s => s.ativo)) { toast(profsAgenda().length && estado.db.servicos.some(s => s.ativo) ? 'Marque os serviços de ao menos um profissional (no cadastro dele) antes de agendar.' : 'Cadastre ao menos um profissional e um serviço antes de agendar.'); return; }
   const p0 = profs.some(x => x.id === prof) ? prof : profs[0].id;
   const ini = inicio ?? inicioPadrao(d);
   openDlg('Novo agendamento', `<div class="form-grid two">
-    <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+    <div class="field" style="grid-column:1/-1"><label for="aCli">Cliente</label><select id="aCli" name="cliente" required><option value="">Escolher cliente…</option><option value="__novo">+ Novo cliente</option>${estado.db.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${esc(x.id)}" ${x.id === c ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
     <div class="field" id="aNovoWrap" hidden style="grid-column:1/-1"><label for="aNovoNome">Nome do novo cliente</label><input id="aNovoNome" name="novoNome" maxlength="120" autocomplete="off"><label for="aNovoTel">Celular</label><input id="aNovoTel" name="novoTel" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel"></div>
     <div class="field"><label for="aProf">Profissional</label><select id="aProf" name="prof" data-act-change="ag-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === p0 ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
     <div class="field"><label for="aServ">Serviço</label><select id="aServ" name="servico" required>${optionsServ(p0)}</select></div>
@@ -1933,7 +1285,7 @@ function dlgAgendamento({d = today(), prof = '', inicio = null, c = ''}) {
 }
 // serviços que o profissional executa; `atual` mantém na lista o serviço já gravado (mesmo desativado) ao editar
 function optionsServ(pid, atual = null) {
-  const l = db.servicos.filter(s => (s.ativo && s.profs.includes(pid)) || s.id === atual);
+  const l = estado.db.servicos.filter(s => (s.ativo && s.profs.includes(pid)) || s.id === atual);
   return l.length ? l.map(s => `<option value="${esc(s.id)}" data-preco="${esc(s.preco)}" ${s.id === atual ? 'selected' : ''}>${esc(s.nome)} — ${brl(s.preco)} · ${s.duracao} min${s.ativo ? '' : ' (desativado)'}</option>`).join('') : '<option value="">Nenhum serviço para este profissional</option>';
 }
 const moedaCampo = v => fromC(toC(v)).toFixed(2).replace('.', ',');
@@ -1941,7 +1293,7 @@ const moedaCampo = v => fromC(toC(v)).toFixed(2).replace('.', ',');
 function dlgEditarAgendamento(id) {
   const a = byId('agendamentos', id);
   if (!a || a.fechamentoId || a.status === 'cancelado') { toast('Este item não pode mais ser editado.'); return; }
-  const profs = db.profissionais.filter(x => (x.ativo && x.atende) || x.id === a.profId);
+  const profs = estado.db.profissionais.filter(x => (x.ativo && x.atende) || x.id === a.profId);
   openDlg('Editar agendamento', `<div class="form-grid two">
     <p class="muted" style="grid-column:1/-1;margin:0"><b>${esc(nomeDe(a))}</b> · ${esc(STATUS[a.status].nome)}</p>
     <div class="field"><label for="eProf">Profissional</label><select id="eProf" name="prof" data-act-change="ed-prof">${profs.map(x => `<option value="${esc(x.id)}" ${x.id === a.profId ? 'selected' : ''}>${esc(x.nome)}${x.ativo ? '' : ' (inativo)'}</option>`).join('')}</select></div>
@@ -1967,7 +1319,7 @@ function opcoesBloqueio(d, ini, fim) {
 function dlgBloqueio({id = null, d = today(), prof = ''} = {}) {
   const b = id ? byId('bloqueios', id) : null;
   if (id && !b) { toast('Bloqueio não encontrado.'); return; }
-  const profs = db.profissionais.filter(x => (x.ativo && x.atende) || (b && x.id === b.profId));
+  const profs = estado.db.profissionais.filter(x => (x.ativo && x.atende) || (b && x.id === b.profId));
   if (!profs.length) { toast('Cadastre ao menos um profissional antes de bloquear a agenda.'); return; }
   const data = b ? b.data : d, o = opcoesBloqueio(data, b ? b.inicio : (iniciosDoDia(data)[0] ?? null), b ? b.fim : null);
   openDlg(b ? 'Editar bloqueio' : 'Bloquear horário', `<div class="form-grid two">
@@ -1994,7 +1346,6 @@ const listaAgs = l => `<ul>${l.map(a => `<li>${hhmm(a.inicio)} ${esc(nomeDe(a))}
 
 /* RN-11: horário de funcionamento (editável) */
 let hzEdit = null;
-const DIAS_ORDEM = [1, 2, 3, 4, 5, 6, 0]; // segunda a domingo na tela
 const hzHora = m => (Number.isInteger(m) ? hhmm(m) : '');
 const hzCampo = (id, rotulo, dia, k, m) => `<div class="hz-campo"><label for="${id}">${rotulo}</label><input id="${id}" type="time" step="${hzEdit.passo * 60}" value="${esc(hzHora(m))}" data-hz="${k}" data-dia="${dia}"></div>`;
 function hzCorpo() {
@@ -2013,19 +1364,19 @@ function hzRender(foco) {
 }
 /* O horário de funcionamento fica em Configurações (regra de organização: o que vale para todos fica lá; o que é de um profissional, na tela dele). */
 function dlgHorario() {
-  hzEdit = JSON.parse(JSON.stringify(db.config.horario));
+  hzEdit = JSON.parse(JSON.stringify(estado.db.config.horario));
   openDlg('Horário de funcionamento', `<div class="form-grid" id="hzCorpo">${hzCorpo()}</div><p class="hint">Atendimentos já marcados fora do novo horário continuam na agenda. O horário vale para novos agendamentos e remarcações.</p><p class="err" role="alert"></p>`,
     `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, 'data-form="horario"');
 }
 function dlgPeriodoComissao() {
-  openDlg('Pagamento de comissões', `<div class="form-grid"><div class="field"><label for="cpPer">Periodicidade</label><select id="cpPer" name="periodo">${Object.entries(PERIODOS_COMISSAO).map(([k, n]) => `<option value="${esc(k)}" ${k === db.config.comissaoPeriodo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint">Semanal: segunda a domingo. Quinzenal: dia 1 a 15 e dia 16 ao fim do mês. Mensal: o mês todo. Só organiza o saldo do período e o vencimento na tela da equipe; o gestor continua decidindo quanto e quando pagar.</span></div></div><p class="err" role="alert"></p>`,
+  openDlg('Pagamento de comissões', `<div class="form-grid"><div class="field"><label for="cpPer">Periodicidade</label><select id="cpPer" name="periodo">${Object.entries(PERIODOS_COMISSAO).map(([k, n]) => `<option value="${esc(k)}" ${k === estado.db.config.comissaoPeriodo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint">Semanal: segunda a domingo. Quinzenal: dia 1 a 15 e dia 16 ao fim do mês. Mensal: o mês todo. Só organiza o saldo do período e o vencimento na tela da equipe; o gestor continua decidindo quanto e quando pagar.</span></div></div><p class="err" role="alert"></p>`,
     `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, 'data-form="periodo"');
 }
 
 function dlgConfig() {
   openDlg('Identificação', `<div class="form-grid">
-    <div class="field"><label for="kEst">Nome do estabelecimento</label><input id="kEst" name="estabelecimento" value="${esc(db.config.estabelecimento)}" maxlength="60" required autocomplete="off"></div>
-    <div class="field"><label for="kUsu">Quem está usando (opcional)</label><input id="kUsu" name="usuario" value="${esc(db.config.usuario)}" maxlength="60" autocomplete="off"><span class="hint">Aparece em &quot;Por:&quot; nos lançamentos. Vazio usa o nome do estabelecimento.</span></div>
+    <div class="field"><label for="kEst">Nome do estabelecimento</label><input id="kEst" name="estabelecimento" value="${esc(estado.db.config.estabelecimento)}" maxlength="60" required autocomplete="off"></div>
+    <div class="field"><label for="kUsu">Quem está usando (opcional)</label><input id="kUsu" name="usuario" value="${esc(estado.db.config.usuario)}" maxlength="60" autocomplete="off"><span class="hint">Aparece em &quot;Por:&quot; nos lançamentos. Vazio usa o nome do estabelecimento.</span></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, 'data-form="config"');
 }
 function dlgStatus(id) {
@@ -2055,8 +1406,8 @@ function textoResumoCombo(nomes, vazio) {
   return nomes.slice(0, 2).join(', ') + (nomes.length > 2 ? ` +${nomes.length - 2}` : '');
 }
 function camposServicosProf(id) {
-  const ativos = db.servicos.filter(s => s.ativo).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
-  const inativos = id ? db.servicos.filter(s => !s.ativo && s.profs.includes(id)).length : 0;
+  const ativos = estado.db.servicos.filter(s => s.ativo).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const inativos = id ? estado.db.servicos.filter(s => !s.ativo && s.profs.includes(id)).length : 0;
   const marcadosL = id ? ativos.filter(s => s.profs.includes(id)) : [];
   const marcados = marcadosL.length;
   const cats = [...new Set(ativos.map(s => s.categoria))];
@@ -2151,8 +1502,8 @@ const servProfFiltrar = q => comboFiltrar('#sProfs', q);
 const servProfContar = () => comboContar('#sProfs');
 function dlgServ(id) {
   const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: [], ativo: true};
-  const cats = [...new Set(db.servicos.map(x => x.categoria))];
-  const usado = id ? db.agendamentos.filter(a => a.servicoId === id).length : 0;
+  const cats = [...new Set(estado.db.servicos.map(x => x.categoria))];
+  const usado = id ? estado.db.agendamentos.filter(a => a.servicoId === id).length : 0;
   // profissionais fora da lista (inativos, sem agenda) continuam executando o serviço: não saem ao salvar
   const visiveis = profsAgenda();
   const extra = id ? s.profs.filter(pid => !visiveis.some(p => p.id === pid)) : [];
@@ -2173,12 +1524,11 @@ function dlgServ(id) {
 }
 
 /* RN-32: regra de comissão profissional x serviço */
-const parsePct = v => { const t = String(v ?? '').trim().replace(/%$/, '').trim().replace(',', '.'); return /^\d{1,3}(\.\d{1,2})?$/.test(t) && Number(t) <= 100 ? Number(t) : NaN; };
 function dlgRegra({profId, id = null}) {
   const p = byId('profissionais', profId), r = id ? byId('regrasComissao', id) : null;
   if (!p || (id && !r)) { toast('Regra não encontrada.'); return; }
-  const tem = new Set(db.regrasComissao.filter(x => x.profId === profId && x.id !== id).map(x => x.servicoId));
-  const servs = db.servicos.filter(s => (s.ativo && !tem.has(s.id)) || (r && s.id === r.servicoId)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const tem = new Set(estado.db.regrasComissao.filter(x => x.profId === profId && x.id !== id).map(x => x.servicoId));
+  const servs = estado.db.servicos.filter(s => (s.ativo && !tem.has(s.id)) || (r && s.id === r.servicoId)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   if (!servs.length) { toast('Todos os serviços já têm regra para este profissional.'); return; }
   openDlg(id ? 'Editar regra de comissão' : 'Nova regra de comissão', `<div class="form-grid">
     <p class="muted" style="margin:0">${esc(p.nome)} · padrão <b>${p.comissao}%</b></p>
@@ -2380,7 +1730,7 @@ document.addEventListener('click', e => {
     case 'new-ag': dlgAgendamento({d: ds.d || today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
-    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (!x) throw new Error('Agendamento não encontrado.'); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); db.agendamentos = db.agendamentos.filter(y => y.id !== ds.id); }); break;
+    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => agenda.excluirItem(ds.id)); break;
     case 'new-blk': dlgBloqueio({d: ds.d}); break;
     case 'edit-blk': e.stopPropagation(); dlgBloqueio({id: ds.id}); break;
     case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?') && act(() => removerBloqueio(ds.id))) closeDlg(); break;
@@ -2401,7 +1751,7 @@ document.addEventListener('click', e => {
       break;
     }
     case 'caixa-filtro': caixaFiltro = ds.k; render(); break;
-    case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${esc(ds.d)}"`, false, String(db.caixaInicial[ds.d] || '').replace('.', ',')); break;
+    case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${esc(ds.d)}"`, false, String(estado.db.caixaInicial[ds.d] || '').replace('.', ',')); break;
     case 'new-mov': dlgMov(ds.d); break;
     case 'new-cli': dlgCliente(); break;
     case 'edit-cli': dlgCliente(ds.id); break;
@@ -2436,6 +1786,9 @@ document.addEventListener('click', e => {
     case 'export': exportar(); break;
     case 'import': $('#fileIn').click(); break;
     case 'imp-plan': abrirImportarPlanilha(ds.tipo); break;
+    case 'imp-contatos-menu': dlgMenuImportarClientes(); break;
+    case 'imp-contatos-celular': importarContatosDoCelular(); break;
+    case 'imp-vcf': abrirImportarVCard(); break;
     case 'mod-xlsx': baixarModeloExcel(); break;
     case 'mod-csv': baixarModeloCsv(ds.tipo); break;
     case 'confirm-plan': confirmarImportacaoPlanilha(); break;
@@ -2460,8 +1813,8 @@ document.addEventListener('click', e => {
     case 'ver-senha': alternarSenha(el); break;
     case 'config': dlgConfig(); break;
     case 'export-bak': exportarBackupAutomatico(); break;
-    case 'dismiss-lembrete': lembreteAdiado = true; renderAlertas(); break;
-    case 'rescue-export': if (locked?.raw != null) entregarBackup(locked.raw, `zion-agenda-dados-originais-${today()}.json`); break;
+    case 'dismiss-lembrete': estado.lembreteAdiado = true; renderAlertas(); break;
+    case 'rescue-export': if (estado.locked?.raw != null) entregarBackup(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`); break;
     case 'rescue-empty': comecarVazio(); break;
     case 'install': instalarApp(); break;
   }
@@ -2551,7 +1904,7 @@ document.addEventListener('submit', e => {
           if (v('novoNome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'novoNome');
           if (!TEL_RE.test(v('novoTel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'novoTel');
           const dig = v('novoTel').replace(/\D/g, '');
-          const dup = db.clientes.find(c => c.tel.replace(/\D/g, '') === dig);
+          const dup = estado.db.clientes.find(c => c.tel.replace(/\D/g, '') === dig);
           if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         }
         // B-11: hoje em horário que já passou pede confirmação (como a decisão R5 da agenda genérica)
@@ -2560,7 +1913,7 @@ document.addEventListener('submit', e => {
         if (v('data') === today() && Number(v('inicio')) < nowMin() && !confirm('Esse horário de hoje já passou. Agendar mesmo assim?')) return;
         // B-07: cliente novo e agendamento na mesma transação: se der conflito, nada é criado
         const ag = tx(() => {
-          if (cid === '__novo') { cid = uid(); db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today()}); }
+          if (cid === '__novo') { cid = uid(); estado.db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today()}); }
           return criarAgendamento({data: v('data'), clienteId: cid, profId: v('prof'), servicoId: v('servico'), inicio: Number(v('inicio')), status: v('status')});
         });
         closeDlg(); toast(`Agendado: ${hhmm(ag.inicio)} · ${nomeDe(ag)}`);
@@ -2603,7 +1956,7 @@ document.addEventListener('submit', e => {
       }
       case 'horario': {
         tx(() => salvarHorario(hzEdit));
-        const fora = db.agendamentos.filter(a => a.data >= today() && !a.fechamentoId && a.status !== 'cancelado' && foraDoHorario(a.data, a.inicio, a.inicio + a.duracao)).length;
+        const fora = agenda.contarFuturosForaDoHorario();
         closeDlg(); render(); toast(fora ? `Horário salvo. ${fora} atendimento${fora > 1 ? 's' : ''} futuro${fora > 1 ? 's' : ''} ficam fora do novo horário e continuam na agenda.` : 'Horário de funcionamento salvo');
         break;
       }
@@ -2636,12 +1989,12 @@ document.addEventListener('submit', e => {
         if (v('obs').length > 5000) throw falha('Observação pode ter até 5000 caracteres.', 'obs');
         if (!TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'tel');
         const dig = v('tel').replace(/\D/g, '');
-        const dup = db.clientes.find(c => c.tel.replace(/\D/g, '') === dig && c.id !== f.dataset.id);
+        const dup = estado.db.clientes.find(c => c.tel.replace(/\D/g, '') === dig && c.id !== f.dataset.id);
         if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
         if (f.dataset.id) {
           tx(() => { const cli = byId('clientes', f.dataset.id); if (!cli) throw new Error('Cliente não encontrado.'); Object.assign(cli, {nome: v('nome'), tel: v('tel'), obs: v('obs')}); });
           closeDlg(); render(); toast('Cliente atualizado');
-        } else { const id = uid(); tx(() => db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today()})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
+        } else { const id = uid(); tx(() => estado.db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today()})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
         break;
       }
       case 'prof': {
@@ -2660,7 +2013,7 @@ document.addEventListener('submit', e => {
         tx(() => { // profissional e vínculos com os serviços na mesma gravação
           let pid = f.dataset.id;
           if (pid) { const pr = byId('profissionais', pid); if (!pr) throw new Error('Profissional não encontrado.'); Object.assign(pr, dados); }
-          else { pid = uid(); db.profissionais.push({id: pid, area: '', ...dados, anel: cor, bg: '#f7f7f9', ativo: true}); } // area: só para backups antigos; não é editada nem exibida
+          else { pid = uid(); estado.db.profissionais.push({id: pid, area: '', ...dados, anel: cor, bg: '#f7f7f9', ativo: true}); } // area: só para backups antigos; não é editada nem exibida
           vincularServicos(pid, marcados);
         });
         if (!f.dataset.id) filtroProfs = null;
@@ -2672,18 +2025,11 @@ document.addEventListener('submit', e => {
         closeDlg(); render(); toast('Serviço salvo'); break;
       }
       case 'mov': {
-        const val = parseMoney(v('valor'));
-        if (v('titulo').length < 3) throw falha('Descreva o lançamento.', 'titulo');
-        if (v('titulo').length > 200) throw falha('Descrição pode ter até 200 caracteres.', 'titulo');
-        if (!(val > 0)) throw falha(isNaN(val) ? MSG_LIMITE : 'Valor deve ser maior que zero.', 'valor');
-        if (!['entrada', 'saida'].includes(v('tipo')) || !formaValida(v('forma')) || v('forma') === 'conta') throw new Error('Tipo ou forma inválidos.');
-        tx(() => db.movimentos.push({id: uid(), data: cleanDate(f.dataset.d), hora: nowHHMM(), tipo: v('tipo'), cat: v('tipo') === 'entrada' ? 'Entrada' : 'Saída', titulo: v('titulo'), desc: `Por: ${autor()}`, valor: val, forma: v('forma')}));
+        tx(() => caixa.lancarMovimento({data: cleanDate(f.dataset.d), tipo: v('tipo'), titulo: v('titulo'), valor: parseMoney(v('valor')), forma: v('forma')}));
         closeDlg(); render(); toast('Lançamento registrado'); break;
       }
       case 'inicial': {
-        const val = parseMoney(v('valor') || 0);
-        if (!(val >= 0)) throw new Error(MSG_LIMITE);
-        tx(() => { db.caixaInicial[cleanDate(f.dataset.d)] = val; });
+        tx(() => caixa.definirValorInicial(cleanDate(f.dataset.d), parseMoney(v('valor') || 0)));
         closeDlg(); render(); break;
       }
       case 'credito': tx(() => addCreditoCliente(f.dataset.id, parseMoney(v('valor')), v('forma'))); closeDlg(); render(); toast('Crédito adicionado'); break;
@@ -2707,7 +2053,7 @@ document.addEventListener('submit', e => {
       }
       case 'config': {
         if (v('estabelecimento').length < 2) throw new Error('Informe o nome do estabelecimento.');
-        tx(() => { Object.assign(db.config, {estabelecimento: v('estabelecimento').slice(0, 60), usuario: v('usuario').slice(0, 60)}); }); // preserva horario e comissaoPeriodo
+        tx(() => { Object.assign(estado.db.config, {estabelecimento: v('estabelecimento').slice(0, 60), usuario: v('usuario').slice(0, 60)}); }); // preserva horario e comissaoPeriodo
         closeDlg(); render(); toast('Identificação salva'); break;
       }
     }
@@ -2742,8 +2088,6 @@ const desneutralizarCelula = s => {
   const v = String(s ?? '');
   return v.length >= 2 && v[0] === "'" && FORMULA_RE.test(v.slice(1)) ? v.slice(1) : v;
 };
-const normCab = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const normTxt = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 const escXml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
 
 /* CSV (RFC-4180, O(n), separador ';' padrão Excel PT-BR, aceita ';' ou ',' na leitura) */
@@ -2985,13 +2329,6 @@ function baixarModeloCsv(tipo) {
 }
 
 /* Regras de domínio da importação em massa */
-function normalizarCelularImport(raw) {
-  let d = String(raw ?? '').replace(/\D/g, '');
-  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
-  if (d.length < 10 || d.length > 11) return null;
-  const fmt = maskTel(d);
-  return TEL_RE.test(fmt) ? {tel: fmt, dig: d} : null;
-}
 function parseBoolPlan(v, padrao = true) {
   const s = normTxt(v);
   if (!s) return padrao;
@@ -3034,7 +2371,7 @@ function planejarImportacaoPlanilha(tipo, linhas) {
     const iObs = colIdx(cab, 'observacoes', 'observacao', 'obs', 'notas');
     const iNiv = colIdx(cab, 'aniversario', 'nascimento', 'data_nascimento');
     const iCri = colIdx(cab, 'criado_em', 'criadoem');
-    const vistos = new Set(db.clientes.map(c => c.tel.replace(/\D/g, '')));
+    const vistos = new Set(estado.db.clientes.map(c => c.tel.replace(/\D/g, '')));
     for (let r = 1; r < linhas.length; r++) {
       const row = linhas[r], ln = r + 1;
       const nome = String(row[iNome] ?? '').trim();
@@ -3060,8 +2397,8 @@ function planejarImportacaoPlanilha(tipo, linhas) {
     const iAi = colIdx(cab, 'almoco_inicio', 'almoco_ini');
     const iAf = colIdx(cab, 'almoco_fim');
     const iSrv = colIdx(cab, 'servicos', 'servicos_que_faz');
-    const vistos = new Set(db.profissionais.map(p => normTxt(p.nome)));
-    const srvPorNome = new Map(db.servicos.filter(s => s.ativo).map(s => [normTxt(s.nome), s.id]));
+    const vistos = new Set(estado.db.profissionais.map(p => normTxt(p.nome)));
+    const srvPorNome = new Map(estado.db.servicos.filter(s => s.ativo).map(s => [normTxt(s.nome), s.id]));
     for (let r = 1; r < linhas.length; r++) {
       const row = linhas[r], ln = r + 1;
       const nome = String(row[iNome] ?? '').trim();
@@ -3072,7 +2409,7 @@ function planejarImportacaoPlanilha(tipo, linhas) {
       const com = comRaw === '' ? 40 : parsePct(comRaw);
       if (isNaN(com)) { erros.push(`Linha ${ln} (${nome}): comissão inválida ("${comRaw}").`); continue; }
       const corRaw = iCor >= 0 ? String(row[iCor] ?? '').trim() : '';
-      const cor = COR_RE.test(corRaw) ? corRaw : PALETA_PROF[(db.profissionais.length + novos.length) % PALETA_PROF.length];
+      const cor = COR_RE.test(corRaw) ? corRaw : PALETA_PROF[(estado.db.profissionais.length + novos.length) % PALETA_PROF.length];
       const atende = iAt >= 0 ? parseBoolPlan(row[iAt], true) : true;
       if (atende === null) { erros.push(`Linha ${ln} (${nome}): campo "atende" inválido.`); continue; }
       const folgaDias = iFol >= 0 ? parseFolgasPlan(row[iFol]) : [];
@@ -3100,8 +2437,8 @@ function planejarImportacaoPlanilha(tipo, linhas) {
     const iDur = colIdx(cab, 'duracao', 'duracao_min', 'minutos', 'tempo');
     if (iNome < 0 || iCat < 0 || iPre < 0 || iDur < 0) throw new Error('Cabeçalho inválido: a planilha de serviços precisa das colunas "nome", "categoria", "preco" e "duracao".');
     const iPro = colIdx(cab, 'profissionais', 'profs', 'quem_executa');
-    const vistos = new Set(db.servicos.map(s => normTxt(s.categoria) + '|' + normTxt(s.nome)));
-    const profPorNome = new Map(db.profissionais.map(p => [normTxt(p.nome), p.id]));
+    const vistos = new Set(estado.db.servicos.map(s => normTxt(s.categoria) + '|' + normTxt(s.nome)));
+    const profPorNome = new Map(estado.db.profissionais.map(p => [normTxt(p.nome), p.id]));
     for (let r = 1; r < linhas.length; r++) {
       const row = linhas[r], ln = r + 1;
       const nome = String(row[iNome] ?? '').trim(), categoria = String(row[iCat] ?? '').trim();
@@ -3134,21 +2471,21 @@ function planejarImportacaoPlanilha(tipo, linhas) {
 }
 function aplicarImportacaoPlanilha(plano) {
   if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
-  if (locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
+  if (estado.locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
   if (!plano?.novos?.length) return 0;
   backupAutomatico('antes-de-importar-planilha');
   tx(() => {
     if (plano.tipo === 'clientes') {
-      for (const c of plano.novos) db.clientes.push({id: uid(), nome: c.nome, tel: c.tel, obs: c.obs, criadoEm: c.criadoEm});
+      for (const c of plano.novos) estado.db.clientes.push({id: uid(), nome: c.nome, tel: c.tel, obs: c.obs, criadoEm: c.criadoEm});
     } else if (plano.tipo === 'profissionais') {
       for (const p of plano.novos) {
         const pid = uid();
-        db.profissionais.push({id: pid, nome: p.nome, area: '', cor: p.cor, anel: p.cor, bg: '#f7f7f9', comissao: p.comissao, atende: p.atende, ativo: true, folgaDias: p.folgaDias, almoco: p.almoco});
+        estado.db.profissionais.push({id: pid, nome: p.nome, area: '', cor: p.cor, anel: p.cor, bg: '#f7f7f9', comissao: p.comissao, atende: p.atende, ativo: true, folgaDias: p.folgaDias, almoco: p.almoco});
         for (const sid of p.servIds) { const s = byId('servicos', sid); if (s && !s.profs.includes(pid)) s.profs.push(pid); }
       }
       filtroProfs = null;
     } else {
-      for (const s of plano.novos) db.servicos.push({id: uid(), categoria: s.categoria, nome: s.nome, preco: s.preco, duracao: s.duracao, profs: s.profs, ativo: true});
+      for (const s of plano.novos) estado.db.servicos.push({id: uid(), categoria: s.categoria, nome: s.nome, preco: s.preco, duracao: s.duracao, profs: s.profs, ativo: true});
     }
   });
   return plano.novos.length;
@@ -3166,6 +2503,9 @@ async function lerArquivoPlanilha(file, tipo) {
   }
   const txt = new TextDecoder('utf-8').decode(u8);
   const trim = txt.replace(/^\uFEFF/, '').trim();
+  if (tipo === 'clientes' && (nm.endsWith('.vcf') || nm.endsWith('.vcard') || ehVCard(trim))) {
+    return lerVCard(txt, PLAN_MAX_LINHAS);
+  }
   if (tipo === 'clientes' && (trim.startsWith('{') || trim.startsWith('['))) {
     let o; try { o = JSON.parse(trim); } catch { throw new Error('Arquivo JSON inválido.'); }
     if (temChaveProibida(o)) throw new Error('Arquivo JSON contém chaves não permitidas.');
@@ -3178,15 +2518,65 @@ async function lerArquivoPlanilha(file, tipo) {
     }
     return linhas;
   }
-  return lerCsv(txt);
+  const csvLinhas = lerCsv(txt);
+  return tipo === 'clientes' ? normalizarGoogleContatosCsv(csvLinhas) : csvLinhas;
 }
 let planTipoAtivo = null, planPendente = null;
 function abrirImportarPlanilha(tipo) {
-  if (bloqueado || locked || !Object.hasOwn(MODELOS_PLANILHA, tipo)) return;
+  if (bloqueado || estado.locked || !Object.hasOwn(MODELOS_PLANILHA, tipo)) return;
   planTipoAtivo = tipo;
   const inp = $('#planIn');
-  inp.accept = tipo === 'clientes' ? '.xlsx,.csv,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json' : '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
+  inp.accept = tipo === 'clientes'
+    ? '.vcf,.vcard,.csv,.xlsx,.json,text/vcard,text/x-vcard,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json'
+    : '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
   inp.click();
+}
+function abrirImportarVCard() {
+  if (bloqueado || estado.locked) return;
+  planTipoAtivo = 'clientes';
+  const inp = $('#planIn');
+  inp.accept = '.vcf,.vcard,text/vcard,text/x-vcard';
+  inp.click();
+}
+function dlgMenuImportarClientes() {
+  if (bloqueado || estado.locked) return;
+  const temPicker = suportaSeletorContatos();
+  openDlg('Importar clientes', `<div class="form-grid">
+    <p class="muted" style="margin:0">Escolha como prefere puxar seus contatos. Antes de salvar, o app mostra uma prévia e ignora telefones que já existem.</p>
+    <button type="button" class="btn primary" data-act="imp-contatos-celular">${ICON.contacts} ${temPicker ? 'Escolher contatos do celular' : 'Contatos do celular (passo a passo)'}</button>
+    <button type="button" class="btn ghost" data-act="imp-vcf">${ICON.up} Arquivo vCard (.vcf) do Android ou iPhone</button>
+    <button type="button" class="btn ghost" data-act="imp-plan" data-tipo="clientes">${ICON.table} Google Contatos (.csv), Excel (.xlsx) ou JSON</button>
+  </div>`, `<button type="button" class="btn ghost" data-act="close-dlg">Fechar</button>`);
+}
+function dlgGuiaContatosCelular() {
+  openDlg('Importar contatos do celular', `<div class="form-grid">
+    <p style="margin:0">Este navegador não permite abrir a agenda do celular diretamente, mas você pode importar todos os contatos em segundos usando um arquivo <b>.vcf</b> ou o <b>Google Contatos</b>:</p>
+    <dl class="passos" style="margin:0">
+      <dt>No Android</dt>
+      <dd>Abra o app <b>Contatos</b> › <b>Corrigir e gerenciar</b> › <b>Exportar para arquivo (.vcf)</b>. Depois toque no botão abaixo e escolha esse arquivo.</dd>
+      <dt>No iPhone</dt>
+      <dd>Abra o app <b>Contatos</b> › toque em <b>Listas</b> › segure em <b>Todos os Contatos</b> › <b>Exportar</b> e salve em <b>Arquivos</b> (.vcf).</dd>
+      <dt>Pelo Google Contatos (computador ou celular)</dt>
+      <dd>Acesse <b>contacts.google.com</b> › <b>Exportar</b> › <b>CSV do Google</b> (ou <b>vCard</b>) e importe sem precisar alterar nenhuma coluna.</dd>
+    </dl>
+  </div>`,
+  `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Escolher arquivo (.vcf ou .csv)</button>`);
+}
+async function importarContatosDoCelular() {
+  if (bloqueado || estado.locked) return;
+  if (!suportaSeletorContatos()) {
+    dlgGuiaContatosCelular();
+    return;
+  }
+  try {
+    const escolhidos = await selecionarContatosDoCelular();
+    if (!escolhidos) return;
+    const linhas = contatosPickerParaLinhas(escolhidos, PLAN_MAX_LINHAS);
+    const plano = planejarImportacaoPlanilha('clientes', linhas);
+    dlgPreviewPlanilha(plano, `Contatos do celular (${escolhidos.length} selecionado${escolhidos.length > 1 ? 's' : ''})`);
+  } catch (er) {
+    toast(er.message || 'Não foi possível ler os contatos selecionados.');
+  }
 }
 function dlgPreviewPlanilha(plano, nomeArq) {
   planPendente = plano;
@@ -3221,10 +2611,10 @@ $('#planIn')?.addEventListener('change', async e => {
 });
 /* Devolve true (backup em claro, sincrono) ou uma Promise<boolean> (backup com senha: depende do diálogo). */
 function exportar() {
-  if (locked) { return locked.raw != null ? entregarBackup(locked.raw, `zion-agenda-dados-originais-${today()}.json`) : false; }
-  return entregarBackup(serializarBackup(db), `zion-agenda-backup-${today()}.json`, comSenha => {
+  if (estado.locked) { return estado.locked.raw != null ? entregarBackup(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`) : false; }
+  return entregarBackup(serializarBackup(estado.db), `zion-agenda-backup-${today()}.json`, comSenha => {
     gravarMeta({lastBackup: new Date().toISOString()});
-    lembreteAdiado = true; renderAlertas(); toast(comSenha ? 'Backup exportado com senha' : 'Backup exportado');
+    estado.lembreteAdiado = true; renderAlertas(); toast(comSenha ? 'Backup exportado com senha' : 'Backup exportado');
     if (route?.name === 'config' && !dlg.open) renderSafe(); // atualiza "Último backup"
   });
 }
@@ -3234,20 +2624,20 @@ function exportarBackupAutomatico() {
     entregarBackup(typeof b.dados === 'string' ? b.dados : JSON.stringify(b.dados), `zion-agenda-copia-automatica-${String(b.em).slice(0, 10)}.json`);
   } catch { toast('Nenhuma cópia automática disponível.'); }
 }
-/* N-03: lembrete discreto se o último backup tem mais de N dias (N = db.config.lembreteBackupDias; 0 desliga) ou, sem nenhum, desde o primeiro uso com dados */
+/* N-03: lembrete discreto se o último backup tem mais de N dias (N = estado.db.config.lembreteBackupDias; 0 desliga) ou, sem nenhum, desde o primeiro uso com dados */
 function lembreteBackup() {
-  if (locked || lembreteAdiado || !db.config.lembreteBackupDias) return false;
-  if (!(db.clientes.length || db.agendamentos.length || db.movimentos.length)) return false;
+  if (estado.locked || estado.lembreteAdiado || !estado.db.config.lembreteBackupDias) return false;
+  if (!(estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length)) return false;
   const m = lerMeta(), ref = m.lastBackup ? m.lastBackup.slice(0, 10) : m.since;
   if (!isDate(ref)) return false;
   const [y1, m1, d1] = ref.split('-').map(Number), [y2, m2, d2] = today().split('-').map(Number);
-  return (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5 > db.config.lembreteBackupDias;
+  return (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5 > estado.db.config.lembreteBackupDias;
 }
 function renderAlertas() {
   const el = $('#alertas'); if (!el) return;
   let html = '';
-  if (saveFailed && !locked) html = `<div class="alerta erro" role="alert"><span class="grow"><b>Não foi possível salvar no aparelho.</b> As últimas alterações podem se perder ao recarregar. Exporte um backup agora.</span><button class="btn ghost" data-act="export">Exportar backup</button></div>`;
-  else if (lembreteBackup()) html = `<div class="alerta" role="status"><span class="grow">Faz mais de ${db.config.lembreteBackupDias} dias desde o último backup.</span><button class="link" data-act="export">Exportar backup</button><button class="link muted" data-act="dismiss-lembrete">Depois</button></div>`;
+  if (estado.saveFailed && !estado.locked) html = `<div class="alerta erro" role="alert"><span class="grow"><b>Não foi possível salvar no aparelho.</b> As últimas alterações podem se perder ao recarregar. Exporte um backup agora.</span><button class="btn ghost" data-act="export">Exportar backup</button></div>`;
+  else if (lembreteBackup()) html = `<div class="alerta" role="status"><span class="grow">Faz mais de ${estado.db.config.lembreteBackupDias} dias desde o último backup.</span><button class="link" data-act="export">Exportar backup</button><button class="link muted" data-act="dismiss-lembrete">Depois</button></div>`;
   el.innerHTML = html;
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
@@ -3259,18 +2649,18 @@ async function restaurar(file) {
   catch (er) { throw new Error(er instanceof ErroBackup ? er.message : er instanceof DadosInvalidos ? `Backup recusado: ${er.message}. Nada foi alterado.` : 'Arquivo de backup inválido. Nada foi alterado.'); }
   const resumo = `${novo.clientes.length} clientes, ${novo.agendamentos.length} agendamentos, ${novo.fechamentos.length} fechamentos`;
   if (!confirm(`Restaurar este backup (${resumo})?\n\nTODOS os dados atuais serão substituídos. Antes, uma cópia da base atual é guardada automaticamente no aparelho.`)) return;
-  const dbAntes = db, lockAntes = locked;
+  const dbAntes = estado.db, lockAntes = estado.locked;
   if (!lockAntes && !backupAutomatico('antes-de-restaurar')) {
     if (!confirm('Não há espaço para a cópia automática. Baixar agora uma cópia da base atual e continuar?')) return;
     if (!(await exportar())) return; // com backup com senha, cancelar o diálogo cancela a importação
   }
   const reverter = () => {
-    db = dbAntes; locked = lockAntes;
-    try { if (lockAntes && lockAntes.raw != null) { localStorage.setItem(KEY, lockAntes.raw); revCarregada = revDe(lockAntes.raw); } else if (!lockAntes) { revCarregada = revDe(localStorage.getItem(KEY)); gravarBase(dbAntes); } } catch { /* o backup automático e o resgate continuam guardados */ }
+    estado.db = dbAntes; estado.locked = lockAntes;
+    try { if (lockAntes && lockAntes.raw != null) { localStorage.setItem(KEY, lockAntes.raw); estado.revCarregada = revDe(lockAntes.raw); } else if (!lockAntes) { estado.revCarregada = revDe(localStorage.getItem(KEY)); gravarBase(dbAntes); } } catch { /* o backup automático e o resgate continuam guardados */ }
   };
-  db = novo; locked = null;
+  estado.db = novo; estado.locked = null;
   if (!save()) {
-    if (conflitoAba) throw new Error(MSG_OUTRA_ABA); // os dados já foram recarregados da outra aba: nada a reverter
+    if (estado.conflitoAba) throw new Error(MSG_OUTRA_ABA); // os dados já foram recarregados da outra aba: nada a reverter
     reverter(); throw new Error('Não foi possível salvar o backup no aparelho. A base anterior foi mantida.'); }
   try { filtroProfs = null; detailSel = null; render(); }
   catch (er) { console.error(er); reverter(); renderSafe(); throw new Error('O backup não pôde ser exibido. A base anterior foi restaurada.'); }
@@ -3281,23 +2671,23 @@ $('#fileIn').addEventListener('change', async e => {
   try { await restaurar(file); } catch (er) { toast(er.message); }
 });
 function comecarVazio() {
-  if (bloqueado || !locked) return;
+  if (bloqueado || !estado.locked) return;
   if (!confirm('Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.')) return;
-  if (locked.raw != null && !locked.resgate) baixar(locked.raw, `zion-agenda-dados-originais-${today()}.json`);
-  const l = locked; locked = null; db = emptyDb();
-  if (!save()) { locked = l; db = emptyDb(); toast('Não foi possível gravar. Nada foi alterado.'); return; }
+  if (estado.locked.raw != null && !estado.locked.resgate) baixar(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`);
+  const l = estado.locked; estado.locked = null; estado.db = emptyDb();
+  if (!save()) { estado.locked = l; estado.db = emptyDb(); toast('Não foi possível gravar. Nada foi alterado.'); return; }
   renderSafe();
 }
 /* B-02: dados de exemplo só atrás de ?demo=1, com confirmação e cópia automática antes */
 function carregarDemo() {
-  if (locked || bloqueado) return; // com o app trancado, a URL ?demo=1 não pode apagar dados
-  if (db.clientes.length || db.agendamentos.length || db.movimentos.length) {
+  if (estado.locked || bloqueado) return; // com o app trancado, a URL ?demo=1 não pode apagar dados
+  if (estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length) {
     if (!confirm('MODO DEMONSTRAÇÃO: isto substitui TODOS os dados atuais por dados fictícios. Uma cópia da base atual é guardada antes. Continuar?')) return;
     if (!backupAutomatico('antes-da-demo')) { toast('Sem espaço para a cópia de segurança. Exporte um backup antes.'); return; }
   }
-  const antes = db;
+  const antes = estado.db;
   try { seed(); if (!save()) throw new Error('save'); filtroProfs = null; detailSel = null; renderSafe(); toast('Dados de exemplo carregados'); }
-  catch (er) { if (!conflitoAba) db = antes; toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.'); }
+  catch (er) { if (!estado.conflitoAba) estado.db = antes; toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.'); }
 }
 
 /* ---------- Bloqueio do app: eventos e formulários (v0.5.0 parte 2) ---------- */
@@ -3310,7 +2700,7 @@ addEventListener('pageshow', e => { if (e.persisted) segChecar(); });
 addEventListener('storage', e => { // outra aba mudou o bloqueio: esta aba não corrompe nada, só acompanha
   if (e.storageArea !== localStorage || e.key !== SEG_KEY) return;
   if (bloqueado && !segurancaAtiva()) segLiberar();
-  else if (!bloqueado && route?.name === 'config' && !dlg.open && !locked) renderSafe();
+  else if (!bloqueado && route?.name === 'config' && !dlg.open && !estado.locked) renderSafe();
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && dlg.open) {
@@ -3438,7 +2828,7 @@ function segBackupSenhaAlternar() {
 
 /* ---------- PWA ---------- */
 let deferredPrompt = null;
-const reRenderConfig = () => { if (route?.name === 'config' && !locked) renderSafe(); };
+const reRenderConfig = () => { if (route?.name === 'config' && !estado.locked) renderSafe(); };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; reRenderConfig(); });
 addEventListener('appinstalled', () => { deferredPrompt = null; toast('App instalado'); reRenderConfig(); });
 async function instalarApp() {
@@ -3452,32 +2842,186 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 /* ---------- boot ---------- */
-load();
-/* QA-B-05: outra aba gravou -> esta recarrega (a aba parada não fica com dados velhos nem sobrescreve depois) */
-addEventListener('storage', e => {
-  if (e.storageArea !== localStorage || e.key !== KEY || e.newValue === null || locked) return;
-  if (revDe(e.newValue) === revCarregada) return;
-  recarregarDeOutraAba();
-  toast('Dados atualizados: outra aba fez uma alteração.');
-});
-addEventListener('hashchange', renderSafe);
-let lastWide = isWide(), lastHour = hourPx();
-addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
-/* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
-setInterval(() => {
-  if (bloqueado || route.name !== 'agenda' || dlg.open || locked) return;
-  if ($('#agendaScroll')?.contains(document.activeElement)) {
-    const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
-    return;
-  }
+/** Chamado pelo src/program.js depois de instalar a ponte de globais (os testes e2e esperam por `db`). */
+export function boot() {
+  load();
+  addEventListener('hashchange', renderSafe);
+  let lastWide = isWide(), lastHour = hourPx();
+  addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
+  /* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
+  setInterval(() => {
+    if (bloqueado || route.name !== 'agenda' || dlg.open || estado.locked) return;
+    if ($('#agendaScroll')?.contains(document.activeElement)) {
+      const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
+      return;
+    }
+    renderSafe();
+  }, 60000);
+  if (!estado.locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
+  segurancaAoAbrir();
   renderSafe();
-}, 60000);
-if (!locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
-segurancaAoAbrir();
-renderSafe();
-// T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
-try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }
-if (new URLSearchParams(location.search).get('demo') === '1') {
-  history.replaceState(null, '', location.pathname + location.hash);
-  setTimeout(carregarDemo, 0);
+  // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }
+  if (new URLSearchParams(location.search).get('demo') === '1') {
+    history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(carregarDemo, 0);
+  }
 }
+
+export function configurar({appVersion}) { APP_VERSION = appVersion; }
+
+/* Ponte para os testes e2e: nome global -> [leitura, escrita?]. Instalada por src/compat/globais-legado.js. */
+export const PONTE = {
+  APP_VERSION: [() => APP_VERSION, v => { APP_VERSION = v; }],
+  ESQUEMA: [() => ESQUEMA],
+  FORMAS: [() => FORMAS],
+  ID_RE: [() => ID_RE],
+  KEY: [() => KEY],
+  MIGRACOES: [() => MIGRACOES],
+  SCHEMA: [() => SCHEMA],
+  SEGURANCA: [() => SEGURANCA],
+  SEG_FORMS: [() => SEG_FORMS],
+  SEG_PIN_ITER: [() => SEG_PIN_ITER],
+  V: [() => V],
+  act: [() => act, v => { act = v; }],
+  addCreditoCliente: [() => addCreditoCliente],
+  addDays: [() => addDays],
+  agendamentosNoBloqueio: [() => agendamentosNoBloqueio],
+  aleatorio: [() => aleatorio],
+  apagarTudoDoAparelho: [() => apagarTudoDoAparelho, v => { apagarTudoDoAparelho = v; }],
+  ativarServico: [() => ativarServico, v => { ativarServico = v; }],
+  autor: [() => autor],
+  b64d: [() => b64d],
+  b64e: [() => b64e],
+  backupAutomatico: [() => backupAutomatico],
+  baixar: [() => baixar, v => { baixar = v; }],
+  bioCriar: [() => bioCriar, v => { bioCriar = v; }],
+  bioVerificar: [() => bioVerificar, v => { bioVerificar = v; }],
+  blocoBloqueioHTML: [() => blocoBloqueioHTML, v => { blocoBloqueioHTML = v; }],
+  bloqueado: [() => bloqueado, v => { bloqueado = v; }],
+  bloquear: [() => bloquear],
+  byId: [() => byId],
+  closeDlg: [() => closeDlg],
+  comandaItens: [() => comandaItens],
+  comecarVazio: [() => comecarVazio, v => { comecarVazio = v; }],
+  comissaoDoPeriodo: [() => comissaoDoPeriodo],
+  comissaoEstorno: [() => comissaoEstorno],
+  conflito: [() => conflito],
+  conflitoAba: [() => estado.conflitoAba, v => { estado.conflitoAba = v; }],
+  criarAgendamento: [() => criarAgendamento],
+  dateObj: [() => dateObj],
+  dayLabel: [() => dayLabel, v => { dayLabel = v; }],
+  db: [() => estado.db, v => { estado.db = v; }],
+  deferredPrompt: [() => deferredPrompt, v => { deferredPrompt = v; }],
+  derivarBits: [() => derivarBits, v => { derivarBits = v; }],
+  dlg: [() => dlg],
+  dlgAgendamento: [() => dlgAgendamento, v => { dlgAgendamento = v; }],
+  dlgCliente: [() => dlgCliente, v => { dlgCliente = v; }],
+  dlgConfig: [() => dlgConfig, v => { dlgConfig = v; }],
+  dlgEstorno: [() => dlgEstorno, v => { dlgEstorno = v; }],
+  dlgInativar: [() => dlgInativar, v => { dlgInativar = v; }],
+  dlgMov: [() => dlgMov, v => { dlgMov = v; }],
+  dlgProf: [() => dlgProf, v => { dlgProf = v; }],
+  dlgServ: [() => dlgServ, v => { dlgServ = v; }],
+  dlgStatus: [() => dlgStatus, v => { dlgStatus = v; }],
+  dlgValor: [() => dlgValor, v => { dlgValor = v; }],
+  editarAgendamento: [() => editarAgendamento],
+  emptyDb: [() => emptyDb],
+  esc: [() => esc],
+  estCalc: [() => estCalc, v => { estCalc = v; }],
+  estornar: [() => estornar],
+  excluirServico: [() => excluirServico, v => { excluirServico = v; }],
+  exportPendente: [() => exportPendente, v => { exportPendente = v; }],
+  exportar: [() => exportar, v => { exportar = v; }],
+  exportarBackupAutomatico: [() => exportarBackupAutomatico, v => { exportarBackupAutomatico = v; }],
+  falha: [() => falha],
+  fechForm: [() => fechForm, v => { fechForm = v; }],
+  fechar: [() => fechar],
+  filtroProfs: [() => filtroProfs, v => { filtroProfs = v; }],
+  formaNome: [() => formaNome],
+  fromC: [() => fromC],
+  futurosAbertosDoProf: [() => futurosAbertosDoProf],
+  gravarMeta: [() => gravarMeta],
+  horarioPadrao: [() => horarioPadrao],
+  hourPx: [() => hourPx],
+  iguais: [() => iguais],
+  inativarProfissional: [() => inativarProfissional, v => { inativarProfissional = v; }],
+  iniciosDoDia: [() => iniciosDoDia],
+  invalido: [() => invalido],
+  janelaDoDia: [() => janelaDoDia],
+  lembreteAdiado: [() => estado.lembreteAdiado, v => { estado.lembreteAdiado = v; }],
+  lerArquivoPlanilha: [() => lerArquivoPlanilha, v => { lerArquivoPlanilha = v; }],
+  lerMeta: [() => lerMeta],
+  limparSeguranca: [() => limparSeguranca],
+  locked: [() => estado.locked, v => { estado.locked = v; }],
+  migrar: [() => migrar],
+  mudarStatus: [() => mudarStatus],
+  nowMin: [() => nowMin],
+  oldPendente: [() => estado.oldPendente, v => { estado.oldPendente = v; }],
+  openDlg: [() => openDlg, v => { openDlg = v; }],
+  optionsServ: [() => optionsServ, v => { optionsServ = v; }],
+  pagarComissoes: [() => pagarComissoes],
+  parseMoney: [() => parseMoney],
+  pctEfetivo: [() => pctEfetivo],
+  periodoComissao: [() => periodoComissao],
+  persistente: [() => persistente, v => { persistente = v; }],
+  pill: [() => pill],
+  pinEmConferencia: [() => pinEmConferencia, v => { pinEmConferencia = v; }],
+  planTipoAtivo: [() => planTipoAtivo, v => { planTipoAtivo = v; }],
+  planejarEstorno: [() => planejarEstorno],
+  profsAgenda: [() => profsAgenda],
+  reativarProfissional: [() => reativarProfissional, v => { reativarProfissional = v; }],
+  receberPendente: [() => receberPendente],
+  removerBloqueio: [() => removerBloqueio],
+  removerRegraComissao: [() => removerRegraComissao],
+  render: [() => render, v => { render = v; }],
+  renderAlertas: [() => renderAlertas, v => { renderAlertas = v; }],
+  renderSafe: [() => renderSafe, v => { renderSafe = v; }],
+  restaurar: [() => restaurar, v => { restaurar = v; }],
+  resumoCaixa: [() => resumoCaixa],
+  revCarregada: [() => estado.revCarregada, v => { estado.revCarregada = v; }],
+  revDe: [() => revDe],
+  route: [() => route, v => { route = v; }],
+  saldoCliente: [() => saldoCliente],
+  saldoEstornavel: [() => saldoEstornavel],
+  saldoProf: [() => saldoProf],
+  salvarBloqueio: [() => salvarBloqueio],
+  salvarHorario: [() => salvarHorario],
+  salvarLembreteBackup: [() => salvarLembreteBackup, v => { salvarLembreteBackup = v; }],
+  salvarPeriodoComissao: [() => salvarPeriodoComissao, v => { salvarPeriodoComissao = v; }],
+  salvarRegraComissao: [() => salvarRegraComissao],
+  salvarServico: [() => salvarServico, v => { salvarServico = v; }],
+  save: [() => (Object.hasOwn(uow, "salvar") ? uow.salvar : salvarOriginal), v => { if (v === salvarOriginal) delete uow.salvar; else uow.salvar = v; }],
+  saveFailed: [() => estado.saveFailed, v => { estado.saveFailed = v; }],
+  seed: [() => seed, v => { seed = v; }],
+  segBioLock: [() => segBioLock, v => { segBioLock = v; }],
+  segBloquear: [() => segBloquear, v => { segBloquear = v; }],
+  segChecar: [() => segChecar, v => { segChecar = v; }],
+  segConferirPin: [() => segConferirPin, v => { segConferirPin = v; }],
+  segEsperaMs: [() => segEsperaMs],
+  segGravar: [() => segGravar, v => { segGravar = v; }],
+  segLer: [() => segLer, v => { segLer = v; }],
+  segLiberar: [() => segLiberar, v => { segLiberar = v; }],
+  segMem: [() => segMem],
+  segNovo: [() => segNovo],
+  segurancaAoAbrir: [() => segurancaAoAbrir, v => { segurancaAoAbrir = v; }],
+  segurancaAtiva: [() => segurancaAtiva],
+  segurancaConfigurar: [() => segurancaConfigurar, v => { segurancaConfigurar = v; }],
+  segurancaDesativar: [() => segurancaDesativar, v => { segurancaDesativar = v; }],
+  segurancaPadrao: [() => segurancaPadrao],
+  senhaBackupLigada: [() => senhaBackupLigada],
+  serializarBackup: [() => serializarBackup],
+  servicosDoProf: [() => servicosDoProf],
+  somaC: [() => somaC],
+  textoDoBackup: [() => textoDoBackup, v => { textoDoBackup = v; }],
+  toC: [() => toC],
+  toast: [() => toast, v => { toast = v; }],
+  today: [() => today],
+  tx: [() => tx],
+  uid: [() => uid],
+  ultimaAtividade: [() => ultimaAtividade, v => { ultimaAtividade = v; }],
+  validarBloqueio: [() => validarBloqueio],
+  validarDb: [() => validarDb],
+  validarDisponibilidade: [() => validarDisponibilidade],
+  validarEnvelope: [() => validarEnvelope, v => { validarEnvelope = v; }],
+};
