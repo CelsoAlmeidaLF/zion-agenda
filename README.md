@@ -2,7 +2,7 @@
 
 Agenda de atendimentos, comandas, caixa e comissões do estúdio da **Fabiane** (ZION). App feito sob medida para ela pela Systekna. Não é a agenda genérica (Studio Agenda, `05. STK-CRM-AGENDA/agenda`), que é outro produto e tem outras regras.
 
-Versão atual: **v0.8.0**
+Versão atual: **v0.9.0**
 
 - No ar: [celsoalmeidalf.github.io/zion-agenda](https://celsoalmeidalf.github.io/zion-agenda/)
 - Repositório: `CelsoAlmeidaLF/zion-agenda`
@@ -79,11 +79,17 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 | Arquivo | Papel |
 |---|---|
 | `index.html` | casca da página e CSP em `<meta>` (sem script inline, `connect-src 'self'`) |
-| `app.js` | tudo do app: dados, validação de backup, regras (`/* domínio */`), telas |
+| `src/program.js` | ponto de entrada (composition root): liga as camadas e dá o boot; guarda a versão (`APP_VERSION`) |
+| `src/` | o app em arquitetura hexagonal, ES modules nativos: `domain/` (regras), `application/` (casos de uso, portas, eventos), `infrastructure/` (localStorage, WebCrypto, planilhas, PWA), `ui/` (telas e eventos) e `compat/` (ponte temporária para os testes e2e). Veja [docs/arquitetura/](docs/arquitetura/README.md) |
 | `app.css` | estilos |
 | `sw.js` | service worker: cache do shell com prefixo `zion-agenda-` (só apaga caches do próprio ZION) |
 | `fonts/` | Nunito Sans local (licença OFL) |
-| `tools/verifica-versao.mjs` | confere a versão única e o SHELL do SW |
+| `package.json` | só `"type": "module"` e o script `test:unit` (sem dependências, sem versão) |
+| `tools/verifica-versao.mjs` | confere a versão única e o SHELL do SW (todo `src/**/*.js` precisa estar nele) |
+| `tools/verifica-camadas.mjs` | confere a regra de dependência entre camadas e import circular |
+| `tools/lista-shell.mjs` | lista (ou reescreve no `sw.js`) os arquivos do SHELL |
+| `docs/` | ADR, specs e documentação de arquitetura |
+| `testes/unit/` | testes unitários (`node --test`), sem navegador |
 | `testes/` | e2e em Chrome headless (ver [testes/README.md](testes/README.md)) |
 
 **Rodar localmente:**
@@ -92,18 +98,22 @@ Os dados ficam **só neste aparelho e neste navegador**. Se o celular quebrar, f
 python3 -m http.server 8080   # na pasta do projeto; abra http://localhost:8080/
 ```
 
+O app usa ES modules: **abrir o `index.html` direto do disco (`file://`) não funciona** (o navegador bloqueia módulos nesse modo). Use sempre um servidor local, como acima.
+
 **Testes:**
 
 ```bash
-./testes/rodar.sh                 # todos (cerca de 1,5 min)
+./testes/rodar.sh                 # unitários + e2e (cerca de 8 min)
 ./testes/rodar.sh t4_sw.py        # um arquivo
+node --test testes/unit/          # só os unitários (domínio e casos de uso)
 node tools/verifica-versao.mjs    # versão única e SHELL do SW
+node tools/verifica-camadas.mjs   # regra de dependência entre camadas
 ```
 
 São necessários `python3`, `google-chrome` (ou `CHROME=/caminho`) e `pip install websockets`. As pendências conhecidas aparecem como `XFAIL`, e o significado de cada resultado está em `testes/README.md`.
 
-**Regra de versão:** a versão aparece em três lugares que precisam ser iguais: `APP_VERSION` em `app.js`, `VERSION` em `sw.js` e a linha "Versão atual" deste README. Mudou arquivo do SHELL, sobe a versão nos três e registra no `CHANGELOG.md`.
+**Regra de versão:** a versão aparece em quatro lugares que precisam ser iguais: `APP_VERSION` em `src/program.js`, `VERSION` em `sw.js`, a linha "Versão atual" deste README e a seção do `CHANGELOG.md`. Mudou arquivo do SHELL, sobe a versão nos quatro (`node tools/verifica-versao.mjs` confere). Criou ou apagou um módulo em `src/`: rode `node tools/lista-shell.mjs --escrever` para atualizar o SHELL do `sw.js`.
 
-**Publicação (`gh-pages`):** vão para o site só os arquivos do SHELL do `sw.js` (`index.html`, `app.js`, `app.css`, `manifest.webmanifest`, ícones, `fonts/`) e o próprio `sw.js`. **Não publique** `README.md`, `MANUAL.md`, `CHANGELOG.md`, `REGRAS.md`, `design-tokens.md`, `testes/` nem `tools/`. O `gh-pages` atual ainda traz `README.md` e `design-tokens.md` antigos, que devem sair na próxima publicação.
+**Publicação (`gh-pages`):** vão para o site só os arquivos do SHELL do `sw.js` (`index.html`, `app.css`, `manifest.webmanifest`, ícones, `fonts/` e todo o `src/`; `node tools/lista-shell.mjs` imprime a lista exata) e o próprio `sw.js`. **Não publique** `README.md`, `MANUAL.md`, `CHANGELOG.md`, `REGRAS.md`, `design-tokens.md`, `package.json`, `docs/`, `testes/` nem `tools/`. O `gh-pages` atual ainda traz `README.md` e `design-tokens.md` antigos, que devem sair na próxima publicação.
 
 **Segurança:** todo valor interpolado em HTML é escapado, e rotas e datas são validadas. O backup é validado por inteiro antes de ser aplicado. Limitação: o GitHub Pages não permite cabeçalhos HTTP próprios, então `frame-ancestors` não vale.

@@ -5,7 +5,7 @@ Dados no formato que a usuaria tem hoje: chave zion-agenda.v1 com db.v = 2, cria
 Confere: nada se perde, o app abre direto, o SW novo troca o cache sem apagar o de outro app, um estorno sobre fechamento ANTIGO
 funciona (inclusive com comissao ja paga), o backup exportado pela v0.2.0 importa na v0.4.0 e o da v0.3.0 e recusado pela v0.2.0.
 Variavel ZION_COMMIT_ANTIGO troca o commit de partida."""
-import asyncio, json, os, shutil, subprocess, sys, tempfile, threading
+import asyncio, json, os, re, shutil, subprocess, sys, tempfile, threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import lib as E
@@ -95,8 +95,8 @@ async def main():
         T('M2', f'SW v{E.VERSAO} instalou, apagou o cache v0.2.0 e preservou os caches de outros apps (inclusive "zion-agenda" sem versao)',
           E.CACHE_ATUAL in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
         arqs = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});return (await c.keys()).map(r=>new URL(r.url).pathname)}})()")
-        T('M2b', f'cache v{E.VERSAO} tem o shell completo (8 arquivos) e o app.js do cache e o novo (contem planejarEstorno)',
-          len(arqs) >= 8 and await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./app.js');return (await r.text()).includes('planejarEstorno')}})()"), arqs)
+        T('M2b', f'cache v{E.VERSAO} tem o shell completo (todos os arquivos do SHELL do sw.js) e a ponte do cache e a nova (contem planejarEstorno)',
+          len(arqs) >= len(re.findall(r"'\./([^']*)'", (E.APP / 'sw.js').read_text(encoding='utf-8').split('const SHELL')[1].split('];')[0])) and await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./src/legado/app-legado.js');return (await r.text()).includes('planejarEstorno')}})()"), arqs)
         raw_meio = await p.js("localStorage.getItem('zion-agenda.v1')")
         T('M3', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda esquema v2)', raw_meio == antes_raw, 'mudou')
         aberturas = 0

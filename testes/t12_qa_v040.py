@@ -1,6 +1,7 @@
 """QA independente (Thiago) da v0.4.0: criterios 1-10 conduzidos pela INTERFACE (cliques e digitacao no Chrome real), em 360 px e em desktop.
 Fixtures (profissionais, servicos, clientes) entram por JS; toda ACAO do criterio e feita clicando nos controles da tela."""
 import asyncio, json, re, sys
+from pathlib import Path
 import lib as E
 from lib import T
 PA = E.PORTA_APP
@@ -289,9 +290,9 @@ async def bateria(w):
     tudo = await p.js("document.body.innerText")
     novas = await p.js("document.querySelectorAll('[name=gorjeta],[id*=orj],[data-act*=orj]').length")
     T(W + 'C8c', 'comanda e fechamento de cliente com atendimento novo: nenhuma ocorrencia de "gorjeta"/campo de gorjeta', 'gorjeta' not in (t1 + t2).lower() and novas == 0, (novas,))
-    fonte = open('../app.js', encoding='utf-8').read()
+    fonte = ''.join(f.read_text(encoding='utf-8') + '\n' for f in sorted(Path('../src').rglob('*.js')))
     linhas = [l.strip()[:120] for l in fonte.splitlines() if re.search(r'[Gg]orjeta', l) and ('<' in l and '`' in l)]
-    T(W + 'C8d', 'nenhuma linha de template de tela em app.js oferece lancar gorjeta (so a consulta do historico)', all('lançada na época' in l or 'fech.gorjeta' in l or 'f.gorjeta' in l for l in linhas), linhas)
+    T(W + 'C8d', 'nenhuma linha de template de tela em src/**/*.js oferece lancar gorjeta (so a consulta do historico)', all('lançada na época' in l or 'fech.gorjeta' in l or 'f.gorjeta' in l for l in linhas), linhas)
 
     # ================= C9: % de comissao por servico =================
     await reset(p)
@@ -496,9 +497,9 @@ async def principal():
         await bateria(w)
         await extras(w)
     # emoji como icone: varre fontes e telas
-    fontes = ''.join(open(f'../{f}', encoding='utf-8').read() for f in ('app.js', 'index.html', 'app.css', 'sw.js'))
+    fontes = ''.join(f.read_text(encoding='utf-8') for f in sorted(Path('../src').rglob('*.js'))) + ''.join(open(f'../{f}', encoding='utf-8').read() for f in ('index.html', 'app.css', 'sw.js'))
     emo = re.findall(r'[\U0001F300-\U0001FAFF☀-➿⭐⬆✅❌]', fontes)
-    T('EMO', 'nenhum emoji nos fontes da aplicacao (app.js, index.html, app.css, sw.js)', not emo, emo[:10])
+    T('EMO', 'nenhum emoji nos fontes da aplicacao (src/**/*.js, index.html, app.css, sw.js)', not emo, emo[:10])
     sys.exit(1 if E.resumo() else 0)
 
 asyncio.run(principal())

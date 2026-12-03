@@ -106,7 +106,7 @@ async def cenario(rotulo, modo, cache_quente):
         T(f'{rotulo}-2', 'SW novo instalou e ativou sozinho; cache antigo do ZION removido; cache de outro app preservado',
           E.CACHE_ATUAL in ks and 'zion-agenda-v0.1.4' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks, ks)
         if cache_quente:
-            idx = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./index.html');const t=r?await r.text():'';return {{temAppJs:t.includes('app.js'),inline:t.includes('const KEY')}}}})()")
+            idx = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./index.html');const t=r?await r.text():'';return {{temProgramJs:t.includes('src/program.js'),inline:t.includes('const KEY')}}}})()")
             print(f'  [info] C: index.html dentro do cache {E.CACHE_ATUAL} -> {idx}', flush=True)
         raw_meio = await p.js("localStorage.getItem('studioAgenda.v1')")
         T(f'{rotulo}-3', 'ate recarregar, os dados continuam intactos (nenhuma gravacao durante a troca do SW)', raw_meio == antes_raw or 'zion-agenda.v1' in await p.js("Object.keys(localStorage)"), 'mudou durante a troca')

@@ -4,13 +4,16 @@
  * A origem celsoalmeidalf.github.io é compartilhada com outros apps: este SW só
  * mexe em caches com o prefixo "zion-agenda-" (B-05/S-06).
  * Regra de release: toda mudança em arquivo do SHELL sobe a VERSION (e APP_VERSION
- * em app.js e o README; tools/verifica-versao.mjs confere).
+ * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zion-agenda-';
-const VERSION = PREFIXO + 'v0.8.0';
+const VERSION = PREFIXO + 'v0.9.0';
 const SHELL = [
-  './', './index.html', './app.js', './app.css', './manifest.webmanifest',
-  './icon.svg', './icon-maskable.svg', './fonts/nunito-sans-latin.woff2'
+  './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
+  './fonts/nunito-sans-latin.woff2',
+  './src/compat/globais-legado.js',
+  './src/legado/app-legado.js',
+  './src/program.js'
 ];
 
 self.addEventListener('install', (e) => {

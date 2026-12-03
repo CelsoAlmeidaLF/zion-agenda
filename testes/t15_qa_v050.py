@@ -669,9 +669,10 @@ async def q_a11y(w):
     # emoji (DOM e codigo)
     com_emoji = [k for k, v in telas.items() if v['emoji']]
     T(R + 'Q102', 'nenhum emoji como icone em nenhuma das telas novas (DOM renderizado); todos os SVG sao aria-hidden', not com_emoji and all(v['svgok'] for v in telas.values()), com_emoji)
-    fonte = {a: Path(APP / a).read_text(encoding='utf-8') for a in ('app.js', 'index.html', 'app.css', 'sw.js', 'manifest.webmanifest')}
+    fonte = {a: Path(APP / a).read_text(encoding='utf-8') for a in ('index.html', 'app.css', 'sw.js', 'manifest.webmanifest')}
+    fonte['src/**/*.js'] = ''.join(f.read_text(encoding='utf-8') for f in sorted((APP / 'src').rglob('*.js')))
     achados = {a: sorted(set(re.findall(r'[\U0001F300-\U0001FAFF☀-➿⭐⭕✅❌]', t))) for a, t in fonte.items()}
-    T(R + 'Q103', 'codigo-fonte (app.js, index.html, app.css, sw.js, manifest) sem emoji nem simbolo-icone (dingbats)', not any(achados.values()), achados)
+    T(R + 'Q103', 'codigo-fonte (src/**/*.js, index.html, app.css, sw.js, manifest) sem emoji nem simbolo-icone (dingbats)', not any(achados.values()), achados)
     # contraste
     ruins = {k: v['ruins'] for k, v in telas.items() if v['ruins']}
     T(R + 'Q104', f'contraste AA (>=4,5:1) em todo texto de {len(telas)} telas novas ({w} px)', not ruins, ruins)

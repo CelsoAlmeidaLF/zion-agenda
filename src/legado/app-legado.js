@@ -1,4 +1,4 @@
-'use strict';
+// Legado da migração hexagonal (SPEC-001): o antigo app.js, carregado como módulo. Será esvaziado etapa a etapa e apagado na etapa 12.
 /* =========================================================
    ZION Agenda — MVP (HTML + PWA, sem dependências)
    Camadas: utils → store (localStorage) → domínio (regras) → views → eventos
@@ -119,7 +119,7 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.8.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+let APP_VERSION = '';               // vem do src/program.js (fonte única da versão), injetado por configurar()
 const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
@@ -3452,32 +3452,191 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 /* ---------- boot ---------- */
-load();
-/* QA-B-05: outra aba gravou -> esta recarrega (a aba parada não fica com dados velhos nem sobrescreve depois) */
-addEventListener('storage', e => {
-  if (e.storageArea !== localStorage || e.key !== KEY || e.newValue === null || locked) return;
-  if (revDe(e.newValue) === revCarregada) return;
-  recarregarDeOutraAba();
-  toast('Dados atualizados: outra aba fez uma alteração.');
-});
-addEventListener('hashchange', renderSafe);
-let lastWide = isWide(), lastHour = hourPx();
-addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
-/* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
-setInterval(() => {
-  if (bloqueado || route.name !== 'agenda' || dlg.open || locked) return;
-  if ($('#agendaScroll')?.contains(document.activeElement)) {
-    const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
-    return;
-  }
+/** Chamado pelo src/program.js depois de instalar a ponte de globais (os testes e2e esperam por `db`). */
+export function boot() {
+  load();
+  /* QA-B-05: outra aba gravou -> esta recarrega (a aba parada não fica com dados velhos nem sobrescreve depois) */
+  addEventListener('storage', e => {
+    if (e.storageArea !== localStorage || e.key !== KEY || e.newValue === null || locked) return;
+    if (revDe(e.newValue) === revCarregada) return;
+    recarregarDeOutraAba();
+    toast('Dados atualizados: outra aba fez uma alteração.');
+  });
+  addEventListener('hashchange', renderSafe);
+  let lastWide = isWide(), lastHour = hourPx();
+  addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
+  /* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
+  setInterval(() => {
+    if (bloqueado || route.name !== 'agenda' || dlg.open || locked) return;
+    if ($('#agendaScroll')?.contains(document.activeElement)) {
+      const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
+      return;
+    }
+    renderSafe();
+  }, 60000);
+  if (!locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
+  segurancaAoAbrir();
   renderSafe();
-}, 60000);
-if (!locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
-segurancaAoAbrir();
-renderSafe();
-// T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
-try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }
-if (new URLSearchParams(location.search).get('demo') === '1') {
-  history.replaceState(null, '', location.pathname + location.hash);
-  setTimeout(carregarDemo, 0);
+  // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }
+  if (new URLSearchParams(location.search).get('demo') === '1') {
+    history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(carregarDemo, 0);
+  }
 }
+
+export function configurar({appVersion}) { APP_VERSION = appVersion; }
+
+/* Ponte para os testes e2e: nome global -> [leitura, escrita?]. Instalada por src/compat/globais-legado.js. */
+export const PONTE = {
+  APP_VERSION: [() => APP_VERSION, v => { APP_VERSION = v; }],
+  ESQUEMA: [() => ESQUEMA],
+  FORMAS: [() => FORMAS],
+  ID_RE: [() => ID_RE],
+  KEY: [() => KEY],
+  MIGRACOES: [() => MIGRACOES],
+  SCHEMA: [() => SCHEMA],
+  SEGURANCA: [() => SEGURANCA],
+  SEG_FORMS: [() => SEG_FORMS],
+  SEG_PIN_ITER: [() => SEG_PIN_ITER],
+  V: [() => V],
+  act: [() => act, v => { act = v; }],
+  addCreditoCliente: [() => addCreditoCliente, v => { addCreditoCliente = v; }],
+  addDays: [() => addDays],
+  agendamentosNoBloqueio: [() => agendamentosNoBloqueio],
+  aleatorio: [() => aleatorio],
+  apagarTudoDoAparelho: [() => apagarTudoDoAparelho, v => { apagarTudoDoAparelho = v; }],
+  ativarServico: [() => ativarServico, v => { ativarServico = v; }],
+  autor: [() => autor],
+  b64d: [() => b64d],
+  b64e: [() => b64e],
+  backupAutomatico: [() => backupAutomatico, v => { backupAutomatico = v; }],
+  baixar: [() => baixar, v => { baixar = v; }],
+  bioCriar: [() => bioCriar, v => { bioCriar = v; }],
+  bioVerificar: [() => bioVerificar, v => { bioVerificar = v; }],
+  blocoBloqueioHTML: [() => blocoBloqueioHTML, v => { blocoBloqueioHTML = v; }],
+  bloqueado: [() => bloqueado, v => { bloqueado = v; }],
+  bloquear: [() => bloquear, v => { bloquear = v; }],
+  byId: [() => byId],
+  closeDlg: [() => closeDlg],
+  comandaItens: [() => comandaItens],
+  comecarVazio: [() => comecarVazio, v => { comecarVazio = v; }],
+  comissaoDoPeriodo: [() => comissaoDoPeriodo],
+  comissaoEstorno: [() => comissaoEstorno, v => { comissaoEstorno = v; }],
+  conflito: [() => conflito, v => { conflito = v; }],
+  criarAgendamento: [() => criarAgendamento, v => { criarAgendamento = v; }],
+  dateObj: [() => dateObj],
+  dayLabel: [() => dayLabel, v => { dayLabel = v; }],
+  db: [() => db, v => { db = v; }],
+  deferredPrompt: [() => deferredPrompt, v => { deferredPrompt = v; }],
+  derivarBits: [() => derivarBits, v => { derivarBits = v; }],
+  dlg: [() => dlg],
+  dlgAgendamento: [() => dlgAgendamento, v => { dlgAgendamento = v; }],
+  dlgCliente: [() => dlgCliente, v => { dlgCliente = v; }],
+  dlgConfig: [() => dlgConfig, v => { dlgConfig = v; }],
+  dlgEstorno: [() => dlgEstorno, v => { dlgEstorno = v; }],
+  dlgInativar: [() => dlgInativar, v => { dlgInativar = v; }],
+  dlgMov: [() => dlgMov, v => { dlgMov = v; }],
+  dlgProf: [() => dlgProf, v => { dlgProf = v; }],
+  dlgServ: [() => dlgServ, v => { dlgServ = v; }],
+  dlgStatus: [() => dlgStatus, v => { dlgStatus = v; }],
+  dlgValor: [() => dlgValor, v => { dlgValor = v; }],
+  editarAgendamento: [() => editarAgendamento, v => { editarAgendamento = v; }],
+  emptyDb: [() => emptyDb, v => { emptyDb = v; }],
+  esc: [() => esc],
+  estCalc: [() => estCalc, v => { estCalc = v; }],
+  estornar: [() => estornar, v => { estornar = v; }],
+  excluirServico: [() => excluirServico, v => { excluirServico = v; }],
+  exportPendente: [() => exportPendente, v => { exportPendente = v; }],
+  exportar: [() => exportar, v => { exportar = v; }],
+  exportarBackupAutomatico: [() => exportarBackupAutomatico, v => { exportarBackupAutomatico = v; }],
+  falha: [() => falha],
+  fechForm: [() => fechForm, v => { fechForm = v; }],
+  fechar: [() => fechar, v => { fechar = v; }],
+  filtroProfs: [() => filtroProfs, v => { filtroProfs = v; }],
+  formaNome: [() => formaNome],
+  fromC: [() => fromC],
+  futurosAbertosDoProf: [() => futurosAbertosDoProf],
+  gravarMeta: [() => gravarMeta, v => { gravarMeta = v; }],
+  horarioPadrao: [() => horarioPadrao],
+  hourPx: [() => hourPx],
+  iguais: [() => iguais],
+  inativarProfissional: [() => inativarProfissional, v => { inativarProfissional = v; }],
+  iniciosDoDia: [() => iniciosDoDia, v => { iniciosDoDia = v; }],
+  invalido: [() => invalido],
+  janelaDoDia: [() => janelaDoDia, v => { janelaDoDia = v; }],
+  lembreteAdiado: [() => lembreteAdiado, v => { lembreteAdiado = v; }],
+  lerArquivoPlanilha: [() => lerArquivoPlanilha, v => { lerArquivoPlanilha = v; }],
+  lerMeta: [() => lerMeta, v => { lerMeta = v; }],
+  limparSeguranca: [() => limparSeguranca, v => { limparSeguranca = v; }],
+  locked: [() => locked, v => { locked = v; }],
+  migrar: [() => migrar, v => { migrar = v; }],
+  mudarStatus: [() => mudarStatus, v => { mudarStatus = v; }],
+  nowMin: [() => nowMin],
+  openDlg: [() => openDlg, v => { openDlg = v; }],
+  optionsServ: [() => optionsServ, v => { optionsServ = v; }],
+  pagarComissoes: [() => pagarComissoes, v => { pagarComissoes = v; }],
+  parseMoney: [() => parseMoney, v => { parseMoney = v; }],
+  pctEfetivo: [() => pctEfetivo],
+  periodoComissao: [() => periodoComissao, v => { periodoComissao = v; }],
+  persistente: [() => persistente, v => { persistente = v; }],
+  pill: [() => pill],
+  pinEmConferencia: [() => pinEmConferencia, v => { pinEmConferencia = v; }],
+  planTipoAtivo: [() => planTipoAtivo, v => { planTipoAtivo = v; }],
+  planejarEstorno: [() => planejarEstorno, v => { planejarEstorno = v; }],
+  profsAgenda: [() => profsAgenda],
+  reativarProfissional: [() => reativarProfissional, v => { reativarProfissional = v; }],
+  receberPendente: [() => receberPendente, v => { receberPendente = v; }],
+  removerBloqueio: [() => removerBloqueio, v => { removerBloqueio = v; }],
+  removerRegraComissao: [() => removerRegraComissao, v => { removerRegraComissao = v; }],
+  render: [() => render, v => { render = v; }],
+  renderAlertas: [() => renderAlertas, v => { renderAlertas = v; }],
+  renderSafe: [() => renderSafe, v => { renderSafe = v; }],
+  restaurar: [() => restaurar, v => { restaurar = v; }],
+  resumoCaixa: [() => resumoCaixa, v => { resumoCaixa = v; }],
+  revCarregada: [() => revCarregada, v => { revCarregada = v; }],
+  revDe: [() => revDe, v => { revDe = v; }],
+  route: [() => route, v => { route = v; }],
+  saldoCliente: [() => saldoCliente],
+  saldoEstornavel: [() => saldoEstornavel],
+  saldoProf: [() => saldoProf],
+  salvarBloqueio: [() => salvarBloqueio, v => { salvarBloqueio = v; }],
+  salvarHorario: [() => salvarHorario, v => { salvarHorario = v; }],
+  salvarLembreteBackup: [() => salvarLembreteBackup, v => { salvarLembreteBackup = v; }],
+  salvarPeriodoComissao: [() => salvarPeriodoComissao, v => { salvarPeriodoComissao = v; }],
+  salvarRegraComissao: [() => salvarRegraComissao, v => { salvarRegraComissao = v; }],
+  salvarServico: [() => salvarServico, v => { salvarServico = v; }],
+  save: [() => save, v => { save = v; }],
+  saveFailed: [() => saveFailed, v => { saveFailed = v; }],
+  seed: [() => seed, v => { seed = v; }],
+  segBioLock: [() => segBioLock, v => { segBioLock = v; }],
+  segBloquear: [() => segBloquear, v => { segBloquear = v; }],
+  segChecar: [() => segChecar, v => { segChecar = v; }],
+  segConferirPin: [() => segConferirPin, v => { segConferirPin = v; }],
+  segEsperaMs: [() => segEsperaMs],
+  segGravar: [() => segGravar, v => { segGravar = v; }],
+  segLer: [() => segLer, v => { segLer = v; }],
+  segLiberar: [() => segLiberar, v => { segLiberar = v; }],
+  segMem: [() => segMem],
+  segNovo: [() => segNovo],
+  segurancaAoAbrir: [() => segurancaAoAbrir, v => { segurancaAoAbrir = v; }],
+  segurancaAtiva: [() => segurancaAtiva],
+  segurancaConfigurar: [() => segurancaConfigurar, v => { segurancaConfigurar = v; }],
+  segurancaDesativar: [() => segurancaDesativar, v => { segurancaDesativar = v; }],
+  segurancaPadrao: [() => segurancaPadrao, v => { segurancaPadrao = v; }],
+  senhaBackupLigada: [() => senhaBackupLigada],
+  serializarBackup: [() => serializarBackup],
+  servicosDoProf: [() => servicosDoProf],
+  somaC: [() => somaC],
+  textoDoBackup: [() => textoDoBackup, v => { textoDoBackup = v; }],
+  toC: [() => toC],
+  toast: [() => toast, v => { toast = v; }],
+  today: [() => today],
+  tx: [() => tx, v => { tx = v; }],
+  uid: [() => uid],
+  ultimaAtividade: [() => ultimaAtividade, v => { ultimaAtividade = v; }],
+  validarBloqueio: [() => validarBloqueio, v => { validarBloqueio = v; }],
+  validarDb: [() => validarDb, v => { validarDb = v; }],
+  validarDisponibilidade: [() => validarDisponibilidade, v => { validarDisponibilidade = v; }],
+  validarEnvelope: [() => validarEnvelope, v => { validarEnvelope = v; }],
+};

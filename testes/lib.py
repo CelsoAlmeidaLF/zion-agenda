@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 AQUI = Path(__file__).resolve().parent
 APP = Path(os.environ.get('ZION_APP') or AQUI.parent)
-VERSAO = re.search(r"const APP_VERSION = '([\d.]+)'", (APP / 'app.js').read_text(encoding='utf-8')).group(1)
+VERSAO = re.search(r"const APP_VERSION = '([\d.]+)'", (APP / 'src' / 'program.js').read_text(encoding='utf-8')).group(1)
 CACHE_ATUAL = f'zion-agenda-v{VERSAO}'
 PORTA_APP = int(os.environ.get('ZION_PORTA_APP') or 0)
 PORTA_CDP = int(os.environ.get('ZION_PORTA_CDP') or 0)
