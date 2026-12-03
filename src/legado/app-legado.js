@@ -4,29 +4,35 @@
    Camadas: utils → store (localStorage) → domínio (regras) → views → eventos
    ========================================================= */
 
+/* ===== Etapa 2 da SPEC-001: value objects e catálogos vivem em src/domain; os nomes antigos continuam como atalhos até a etapa 12 ===== */
+import {ErroDeDominio} from '../domain/compartilhado/erros.js';
+import {Dinheiro, LIMITE_DINHEIRO, LIMITE_PRECO, MSG_LIMITE} from '../domain/compartilhado/dinheiro.js';
+import {DataISO} from '../domain/compartilhado/data-iso.js';
+import {Hora, pad} from '../domain/compartilhado/hora.js';
+import {Telefone} from '../domain/compartilhado/telefone.js';
+import {Percentual} from '../domain/compartilhado/percentual.js';
+import {iniciais, normalizarTexto, normalizarCabecalho} from '../domain/compartilhado/texto.js';
+import {STATUS_NOMES, STATUS_MANUAIS, FORMAS, formaValida, PASSOS_GRADE, PERIODOS_COMISSAO, LEMBRETE_OPCOES, LEMBRETE_PADRAO, NOME_DIA, DIAS_ORDEM, MOTIVO_BLOQUEIO_PADRAO} from '../domain/catalogos.js';
+import {RelogioSistema} from '../infrastructure/navegador/relogio-sistema.adapter.js';
+import {GeradorIdCripto} from '../infrastructure/navegador/gerador-id-cripto.adapter.js';
+const relogio = new RelogioSistema(), ids = new GeradorIdCripto();
+const brl = Dinheiro.formatar, toC = Dinheiro.paraCentavos, fromC = Dinheiro.deCentavos, somaC = Dinheiro.somarCentavos, rateio = Dinheiro.rateio, rateio2 = Dinheiro.rateioAcumulado, parseMoney = Dinheiro.interpretar;
+const iso = DataISO.deDate, isDate = DataISO.ehValida, DATE_RE = DataISO.RE, addDays = DataISO.somarDias, dateObj = DataISO.paraDate;
+const today = () => relogio.hoje(), cleanDate = s => DataISO.limpar(s, today());
+const hhmm = Hora.formatar, toMin = Hora.paraMinutos, HORA_RE = Hora.RE, nowMin = () => relogio.agoraMin(), nowHHMM = () => relogio.agoraHHMM();
+const TEL_RE = Telefone.RE, maskTel = Telefone.mascarar, normalizarCelularImport = Telefone.normalizarImportado;
+const parsePct = Percentual.interpretar, initials = iniciais, normTxt = normalizarTexto, normCab = normalizarCabecalho;
+const uid = () => ids.novo();
+const falha = (msg, campo) => new ErroDeDominio(msg, {campo});
+const STATUS = Object.fromEntries(Object.entries(STATUS_NOMES).map(([k, nome]) => [k, {nome, cor: `var(--status-${k === 'pendente' ? 'flag' : k})`}])); // as cores são de tela (vão para ui/shell/formatadores.js)
+
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
-const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 // Dinheiro: todo cálculo é feito em CENTAVOS INTEIROS (sem somar float); o armazenamento segue em reais com 2 casas.
-const toC = v => Math.round(v * 100 + 1e-9 * Math.sign(v));
-const fromC = c => c / 100;
-const somaC = (arr, f) => arr.reduce((s, x) => s + toC(f(x)), 0);
-const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const today = () => iso(new Date());
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = s => { if (typeof s !== 'string' || !DATE_RE.test(s)) return false; const [y, m, d] = s.split('-').map(Number); const o = new Date(y, m - 1, d); return o.getFullYear() === y && o.getMonth() === m - 1 && o.getDate() === d; };
-const cleanDate = s => (isDate(s) ? s : today());
 const hex = c => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
-const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
-const hhmm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
-const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-const nowHHMM = () => hhmm(nowMin());
 const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const DIA = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
-const dateObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 function dayLabel(s, withYear = false) {
   const d = dateObj(s), t = today();
   const base = `${d.getDate()} ${MES[d.getMonth()]}` + (withYear ? ` ${d.getFullYear()}` : '');
@@ -36,41 +42,7 @@ function dayLabel(s, withYear = false) {
   return {strong: DIA[d.getDay()], rest: base};
 }
 const dayText = (s, y) => { const l = dayLabel(s, y); return `${l.strong}, ${l.rest}`; };
-const initials = n => { const p = n.trim().split(/\s+/); return p.length > 1 ? (p[0][0] + p[1][0]).toUpperCase() : p[0].slice(0, 2).replace(/^./, c => c.toUpperCase()); };
-const uid = () => {
-  if (globalThis.crypto?.getRandomValues) {
-    const b = crypto.getRandomValues(new Uint8Array(9));
-    let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
-};
-const TEL_RE = /^\(\d{2}\) 9?\d{4}-\d{4}$/;
-function maskTel(v) {
-  const d = v.replace(/\D/g, '').slice(0, 11);
-  if (d.length <= 2) return d ? `(${d}` : '';
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
-}
-const formaValida = k => typeof k === 'string' && Object.hasOwn(FORMAS, k);
 const formaNome = k => esc(formaValida(k) ? FORMAS[k].nome : '');
-/* Valor digitado -> número em reais (2 casas). Vazio vale 0; texto fora do formato vale NaN (nunca adivinha).
-   Aceita: "1.234,56", "1234,56", "73,5" (vírgula decimal, ponto só como milhar em grupos de 3), "1.234" (milhar completo)
-   e um único ponto decimal sem vírgula com 1 ou 2 casas ("73.5", "73.50"). Sinal "-" e prefixo "R$" são tolerados. */
-const LIMITE_DINHEIRO = 1e9; // mesmo teto do validador (DIN, estorno, caixaInicial): o que passa daqui não pode ser gravado
-const MSG_LIMITE = 'Valor inválido: use um valor de até R$ 1.000.000.000,00.';
-function parseMoney(v) {
-  const s = String(v ?? '').trim().replace(/^(-?)\s*R\$\s*/i, '$1');
-  if (s === '') return 0;
-  let n;
-  if (/^-?(\d{1,3}(\.\d{3})+|\d*),\d+$/.test(s)) n = s.replace(/\./g, '').replace(',', '.');
-  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) n = s.replace(/\./g, '');
-  else if (/^-?(\d+|\d*\.\d{1,2})$/.test(s)) n = s;
-  else return NaN;
-  n = Number(n);
-  return isFinite(n) && Math.abs(n) <= LIMITE_DINHEIRO ? fromC(toC(n)) : NaN; // acima do limite do validador = inválido (QA-B-07)
-}
 const ICON = {
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
   prev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
@@ -99,24 +71,6 @@ const ICON = {
 };
 
 /* ---------- constantes de domínio ---------- */
-const STATUS = {
-  marcado:    {nome: 'Marcado',    cor: 'var(--status-marcado)'},
-  confirmado: {nome: 'Confirmado', cor: 'var(--status-confirmado)'},
-  espera:     {nome: 'Em espera',  cor: 'var(--status-espera)'},
-  iniciado:   {nome: 'Iniciado',   cor: 'var(--status-iniciado)'},
-  atrasado:   {nome: 'Atrasado',   cor: 'var(--status-atrasado)'},
-  cancelado:  {nome: 'Cancelado',  cor: 'var(--status-cancelado)'},
-  pago:       {nome: 'Pago',       cor: 'var(--status-pago)'},
-  pendente:   {nome: 'Fechado (pendente)', cor: 'var(--status-flag)'}
-};
-const STATUS_MANUAIS = ['marcado', 'confirmado', 'espera', 'iniciado', 'atrasado', 'cancelado'];
-const FORMAS = {
-  pix: {nome: 'Pix', sub: 'QR code / chave CNPJ'},
-  dinheiro: {nome: 'Dinheiro', sub: 'Espécie no caixa'},
-  credito: {nome: 'Crédito', sub: 'Maquininha'},
-  debito: {nome: 'Débito', sub: 'Maquininha'},
-  conta: {nome: 'Crédito do cliente', sub: 'Saldo da conta corrente'}
-};
 
 /* ---------- store ---------- */
 let APP_VERSION = '';               // vem do src/program.js (fonte única da versão), injetado por configurar()
@@ -134,15 +88,10 @@ let locked = null;       // {motivo, raw, erro, resgate}: leitura falhou, grava�
 let saveFailed = false;  // última gravação falhou (B-06)
 let oldPendente = false; // chave antiga ainda a remover
 let lembreteAdiado = false;
-/* v0.5.0: frequência do lembrete de backup, em dias (0 = desligado). O padrão (7) é o comportamento das versões anteriores. */
-const LEMBRETE_OPCOES = [0, 7, 15, 30];
-const LEMBRETE_PADRAO = 7;
 
 /* RN-11: horário de funcionamento. dias[0] = domingo ... dias[6] = sábado (Date.getDay). Faixas em minutos desde 00:00, [início, fim).
    Cada dia: aberto, entrada, almoço opcional [início, fim] e saída (fechamento), em minutos desde 00:00. Faixas atendíveis: entrada–almoço e almoço–saída.
    O padrão é o comportamento da v0.3.0: 08:00-20:00 todos os dias, sem almoço, grade de 15 min. */
-const PASSOS_GRADE = [15, 30, 60];
-const PERIODOS_COMISSAO = {semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal'};
 const horarioPadrao = () => ({passo: 15, dias: Array.from({length: 7}, () => ({aberto: true, entrada: 8 * 60, almoco: null, saida: 20 * 60}))});
 function emptyDb() {
   return {v: SCHEMA, seq: 0, config: {estabelecimento: 'ZION', usuario: '', horario: horarioPadrao(), comissaoPeriodo: 'mensal', lembreteBackupDias: LEMBRETE_PADRAO, seguranca: segurancaPadrao()}, profissionais: [], servicos: [], clientes: [], agendamentos: [], bloqueios: [], fechamentos: [], movimentos: [], contaCliente: [], comissoes: [], regrasComissao: [], caixaInicial: {}};
@@ -151,7 +100,6 @@ function emptyDb() {
 /* ---------- validação e migração dos dados (S-02, S-04, B-03, B-13) ---------- */
 class DadosInvalidos extends Error {}
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const COR_RE = /^#[0-9a-fA-F]{6}$/;
 const CHAVES_PROIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const V = {
@@ -394,8 +342,6 @@ const byId = (col, id) => db[col].find(x => x.id === id);
 const autor = () => db.config.usuario || db.config.estabelecimento || 'ZION';
 
 /* ---------- domínio / regras de negócio ---------- */
-const NOME_DIA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-const MOTIVO_BLOQUEIO_PADRAO = 'Ausência';
 const nomeDe = x => byId('clientes', x.clienteId)?.nome ?? ''; // nome do cliente do agendamento ou do fechamento
 
 // RN-11: horário de funcionamento por dia da semana (aberto/fechado, uma ou mais faixas) e intervalo da grade
@@ -903,7 +849,6 @@ function criarAgendamento(dados) {
   db.agendamentos.push(ag);
   return ag;
 }
-const LIMITE_PRECO = 1e6; // teto do preço de serviço e de agendamento (o validador recusa acima disso)
 /* RN-19..22: editar/remarcar um agendamento ainda aberto. `dados`: {data, inicio, profId, servicoId, preco} (o que faltar fica como está).
    Duração e preço ficam congelados; só mudam se trocar o serviço (preço/duração do novo) ou se editar o preço. */
 function editarAgendamento(id, dados) {
@@ -1035,8 +980,6 @@ function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora =
   else db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: dataFech, hora, desc: `Fechamento pendente nº ${numero}`, por: autor(), valor: -total, forma: null});
   return f;
 }
-// n / d arredondado (meio para cima), n >= 0 e d > 0, ambos BigInt
-const rateio2 = (n, d) => Number((2n * n + d) / (2n * d));
 function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
   if (toC(f.total) <= 0) return;
   if (forma === 'conta') {
@@ -1092,8 +1035,6 @@ function pagarComissoes(pid, forma, valor = null, obs = '') {
 const estornadoC = f => somaC(f.estornos || [], e => e.valor);
 const saldoEstornavel = f => fromC(toC(f.total) - estornadoC(f));
 const refEstorno = f => `Estorno do fechamento nº ${f.numero}`;
-// a * b / c arredondado, sem estourar o limite do float (BigInt); a, b >= 0 e c > 0
-const rateio = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) / (2n * BigInt(c)));
 /* Só valida (não grava): serve ao diálogo, para conferir ANTES da confirmação final, e ao estornar(). */
 /* RN-10: comissão de cada profissional neste fechamento e a devolução SUGERIDA para um estorno de `vC` centavos (o estorno já somado ao que
    foi estornado antes): proporcional ao estornado acumulado, com arredondamento acumulado por profissional; no estorno que zera o fechamento,
@@ -1889,7 +1830,6 @@ const closeDlg = () => { if (dlg.open) { dlg.close(); limparDlg(); } };
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
 /* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
-const falha = (msg, campo) => Object.assign(new Error(msg), {campo});
 const dlgErr = (m, campo) => {
   const e = dlg.querySelector('.err'); if (!e) return;
   dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.dataset.desc ? x.setAttribute('aria-describedby', x.dataset.desc) : x.removeAttribute('aria-describedby'); });
@@ -1994,7 +1934,6 @@ const listaAgs = l => `<ul>${l.map(a => `<li>${hhmm(a.inicio)} ${esc(nomeDe(a))}
 
 /* RN-11: horário de funcionamento (editável) */
 let hzEdit = null;
-const DIAS_ORDEM = [1, 2, 3, 4, 5, 6, 0]; // segunda a domingo na tela
 const hzHora = m => (Number.isInteger(m) ? hhmm(m) : '');
 const hzCampo = (id, rotulo, dia, k, m) => `<div class="hz-campo"><label for="${id}">${rotulo}</label><input id="${id}" type="time" step="${hzEdit.passo * 60}" value="${esc(hzHora(m))}" data-hz="${k}" data-dia="${dia}"></div>`;
 function hzCorpo() {
@@ -2173,7 +2112,6 @@ function dlgServ(id) {
 }
 
 /* RN-32: regra de comissão profissional x serviço */
-const parsePct = v => { const t = String(v ?? '').trim().replace(/%$/, '').trim().replace(',', '.'); return /^\d{1,3}(\.\d{1,2})?$/.test(t) && Number(t) <= 100 ? Number(t) : NaN; };
 function dlgRegra({profId, id = null}) {
   const p = byId('profissionais', profId), r = id ? byId('regrasComissao', id) : null;
   if (!p || (id && !r)) { toast('Regra não encontrada.'); return; }
@@ -2742,8 +2680,6 @@ const desneutralizarCelula = s => {
   const v = String(s ?? '');
   return v.length >= 2 && v[0] === "'" && FORMULA_RE.test(v.slice(1)) ? v.slice(1) : v;
 };
-const normCab = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const normTxt = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 const escXml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
 
 /* CSV (RFC-4180, O(n), separador ';' padrão Excel PT-BR, aceita ';' ou ',' na leitura) */
@@ -2985,13 +2921,6 @@ function baixarModeloCsv(tipo) {
 }
 
 /* Regras de domínio da importação em massa */
-function normalizarCelularImport(raw) {
-  let d = String(raw ?? '').replace(/\D/g, '');
-  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
-  if (d.length < 10 || d.length > 11) return null;
-  const fmt = maskTel(d);
-  return TEL_RE.test(fmt) ? {tel: fmt, dig: d} : null;
-}
 function parseBoolPlan(v, padrao = true) {
   const s = normTxt(v);
   if (!s) return padrao;
@@ -3576,7 +3505,7 @@ export const PONTE = {
   openDlg: [() => openDlg, v => { openDlg = v; }],
   optionsServ: [() => optionsServ, v => { optionsServ = v; }],
   pagarComissoes: [() => pagarComissoes, v => { pagarComissoes = v; }],
-  parseMoney: [() => parseMoney, v => { parseMoney = v; }],
+  parseMoney: [() => parseMoney],
   pctEfetivo: [() => pctEfetivo],
   periodoComissao: [() => periodoComissao, v => { periodoComissao = v; }],
   persistente: [() => persistente, v => { persistente = v; }],
