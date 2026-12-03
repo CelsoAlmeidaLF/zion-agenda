@@ -16,6 +16,7 @@ export const V = {
   txt: max => v => typeof v === 'string' && v.length <= max,
   data: DataISO.ehValida,
   dataOuVazia: v => v === '' || DataISO.ehValida(v),
+  aniversarioOuVazio: v => v === '' || DataISO.ehAniversarioValido(v),
   hora: v => typeof v === 'string' && Hora.RE.test(v),
   cor: v => typeof v === 'string' && COR_RE.test(v),
   bool: v => typeof v === 'boolean',

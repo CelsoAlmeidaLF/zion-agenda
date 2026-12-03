@@ -3,6 +3,40 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.11.0] — 2026-12-03
+
+### Adicionado (`feat`)
+- **Lista de clientes:** botão de **WhatsApp** (abre conversa direta via `wa.me/55…`) e botão de **excluir** em cada cliente. A exclusão também está no diálogo de edição. Clientes com agendamentos, fechamentos ou conta corrente não podem ser excluídos (integridade do histórico).
+- **Aniversário do cliente:** novo campo opcional (`dd/mm` ou `dd/mm/aaaa`, com máscara) no cadastro, edição, lista e ficha. A importação por planilha/vCard/Google Contatos grava o aniversário no campo próprio.
+- **Profissional:** novos campos opcionais de **celular** (com atalho de WhatsApp na ficha) e **aniversário**.
+- Esquema v5 estendido de forma retrocompatível (`clientes.aniversario`, `profissionais.tel`, `profissionais.aniversario` com padrão vazio): backups antigos continuam abrindo.
+
+## [0.10.2] — 2026-12-03
+
+### Corrigido (`fix`)
+- **Contact Picker no PWA e UX do diálogo de fallback (`dlgGuiaContatosCelular`):**
+  - `importarContatosDoCelular()` passa a invocar `navigator.contacts.select` de forma estritamente síncrona antes de qualquer mutação de DOM (sem fechar/destruir o botão clicado antes da chamada).
+  - Removida a mensagem técnica em inglês (`TypeError: Unable to open a contact selector`) da interface do usuário, substituída por `classificarErroSeletorContatos` em Português claro + botão **Tentar novamente** dentro do aviso.
+  - Botão primário do rodapé ajustado para **Escolher arquivo** (linha única alinhada a **Cancelar**, sem quebra em 3 linhas no celular).
+
+## [0.10.1] — 2026-12-03
+
+### Corrigido (`fix`)
+- **Contact Picker no PWA (`Escolher contatos do celular`) e transição entre diálogos:**
+  - `openDlg()` agora verifica `if (!dlg.open) dlg.showModal()`, eliminando `InvalidStateError` ao substituir um diálogo já aberto (ex.: menu **Importar clientes** → **Prévia de importação** ou **Guia de contatos**).
+  - `importarContatosDoCelular()` fecha o diálogo de menu de forma síncrona antes de chamar `navigator.contacts.select`, adiciona trava anti-duplo-toque e abre automaticamente o diálogo guiado com o diagnóstico real + atalho para `.vcf`/`.csv` caso o PWA/Android bloqueie o seletor nativo.
+  - `contatos-celular.adapter.js` verifica `'ContactsManager' in window` e deixa de silenciar `NotAllowedError` (tratando apenas `[]` e `AbortError` como cancelamento do usuário).
+  - `#planIn` fecha o modal antes de exibir `toast` em caso de erro de leitura de arquivo (evitando toast oculto atrás do `::backdrop` do `<dialog>`).
+
+## [0.10.0] — 2026-12-03
+
+### Adicionado (`feat`)
+- **Importação nativa de contatos do celular sem depender do app ZION Clientes (`TASK-165`):** três formas 100% offline/client-side disponíveis diretamente na aba **Clientes** (`Importar`) e em **Configurações > Importar em massa**:
+  1. **Contact Picker API (`navigator.contacts.select`):** seleciona contatos direto da agenda nativa no Chrome/Android, com diálogo guiado de fallback quando o navegador não oferece suporte (iPhone/Safari/desktop).
+  2. **Arquivo vCard (`.vcf` 2.1 / 3.0 / 4.0):** parser puro no domínio (`src/domain/clientes/contatos-externos.js`) com suporte a desdobramento de linhas, `ENCODING=QUOTED-PRINTABLE` UTF-8, `FN`/`N`/`ORG`, priorização de celular BR de 11 dígitos, `BDAY` e `NOTE`.
+  3. **CSV do Google Contatos (PT-BR e EN):** detecção automática e conversão de colunas (`First Name`/`Last Name`/`Nome`/`Sobrenome`, `Phone N - Value`/`Telefone N - Valor`, separador ` ::: `, `Birthday`/`Aniversário`, `Notes`/`Observações`) mantendo CSVs padrão do ZION Agenda intactos.
+- **Testes unitários:** nova suíte `testes/unit/domain/clientes/contatos-externos.test.js` cobrindo vCard, Google Contatos CSV e Contact Picker API.
+
 ## [0.9.0] — não publicado
 
 ### Alterado (`refactor`)

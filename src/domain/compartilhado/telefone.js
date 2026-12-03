@@ -25,4 +25,12 @@ export class Telefone {
     const fmt = Telefone.mascarar(d);
     return Telefone.RE.test(fmt) ? { tel: fmt, dig: d } : null;
   }
+
+  /** Link oficial wa.me com DDI 55 para abrir conversa direta no WhatsApp. Devolve '' se o número for inválido. */
+  static linkWhatsApp(raw) {
+    let d = Telefone.digitos(raw);
+    if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+    if (d.length < 10 || d.length > 11) return '';
+    return `https://wa.me/55${d}`;
+  }
 }
