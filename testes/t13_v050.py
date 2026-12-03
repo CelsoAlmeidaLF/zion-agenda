@@ -141,7 +141,7 @@ async def bloco_ui(w, rotulo):
     # ---- 4. Sobre (limpo: apenas descricao e versao)
     r = await p.js("({v:document.querySelector('#sobreVersao').textContent,sec:document.querySelector('#cfgSobre').textContent,nov:!!document.querySelector('#cfgSobre [data-act=novidades]'),lic:!!document.querySelector('#cfgSobre [data-act=licenca-fonte]')})")
     T(f'{R}-O01', 'Sobre limpo: apenas nome, versao (= APP_VERSION) e descricao, sem botoes Novidades/Licenca nem textos extras',
-      r['v'] == await p.js("APP_VERSION") == '0.5.0' and 'Agenda de atendimentos' in r['sec'] and not r['nov'] and not r['lic'] and 'Systekna' not in r['sec'], r)
+      r['v'] == await p.js("APP_VERSION") == E.VERSAO and 'Agenda de atendimentos' in r['sec'] and not r['nov'] and not r['lic'] and 'Systekna' not in r['sec'], r)
     # ---- 5. Privacidade e Seguranca
     r = await p.js("document.querySelector('#cfgPrivacidade').textContent")
     T(f'{R}-P01', 'Privacidade limpa: sem textos explicativos longos, mostra Armazenamento, PIN, Backup com senha e Apagar', 'Armazenamento:' in r and 'Bloqueio do app com PIN' in r and 'Backup com senha' in r and 'neste aparelho e neste navegador' not in r, r[:200])
@@ -261,7 +261,7 @@ async def migracao():
     await p.js(SETUP)
     # ---- esquema
     r = await p.js("({v:SCHEMA,e:emptyDb().v,l:emptyDb().config.lembreteBackupDias,s:JSON.stringify(emptyDb().config.seguranca),ver:APP_VERSION})")
-    T('M01', 'esquema 5, versao 0.5.0; base nova com lembrete 7 e seguranca desligada', r == {'v': 5, 'e': 5, 'l': 7, 's': '{"ativo":false}', 'ver': '0.5.0'}, r)
+    T('M01', 'esquema 5, versao 0.5.0; base nova com lembrete 7 e seguranca desligada', r == {'v': 5, 'e': 5, 'l': 7, 's': '{"ativo":false}', 'ver': E.VERSAO}, r)
     r = await p.js(f"(()=>{{const o={V4};const x=validarDb(o);return {{v:x.v,l:x.config.lembreteBackupDias,s:JSON.stringify(x.config.seguranca),cli:x.clientes.length,hor:x.config.horario.passo,per:x.config.comissaoPeriodo}}}})()")
     T('M02', 'backup v4 (0.4.0) valida e migra: v5, lembrete 7, seguranca desligada, dados e horario preservados', r == {'v': 5, 'l': 7, 's': '{"ativo":false}', 'cli': 1, 'hor': 15, 'per': 'mensal'}, r)
     r = await p.js(f"(()=>{{const o={V4};o.config.lembreteBackupDias=15;o.config.seguranca={{ativo:false}};const x=validarDb(o);return x.config.lembreteBackupDias}})()")
