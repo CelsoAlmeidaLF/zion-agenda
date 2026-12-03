@@ -21,3 +21,6 @@ export class ErroNaoImplementado extends Error {
     this.name = 'ErroNaoImplementado';
   }
 }
+
+/** Atalho para a regra violada de um campo da tela (legado: falha). */
+export const falha = (mensagem, campo) => new ErroDeDominio(mensagem, { campo });

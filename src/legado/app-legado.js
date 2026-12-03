@@ -57,6 +57,22 @@ bus.on(EVENTOS.ESTADO_GRAVADO, () => renderAlertas());
 bus.on(EVENTOS.ESTADO_GRAVACAO_FALHOU, () => renderAlertas());
 bus.on(EVENTOS.ESTADO_ALTERADO_EM_OUTRA_ABA, ev => { if ($('#view')) renderSafe(); renderAlertas(); toast(ev.dados.mensagem); });
 new SincronizacaoAbas({janela: window, storage: () => localStorage, unidadeDeTrabalho: uow}).iniciar();
+/* ===== Etapa 5 da SPEC-001: regras da agenda vivem em src/domain/agenda ===== */
+import {HorarioFuncionamento} from '../domain/agenda/horario-funcionamento.js';
+import {PoliticaDeConflito} from '../domain/agenda/politica-de-conflito.js';
+import {AgendaService} from '../domain/agenda/agenda.service.js';
+import {validarDisponibilidade as validarDisp, folgaFixa, almocoFixo} from '../domain/agenda/disponibilidade.js';
+const horario = new HorarioFuncionamento(estado), conflitos = new PoliticaDeConflito({estado, horario, consulta});
+const agenda = new AgendaService({estado, ids, horario, conflitos, consulta, relogio});
+const passoGrade = () => horario.passo(), faixasDoDia = data => horario.faixasDoDia(data), fmtFaixas = HorarioFuncionamento.formatarFaixas, foraDoHorario = (data, ini, fim) => horario.foraDoHorario(data, ini, fim);
+const janelaDoDia = data => horario.janelaDoDia(data, estado.db.agendamentos.filter(a => a.data === data), estado.db.bloqueios.filter(b => b.data === data));
+const iniciosDoDia = data => horario.iniciosDoDia(data), horasDaGrade = () => horario.horasDaGrade(), almocoDoEstudio = () => horario.almocoDoEstudio();
+const salvarHorario = h => { estado.db.config.horario = HorarioFuncionamento.validarEdicao(h); return estado.db.config.horario; }; // vira ConfiguracaoService.salvarHorario na etapa 7
+const validarDisponibilidade = (dados, atual = null) => validarDisp(dados, atual, horario.passo());
+const conflito = (ag, ignoreId) => conflitos.verificar(ag, ignoreId);
+const criarAgendamento = dados => agenda.criarAgendamento(dados), editarAgendamento = (id, dados) => agenda.editarAgendamento(id, dados), mudarStatus = (id, st) => agenda.mudarStatus(id, st);
+const validarBloqueio = (dados, atual = null) => agenda.validarBloqueio(dados, atual), agendamentosNoBloqueio = b => agenda.agendamentosNoBloqueio(b);
+const salvarBloqueio = (dados, id = null) => agenda.salvarBloqueio(dados, id), removerBloqueio = id => agenda.removerBloqueio(id);
 
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -117,55 +133,6 @@ let APP_VERSION = '';               // vem do src/program.js (fonte única da ve
 
 /* ---------- domínio / regras de negócio ---------- */
 
-// RN-11: horário de funcionamento por dia da semana (aberto/fechado, uma ou mais faixas) e intervalo da grade
-const passoGrade = () => estado.db.config.horario.passo;
-const faixasDoDia = data => { const d = estado.db.config.horario.dias[dateObj(data).getDay()]; return !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]; };
-const fmtFaixas = fx => fx.map(([i, e]) => `${hhmm(i)}–${hhmm(e)}`).join(' e ');
-function foraDoHorario(data, ini, fim) {
-  const fx = faixasDoDia(data);
-  if (!fx.length) return `Fechado neste dia (${NOME_DIA[dateObj(data).getDay()]}).`;
-  return fx.some(([a, b]) => ini >= a && fim <= b) ? null : `Fora do expediente (${fmtFaixas(fx)}).`;
-}
-/* Janela da grade do dia: as faixas do dia (dia fechado: o menor e o maior horário da semana) ESTENDIDA para cobrir qualquer
-   agendamento ou bloqueio já gravado, para que nada fique invisível depois de mudar o horário (RN-11). Alinhada em horas cheias. */
-function janelaDoDia(data) {
-  let fx = faixasDoDia(data);
-  if (!fx.length) fx = estado.db.config.horario.dias.flatMap(d => !d.aberto ? [] : d.almoco ? [[d.entrada, d.almoco[0]], [d.almoco[1], d.saida]] : [[d.entrada, d.saida]]);
-  if (!fx.length) fx = [[8 * 60, 20 * 60]];
-  let ini = Math.min(...fx.map(f => f[0])), fim = Math.max(...fx.map(f => f[1]));
-  for (const a of estado.db.agendamentos) if (a.data === data) { ini = Math.min(ini, a.inicio); fim = Math.max(fim, a.inicio + a.duracao); }
-  for (const b of estado.db.bloqueios) if (b.data === data) { ini = Math.min(ini, b.inicio); fim = Math.max(fim, b.fim); }
-  return {ini: Math.floor(ini / 60) * 60, fim: Math.min(1440, Math.ceil(fim / 60) * 60)};
-}
-// pontos de início possíveis no dia (faixas abertas, de passo em passo)
-function iniciosDoDia(data) {
-  const out = [], p = passoGrade();
-  for (const [a, b] of faixasDoDia(data)) for (let m = a; m < b; m += p) out.push(m);
-  return out;
-}
-function salvarHorario(h) {
-  if (!h || !PASSOS_GRADE.includes(h.passo)) throw falha('Escolha o intervalo da grade: 15, 30 ou 60 minutos.', 'passo');
-  if (!Array.isArray(h.dias) || h.dias.length !== 7) throw new Error('Horário incompleto: faltam dias da semana.');
-  const ok = Number.isInteger, hh = m => (ok(m) ? hhmm(m) : '?');
-  const dias = h.dias.map((d, i) => {
-    const nome = NOME_DIA[i], {entrada, saida} = d, al = d.almoco ?? null;
-    if (d.aberto) {
-      if (!ok(entrada) || !ok(saida)) throw new Error(`${nome}: preencha a entrada e o fechamento, ou marque o dia como fechado.`);
-      if (entrada < 0 || saida > 1440 || entrada >= saida) throw new Error(`${nome}: o fechamento (${hh(saida)}) deve ser depois da entrada (${hh(entrada)}), no mesmo dia.`);
-      if (al) {
-        if (!ok(al[0]) || !ok(al[1])) throw new Error(`${nome}: preencha o início e o fim do almoço, ou retire o almoço.`);
-        if (al[0] >= al[1]) throw new Error(`${nome}: o fim do almoço (${hh(al[1])}) deve ser depois do início (${hh(al[0])}).`);
-        if (al[0] <= entrada || al[1] >= saida) throw new Error(`${nome}: o almoço deve ficar entre a entrada (${hh(entrada)}) e o fechamento (${hh(saida)}).`);
-      }
-      for (const m of [entrada, saida, ...(al || [])]) if (m % h.passo) throw new Error(`${nome}: os horários devem ser múltiplos de ${h.passo} min (intervalo da grade).`);
-    }
-    // dia fechado guarda os valores anteriores (ou o padrão) para o caso de reabrir
-    const v = d.aberto ? {entrada, saida, almoco: al ? [al[0], al[1]] : null} : {entrada: ok(entrada) && ok(saida) && entrada < saida ? entrada : 8 * 60, saida: ok(entrada) && ok(saida) && entrada < saida ? saida : 20 * 60, almoco: null};
-    return {aberto: !!d.aberto, ...v};
-  });
-  estado.db.config.horario = limparHorario({passo: h.passo, dias});
-  return estado.db.config.horario;
-}
 function salvarPeriodoComissao(tipo) {
   if (!Object.hasOwn(PERIODOS_COMISSAO, tipo)) throw new Error('Escolha semanal, quinzenal ou mensal.');
   estado.db.config.comissaoPeriodo = tipo;
@@ -532,23 +499,6 @@ function entregarBackup(texto, nome, depois) {
   return dlgSenhaExportar(texto, nome.replace(/\.json$/, '-cifrado.json'), depois);
 }
 
-/* RN-34: folga e almoço fixos (recorrentes) do profissional */
-function validarDisponibilidade({folgaDias, almoco}, atual = null) {
-  const f = [...new Set(folgaDias || [])].sort();
-  if (!V.diasSemana(f)) throw new Error('Dias de folga inválidos.');
-  let al = almoco ?? null;
-  if (al) {
-    if (!Number.isInteger(al[0]) || !Number.isInteger(al[1])) throw falha('Preencha o início e o fim do almoço, ou deixe os dois vazios.', 'almocoIni');
-    if (al[0] >= al[1]) throw falha('O fim do almoço deve ser depois do início.', 'almocoFim');
-    const igualAtual = atual && atual[0] === al[0] && atual[1] === al[1]; // RN-47: o almoço já gravado fora da grade pode ser mantido como está
-    if (!igualAtual && (al[0] % passoGrade() || al[1] % passoGrade())) throw falha(`O almoço deve usar horários múltiplos de ${passoGrade()} min (intervalo da grade).`, 'almocoIni');
-    al = [al[0], al[1]];
-  }
-  return {folgaDias: f, almoco: al};
-}
-// indisponibilidade fixa do profissional num dia: {dia: true} se folga, {almoco: [a,b]} se almoço
-const folgaFixa = (pr, data) => !!pr && (pr.folgaDias || []).includes(dateObj(data).getDay());
-const almocoFixo = pr => (pr && pr.almoco) || null;
 
 /* RN-47: o profissional tem serviços (o vínculo é servicos[].profs, o mesmo de "Quem executa"); o almoço vem da grade de Configurações. */
 const servicosDoProf = pid => estado.db.servicos.filter(s => s.ativo && s.profs.includes(pid)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -566,138 +516,7 @@ function vincularServicos(pid, marcados) {
     if (quer && !tem) s.profs.push(pid); else if (!quer && tem) s.profs = s.profs.filter(x => x !== pid);
   }
 }
-// horários oferecidos para o almoço: do menor horário de entrada ao maior de fechamento dos dias abertos, de passo em passo
-function horasDaGrade() {
-  const abertos = estado.db.config.horario.dias.filter(d => d.aberto), p = passoGrade();
-  const ini = abertos.length ? Math.min(...abertos.map(d => d.entrada)) : 8 * 60, fim = abertos.length ? Math.max(...abertos.map(d => d.saida)) : 20 * 60;
-  const out = []; for (let m = Math.ceil(ini / p) * p; m <= fim; m += p) out.push(m);
-  return out;
-}
-// almoço sugerido para profissional novo: o do estúdio (se os dias abertos têm o mesmo; senão, o do primeiro dia aberto)
-function almocoDoEstudio() {
-  const abertos = DIAS_ORDEM.map(i => estado.db.config.horario.dias[i]).filter(d => d.aberto); // ordem da tela: segunda a domingo
-  return abertos.length ? (abertos[0].almoco ? [abertos[0].almoco[0], abertos[0].almoco[1]] : null) : null;
-}
 
-// RN-01..03: conflitos de horário
-function conflito(ag, ignoreId) {
-  const fim = ag.inicio + ag.duracao;
-  const fora = foraDoHorario(ag.data, ag.inicio, fim);
-  if (fora) return fora;
-  const choque = estado.db.agendamentos.find(a => a.id !== ignoreId && a.data === ag.data && a.profId === ag.profId && a.status !== 'cancelado' && a.inicio < fim && ag.inicio < a.inicio + a.duracao);
-  if (choque) return `Conflito com ${nomeDe(choque) || 'outro cliente'} às ${hhmm(choque.inicio)}.`;
-  const b = estado.db.bloqueios.find(x => x.data === ag.data && x.profId === ag.profId && x.inicio < fim && ag.inicio < x.fim);
-  if (b) return `Profissional bloqueado: ${b.motivo} (${hhmm(b.inicio)}–${hhmm(b.fim)}).`;
-  const pr = byId('profissionais', ag.profId); // RN-34: folga e almoço fixos
-  if (folgaFixa(pr, ag.data)) return `Profissional bloqueado: folga fixa (${NOME_DIA[dateObj(ag.data).getDay()]}).`;
-  const al = almocoFixo(pr);
-  if (al && al[0] < fim && ag.inicio < al[1]) return `Profissional bloqueado: almoço (${hhmm(al[0])}–${hhmm(al[1])}).`;
-  return null;
-}
-function criarAgendamento(dados) {
-  if (!isDate(dados.data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(dados.inicio) || dados.inicio < 0 || dados.inicio > 1439) throw falha('Horário inválido.', 'inicio');
-  if (!byId('clientes', dados.clienteId)) throw falha('Cliente não encontrado.', 'cliente');
-  const prof = byId('profissionais', dados.profId);
-  if (!prof) throw falha('Profissional não encontrado.', 'prof');
-  if (!prof.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (!prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
-  const s = byId('servicos', dados.servicoId);
-  if (!s) throw falha('Serviço não encontrado.', 'servico');
-  if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
-  if (!s.profs.includes(prof.id)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
-  const st = dados.status || 'marcado';
-  if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inicial inválido.');
-  const obs = String(dados.obs ?? '');
-  if (obs.length > 2000) throw new Error('Observação grande demais (máximo de 2000 caracteres).');
-  const ag = {id: uid(), data: dados.data, clienteId: dados.clienteId, profId: prof.id, servicoId: s.id, inicio: dados.inicio, duracao: s.duracao, preco: s.preco, status: st, obs, fechamentoId: null, comissaoPct: null};
-  if (ag.inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-  const c = conflito(ag);
-  if (c) throw falha(c, 'inicio');
-  estado.db.agendamentos.push(ag);
-  return ag;
-}
-/* RN-19..22: editar/remarcar um agendamento ainda aberto. `dados`: {data, inicio, profId, servicoId, preco} (o que faltar fica como está).
-   Duração e preço ficam congelados; só mudam se trocar o serviço (preço/duração do novo) ou se editar o preço. */
-function editarAgendamento(id, dados) {
-  const a = byId('agendamentos', id);
-  if (!a) throw new Error('Agendamento não encontrado.');
-  if (a.fechamentoId) throw new Error('Item já fechado: não pode ser editado. Para corrigir, use o estorno.');
-  if (a.status === 'cancelado') throw new Error('Item cancelado não pode ser editado: volte o status para Marcado antes.');
-  const data = dados.data ?? a.data, inicio = dados.inicio ?? a.inicio, profId = dados.profId ?? a.profId, servicoId = dados.servicoId ?? a.servicoId;
-  if (!isDate(data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(inicio) || inicio < 0 || inicio > 1439) throw falha('Horário inválido.', 'inicio');
-  const prof = byId('profissionais', profId), s = byId('servicos', servicoId);
-  if (!prof) throw falha('Profissional não encontrado.', 'prof');
-  if (!s) throw falha('Serviço não encontrado.', 'servico');
-  const trocouServico = servicoId !== a.servicoId, mudouAgenda = data !== a.data || inicio !== a.inicio || profId !== a.profId;
-  if (trocouServico || profId !== a.profId) {
-    if (!s.ativo) throw falha('Este serviço está desativado.', 'servico');
-    if (!s.profs.includes(profId)) throw falha(`${prof.nome} não executa este serviço.`, 'servico');
-  }
-  if (profId !== a.profId && !prof.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (profId !== a.profId && !prof.atende) throw falha('Este profissional não atende na agenda.', 'prof');
-  // RN-22: data passada é permitida (às vezes acontece); a tela pede confirmação antes de chamar esta função
-  let preco = trocouServico ? s.preco : a.preco;
-  if (dados.preco !== undefined) {
-    const p = dados.preco;
-    if (typeof p !== 'number' || !isFinite(p)) throw falha('Preço inválido: use um valor de até R$ 1.000.000,00.', 'preco');
-    if (!(toC(p) > 0 && toC(p) <= LIMITE_PRECO * 100)) throw falha('O preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
-    preco = fromC(toC(p));
-  }
-  const duracao = trocouServico ? s.duracao : a.duracao;
-  const novo = {...a, data, inicio, profId, servicoId, duracao, preco};
-  // conflito e grade só valem se a agenda mudou (data, hora, profissional ou duração): editar só o preço de um item fora do novo horário é permitido
-  if (mudouAgenda || duracao !== a.duracao) {
-    if ((data !== a.data || inicio !== a.inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-    const c = conflito(novo, a.id);
-    if (c) throw falha(c, 'inicio');
-  }
-  if (mudouAgenda && a.status === 'confirmado') novo.status = 'marcado'; // RN-21: mudou data, hora ou profissional: confirmar de novo com a cliente
-  Object.assign(a, novo);
-  return a;
-}
-// RN-04: só status manuais; pago/pendente só por fechamento
-function mudarStatus(id, st) {
-  const a = byId('agendamentos', id);
-  if (!a) return;
-  if (a.fechamentoId) throw new Error('Item já fechado: o status não pode mais ser alterado.');
-  if (!STATUS_MANUAIS.includes(st)) throw new Error('Status inválido.');
-  if (a.status === 'cancelado' && st !== 'cancelado') {
-    const pr = byId('profissionais', a.profId);
-    if (!pr || !pr.ativo) throw new Error('Este profissional está inativo.');
-    const c = conflito(a, a.id);
-    if (c) throw new Error(c);
-  }
-  a.status = st;
-}
-
-/* RN-23/24: bloqueio de agenda (folga, almoço). Início e fim no mesmo dia, fim depois do início, motivo até 60 (padrão "Ausência"). */
-function validarBloqueio({profId, data, inicio, fim, motivo}, atual = null) {
-  const pr = byId('profissionais', profId);
-  if (!pr) throw falha('Escolha o profissional.', 'prof');
-  if ((!atual || atual.profId !== profId) && !pr.ativo) throw falha('Este profissional está inativo.', 'prof');
-  if (!isDate(data)) throw falha('Data inválida.', 'data');
-  if (!Number.isInteger(inicio) || !Number.isInteger(fim) || inicio < 0 || fim > 1440) throw falha('Horário inválido.', 'inicio');
-  if (fim <= inicio) throw falha('O fim do bloqueio deve ser depois do início.', 'fim');
-  if ((!atual || atual.inicio !== inicio) && inicio % passoGrade()) throw falha(`Horário fora da grade de ${passoGrade()} min.`, 'inicio');
-  const m = String(motivo ?? '').trim() || MOTIVO_BLOQUEIO_PADRAO;
-  if (m.length > 60) throw falha('O motivo pode ter até 60 caracteres.', 'motivo');
-  return {profId, data, inicio, fim, motivo: m};
-}
-// atendimentos já marcados (não cancelados) dentro do horário do bloqueio: a tela avisa antes de gravar (RN-24)
-const agendamentosNoBloqueio = ({profId, data, inicio, fim}) => estado.db.agendamentos.filter(a => a.data === data && a.profId === profId && a.status !== 'cancelado' && a.inicio < fim && inicio < a.inicio + a.duracao).sort((x, y) => x.inicio - y.inicio);
-function salvarBloqueio(dados, id = null) {
-  const ex = id ? byId('bloqueios', id) : null;
-  if (id && !ex) throw new Error('Bloqueio não encontrado.');
-  const b = validarBloqueio(dados, ex);
-  if (!ex) { const novo = {id: uid(), ...b}; estado.db.bloqueios.push(novo); return novo; }
-  return Object.assign(ex, b);
-}
-function removerBloqueio(id) {
-  if (!byId('bloqueios', id)) throw new Error('Bloqueio não encontrado.');
-  estado.db.bloqueios = estado.db.bloqueios.filter(b => b.id !== id);
-}
 
 /* RN-05: a comanda é o conjunto de agendamentos do mesmo cliente no mesmo dia. */
 const comandaItens = (cid, data) => estado.db.agendamentos.filter(a => a.clienteId === cid && a.data === data).sort((a, b) => a.inicio - b.inicio);
@@ -2086,7 +1905,7 @@ document.addEventListener('click', e => {
     case 'new-ag': dlgAgendamento({d: ds.d || today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
-    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => { const x = byId('agendamentos', ds.id); if (!x) throw new Error('Agendamento não encontrado.'); if (x.fechamentoId) throw new Error('Item fechado não pode ser excluído.'); estado.db.agendamentos = estado.db.agendamentos.filter(y => y.id !== ds.id); }); break;
+    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => agenda.excluirItem(ds.id)); break;
     case 'new-blk': dlgBloqueio({d: ds.d}); break;
     case 'edit-blk': e.stopPropagation(); dlgBloqueio({id: ds.id}); break;
     case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?') && act(() => removerBloqueio(ds.id))) closeDlg(); break;
@@ -2309,7 +2128,7 @@ document.addEventListener('submit', e => {
       }
       case 'horario': {
         tx(() => salvarHorario(hzEdit));
-        const fora = estado.db.agendamentos.filter(a => a.data >= today() && !a.fechamentoId && a.status !== 'cancelado' && foraDoHorario(a.data, a.inicio, a.inicio + a.duracao)).length;
+        const fora = agenda.contarFuturosForaDoHorario();
         closeDlg(); render(); toast(fora ? `Horário salvo. ${fora} atendimento${fora > 1 ? 's' : ''} futuro${fora > 1 ? 's' : ''} ficam fora do novo horário e continuam na agenda.` : 'Horário de funcionamento salvo');
         break;
       }
@@ -3213,9 +3032,9 @@ export const PONTE = {
   comecarVazio: [() => comecarVazio, v => { comecarVazio = v; }],
   comissaoDoPeriodo: [() => comissaoDoPeriodo],
   comissaoEstorno: [() => comissaoEstorno, v => { comissaoEstorno = v; }],
-  conflito: [() => conflito, v => { conflito = v; }],
+  conflito: [() => conflito],
   conflitoAba: [() => estado.conflitoAba, v => { estado.conflitoAba = v; }],
-  criarAgendamento: [() => criarAgendamento, v => { criarAgendamento = v; }],
+  criarAgendamento: [() => criarAgendamento],
   dateObj: [() => dateObj],
   dayLabel: [() => dayLabel, v => { dayLabel = v; }],
   db: [() => estado.db, v => { estado.db = v; }],
@@ -3232,7 +3051,7 @@ export const PONTE = {
   dlgServ: [() => dlgServ, v => { dlgServ = v; }],
   dlgStatus: [() => dlgStatus, v => { dlgStatus = v; }],
   dlgValor: [() => dlgValor, v => { dlgValor = v; }],
-  editarAgendamento: [() => editarAgendamento, v => { editarAgendamento = v; }],
+  editarAgendamento: [() => editarAgendamento],
   emptyDb: [() => emptyDb],
   esc: [() => esc],
   estCalc: [() => estCalc, v => { estCalc = v; }],
@@ -3253,16 +3072,16 @@ export const PONTE = {
   hourPx: [() => hourPx],
   iguais: [() => iguais],
   inativarProfissional: [() => inativarProfissional, v => { inativarProfissional = v; }],
-  iniciosDoDia: [() => iniciosDoDia, v => { iniciosDoDia = v; }],
+  iniciosDoDia: [() => iniciosDoDia],
   invalido: [() => invalido],
-  janelaDoDia: [() => janelaDoDia, v => { janelaDoDia = v; }],
+  janelaDoDia: [() => janelaDoDia],
   lembreteAdiado: [() => estado.lembreteAdiado, v => { estado.lembreteAdiado = v; }],
   lerArquivoPlanilha: [() => lerArquivoPlanilha, v => { lerArquivoPlanilha = v; }],
   lerMeta: [() => lerMeta],
   limparSeguranca: [() => limparSeguranca],
   locked: [() => estado.locked, v => { estado.locked = v; }],
   migrar: [() => migrar],
-  mudarStatus: [() => mudarStatus, v => { mudarStatus = v; }],
+  mudarStatus: [() => mudarStatus],
   nowMin: [() => nowMin],
   oldPendente: [() => estado.oldPendente, v => { estado.oldPendente = v; }],
   openDlg: [() => openDlg, v => { openDlg = v; }],
@@ -3279,7 +3098,7 @@ export const PONTE = {
   profsAgenda: [() => profsAgenda],
   reativarProfissional: [() => reativarProfissional, v => { reativarProfissional = v; }],
   receberPendente: [() => receberPendente, v => { receberPendente = v; }],
-  removerBloqueio: [() => removerBloqueio, v => { removerBloqueio = v; }],
+  removerBloqueio: [() => removerBloqueio],
   removerRegraComissao: [() => removerRegraComissao, v => { removerRegraComissao = v; }],
   render: [() => render, v => { render = v; }],
   renderAlertas: [() => renderAlertas, v => { renderAlertas = v; }],
@@ -3292,8 +3111,8 @@ export const PONTE = {
   saldoCliente: [() => saldoCliente],
   saldoEstornavel: [() => saldoEstornavel],
   saldoProf: [() => saldoProf],
-  salvarBloqueio: [() => salvarBloqueio, v => { salvarBloqueio = v; }],
-  salvarHorario: [() => salvarHorario, v => { salvarHorario = v; }],
+  salvarBloqueio: [() => salvarBloqueio],
+  salvarHorario: [() => salvarHorario],
   salvarLembreteBackup: [() => salvarLembreteBackup, v => { salvarLembreteBackup = v; }],
   salvarPeriodoComissao: [() => salvarPeriodoComissao, v => { salvarPeriodoComissao = v; }],
   salvarRegraComissao: [() => salvarRegraComissao, v => { salvarRegraComissao = v; }],
@@ -3327,8 +3146,8 @@ export const PONTE = {
   tx: [() => tx],
   uid: [() => uid],
   ultimaAtividade: [() => ultimaAtividade, v => { ultimaAtividade = v; }],
-  validarBloqueio: [() => validarBloqueio, v => { validarBloqueio = v; }],
+  validarBloqueio: [() => validarBloqueio],
   validarDb: [() => validarDb],
-  validarDisponibilidade: [() => validarDisponibilidade, v => { validarDisponibilidade = v; }],
+  validarDisponibilidade: [() => validarDisponibilidade],
   validarEnvelope: [() => validarEnvelope, v => { validarEnvelope = v; }],
 };

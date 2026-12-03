@@ -15,6 +15,7 @@ const SHELL = [
   './src/application/eventos/event-bus.js', './src/application/eventos/evento-de-dominio.js', './src/application/eventos/nomes-eventos.js',
   './src/application/ports/repositorio-estado.port.js',
   './src/compat/globais-legado.js',
+  './src/domain/agenda/agenda.service.js', './src/domain/agenda/agendamento.js', './src/domain/agenda/disponibilidade.js', './src/domain/agenda/horario-funcionamento.js', './src/domain/agenda/politica-de-conflito.js',
   './src/domain/catalogos.js',
   './src/domain/compartilhado/data-iso.js', './src/domain/compartilhado/dinheiro.js', './src/domain/compartilhado/erros.js', './src/domain/compartilhado/gerador-id.js', './src/domain/compartilhado/hora.js', './src/domain/compartilhado/percentual.js', './src/domain/compartilhado/relogio.js', './src/domain/compartilhado/telefone.js', './src/domain/compartilhado/texto.js',
   './src/domain/estado/consulta-estado.js', './src/domain/estado/esquema-v5.js', './src/domain/estado/estado-inicial.js', './src/domain/estado/migracoes.js', './src/domain/estado/validador-estado.js', './src/domain/estado/validadores.js',
