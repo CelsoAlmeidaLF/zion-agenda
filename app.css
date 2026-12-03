@@ -356,6 +356,24 @@ body.bloqueado .app,body.oculto .app,body.oculto dialog,body.oculto .toast{visib
 .lock-ic{display:grid;place-items:center;width:64px;height:64px;margin:0 auto;border-radius:50%;background:var(--surface-2);color:var(--color-brand)}
 .lock-ic svg.i{width:32px;height:32px}
 .lock-card .err{margin:0;text-align:center}
+/* v0.12.0: modal de confirmação no Design System, tela dedicada de PIN e primeiro acesso */
+.dlg-confirm{width:min(440px,100vw - 24px)}
+.dlg-confirm-msg{margin:0;white-space:pre-line;color:var(--text-primary);font-size:15.5px;line-height:1.45}
+.pin-screen{max-width:560px;margin:0 auto}
+.pin-screen .card{display:flex;flex-direction:column;gap:14px}
+.pin-screen-head{display:flex;align-items:center;gap:12px}
+.pin-screen-head .lock-ic{margin:0;width:52px;height:52px;flex:none}
+.pin-screen-head .lock-ic svg.i{width:26px;height:26px}
+.pin-screen-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.pin-screen-actions .btn{flex:1}
+.onb-card{width:min(480px,100%);text-align:left}
+.onb-card h1{text-align:center}
+.onb-sub{margin:0;text-align:center;color:var(--text-muted);font-size:15px}
+.onb-steps{display:flex;justify-content:center;gap:8px;margin-bottom:2px}
+.onb-step{font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;background:var(--surface-2);color:var(--text-muted)}
+.onb-step.on{background:var(--color-brand);color:#fff}
+.onb-step.ok{background:#e7f6ea;color:var(--fin-positive)}
+.onb-bio-box{padding:10px 12px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-1)}
 .pw{position:relative;display:flex}
 .pw input{flex:1;min-width:0;padding-right:54px}
 .pw .pw-eye{position:absolute;right:3px;top:3px;width:44px;height:44px;color:var(--text-secondary)}

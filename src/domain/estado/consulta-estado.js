@@ -12,4 +12,13 @@ export class ConsultaEstado {
 
   /** quem usa o app: o nome da pessoa, senão o do estabelecimento, senão "ZION" (RN-57; legado: autor) */
   autor() { const c = this.#estado.db.config; return c.usuario || c.estabelecimento || 'ZION'; }
+
+  /** Primeiro acesso guiado: só roda em base zerada sem usuário identificado, sem PIN ativo e sem onboarding concluído. */
+  precisaPrimeiroAcesso(meta = {}, segAtiva = false) {
+    if (meta?.onboardingFeito || segAtiva) return false;
+    const db = this.#estado.db;
+    if (db.config?.usuario) return false;
+    if (db.clientes.length || db.agendamentos.length || db.movimentos.length) return false;
+    return true;
+  }
 }
