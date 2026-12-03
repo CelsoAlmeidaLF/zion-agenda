@@ -11,11 +11,15 @@ const VERSION = PREFIXO + 'v0.9.0';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
+  './src/application/estado/estado-da-aplicacao.js', './src/application/estado/unidade-de-trabalho.js',
+  './src/application/eventos/event-bus.js', './src/application/eventos/evento-de-dominio.js', './src/application/eventos/nomes-eventos.js',
+  './src/application/ports/repositorio-estado.port.js',
   './src/compat/globais-legado.js',
   './src/domain/catalogos.js',
   './src/domain/compartilhado/data-iso.js', './src/domain/compartilhado/dinheiro.js', './src/domain/compartilhado/erros.js', './src/domain/compartilhado/gerador-id.js', './src/domain/compartilhado/hora.js', './src/domain/compartilhado/percentual.js', './src/domain/compartilhado/relogio.js', './src/domain/compartilhado/telefone.js', './src/domain/compartilhado/texto.js',
   './src/domain/estado/consulta-estado.js', './src/domain/estado/esquema-v5.js', './src/domain/estado/estado-inicial.js', './src/domain/estado/migracoes.js', './src/domain/estado/validador-estado.js', './src/domain/estado/validadores.js',
   './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js',
+  './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
   './src/legado/app-legado.js',
   './src/program.js'
 ];
