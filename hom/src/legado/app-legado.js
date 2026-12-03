@@ -304,7 +304,11 @@ async function segConferirPin(pin) {
 function lerBiometria() {
   try {
     if (!isSecureContext || !window.PublicKeyCredential || !navigator.credentials) { SEGURANCA.bio = false; return; }
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v => { SEGURANCA.bio = !!v; }).catch(() => { SEGURANCA.bio = false; }).then(() => { if (typeof reRenderConfig === 'function') reRenderConfig(); });
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v => { SEGURANCA.bio = !!v; }).catch(() => { SEGURANCA.bio = false; }).then(() => {
+      if (typeof reRenderConfig === 'function') reRenderConfig();
+      if (typeof onbAtualizarBio === 'function') onbAtualizarBio();
+      if (route?.name === 'pin' && route.params[0] === 'novo' && !estado.locked) renderSafe();
+    });
   } catch { SEGURANCA.bio = false; }
 }
 async function bioCriar() {
@@ -442,39 +446,82 @@ function blocoBloqueioHTML() {
 }
 function segurancaConfigurar() {
   if (!SEGURANCA.disponivel) { toast('Este navegador não permite o PIN.'); return; }
-  if (segurancaAtiva()) { dlgTrocarPin(); return; }
-  const ult = dataBackupTexto();
-  openDlg('Antes de ativar o PIN', `<div class="form-grid seg-expl">
-    <p style="margin:0">O ZION Agenda tem duas proteções <b>diferentes</b>. Leia com calma: elas servem para coisas diferentes e não se misturam.</p>
-    <section><h3>${ICON.lock} PIN (6 números)</h3><ul>
-      <li><b>Para que serve:</b> impede que outra pessoa abra o ZION Agenda neste celular.</li>
-      <li><b>Se você esquecer:</b> ninguém recupera o PIN, nem a Systekna. O único caminho é apagar os dados deste celular e importar um backup. <b>Sem backup, os dados se perdem.</b></li>
-      <li><b>O que ele NÃO faz:</b> não embaralha os dados guardados. É uma tranca na porta do app. Quem tiver conhecimento técnico e acesso ao navegador deste celular ainda consegue ler os dados. Para o celular perdido ou roubado, mantenha também a senha de tela do próprio celular.</li></ul></section>
-    <section><h3>${ICON.archive} Senha do backup (opcional)</h3><ul>
-      <li><b>Para que serve:</b> o arquivo de backup sai embaralhado. Quem pegar o arquivo (no WhatsApp, e-mail ou Drive) não lê sem a senha.</li>
-      <li><b>Se você esquecer:</b> aquele arquivo de backup nunca mais abre, para ninguém. Anote a senha em um lugar seguro.</li>
-      <li><b>É outra senha:</b> não é o PIN. Você a escolhe ao exportar o backup.</li></ul></section>
-    <p class="aviso" style="margin:0">Faça um backup antes de continuar: é ele que traz seus dados de volta se você esquecer o PIN. Último backup: <b>${ult ? esc(ult) : 'nenhum ainda'}</b>.</p>
-    <fieldset class="ciente"><legend>Marque as três caixas para continuar</legend>
-      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que o PIN só tranca o app neste celular e não embaralha os dados.</span></label>
-      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que, se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup.</span></label>
-      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que a senha do backup é outra, e sem ela o arquivo de backup não abre.</span></label></fieldset>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Continuar</button>`, 'data-form="seg-ciente"');
+  closeDlg();
+  if (segurancaAtiva()) { location.hash = '#/pin/trocar'; return; }
+  location.hash = '#/pin/ativar';
 }
 function dlgPinNovo() {
-  openDlg('Criar o PIN', `<div class="form-grid"><p style="margin:0">Escolha 6 números que só você saiba. Evite datas e sequências fáceis.</p>
-    ${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o PIN', pin: true})}
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="seguranca-config">Voltar</button><button class="btn primary" type="submit">${ICON.lock} Ativar PIN</button>`, 'data-form="seg-pin-novo"');
+  closeDlg();
+  location.hash = '#/pin/novo';
 }
 function dlgTrocarPin() {
-  openDlg('Trocar o PIN', `<div class="form-grid">${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o novo PIN', pin: true})}
-    <span class="hint">Trocar o PIN sempre pede o PIN atual, mesmo que o app tenha sido aberto pela biometria.</span></div><p class="err" role="alert"></p>`,
-  `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Trocar PIN</button>`, 'data-form="seg-pin-trocar"');
+  closeDlg();
+  location.hash = '#/pin/trocar';
 }
 function segurancaDesativar() {
   if (!segurancaAtiva()) return;
-  openDlg('Desligar o PIN', `<div class="form-grid"><p style="margin:0">O app deixa de pedir o PIN neste celular. A biometria também é desligada. Os dados e os backups não mudam.</p>${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}</div><p class="err" role="alert"></p>`,
-    `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">Desligar o PIN</button>`, 'data-form="seg-pin-desligar"');
+  closeDlg();
+  location.hash = '#/pin/desligar';
+}
+/* ---- Primeiro acesso guiado em tela cheia (v0.12.0): Passo 1 (quem usa) + Passo 2 (PIN e biometria) ---- */
+let onbPassoAtual = 1;
+function onbBioHTML() {
+  if (!SEGURANCA.disponivel) return '';
+  if (SEGURANCA.bio === true) {
+    return `<div class="onb-bio-box"><label class="check" style="padding-top:0"><input type="checkbox" name="ativarBio" checked> <span><b>Ativar biometria do aparelho</b> (digital ou rosto) como atalho junto com o PIN.</span></label></div>`;
+  }
+  if (SEGURANCA.bio === false) {
+    return `<p class="hint" style="margin:0">Biometria indisponível neste aparelho/navegador. O desbloqueio será feito pelo PIN de 6 números.</p>`;
+  }
+  return `<p class="hint" style="margin:0">Verificando suporte à biometria deste aparelho...</p>`;
+}
+function onbAtualizarBio() {
+  const wrap = $('#onbBioWrap');
+  if (wrap) wrap.innerHTML = onbBioHTML();
+}
+function fecharPrimeiroAcesso(marcarFeito = true) {
+  if (marcarFeito) gravarMeta({onboardingFeito: true});
+  $('#onbScr')?.remove();
+  $('.app').inert = false;
+  renderSafe();
+}
+function mostrarPrimeiroAcesso(passo = 1) {
+  if (bloqueado || estado.locked) return;
+  onbPassoAtual = passo;
+  closeDlg(); closeMenu({devolverFoco: false});
+  $('.app').inert = true;
+  let el = $('#onbScr');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'onbScr'; el.className = 'lock';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'onbTit');
+    document.body.appendChild(el);
+  }
+  const c = estado.db.config;
+  const passosHtml = `<div class="onb-steps" aria-label="Etapas do primeiro acesso"><span class="onb-step ${passo === 1 ? 'on' : 'ok'}">1. Quem usa</span><span class="onb-step ${passo === 2 ? 'on' : ''}">2. PIN e biometria</span></div>`;
+  if (passo === 1) {
+    el.innerHTML = `<div class="lock-card onb-card">${passosHtml}<span class="lock-ic">${ICON.contacts}</span><h1 id="onbTit">Bem-vindo ao ZION Agenda</h1>
+      <p class="onb-sub">Antes de começar, informe o nome do estúdio e quem irá usar o app neste aparelho.</p>
+      <form data-form="onb-usuario" novalidate class="stack">
+        <div class="field"><label for="onbEst">Nome do estúdio ou negócio</label><input id="onbEst" name="estabelecimento" value="${esc(c.estabelecimento || 'ZION')}" maxlength="60" required autocomplete="organization"></div>
+        <div class="field"><label for="onbUsr">Quem vai usar o app</label><input id="onbUsr" name="usuario" value="${esc(c.usuario || '')}" maxlength="60" placeholder="Ex.: Fabiane" required autocomplete="name"></div>
+        <p class="err" role="alert"></p>
+        <button class="btn primary block" type="submit">Continuar</button>
+      </form></div>`;
+    $('#onbUsr')?.focus();
+  } else {
+    el.innerHTML = `<div class="lock-card onb-card">${passosHtml}<span class="lock-ic">${ICON.lock}</span><h1 id="onbTit">PIN e biometria</h1>
+      <p class="onb-sub">Proteja o ZION Agenda neste aparelho com um PIN de 6 números${SEGURANCA.bio === true ? ' e biometria' : ''}.</p>
+      <form data-form="onb-pin" novalidate class="stack">
+        ${SEGURANCA.disponivel ? `${campoSenhaHTML({id: 'onbPin', name: 'pin', rotulo: 'Criar PIN (6 números)', pin: true})}${campoSenhaHTML({id: 'onbPin2', name: 'pin2', rotulo: 'Repita o PIN', pin: true})}
+        <div id="onbBioWrap">${onbBioHTML()}</div>
+        <p class="hint" style="margin:0">O PIN tranca o app neste celular. Anote em local seguro: se esquecer, só um backup recupera os dados.</p>` : `<p class="aviso" style="margin:0">Este navegador não suporta bloqueio por PIN. Você pode prosseguir normalmente.</p>`}
+        <p class="err" role="alert"></p>
+        ${SEGURANCA.disponivel ? `<button class="btn primary block" type="submit">${ICON.lock} Ativar PIN e entrar</button>` : ''}
+        <div class="pin-screen-actions"><button type="button" class="btn ghost" data-act="onb-voltar">Voltar</button><button type="button" class="btn ${SEGURANCA.disponivel ? 'ghost' : 'primary'}" data-act="onb-pular">${SEGURANCA.disponivel ? 'Configurar depois' : 'Entrar no app'}</button></div>
+      </form></div>`;
+    $('#onbPin')?.focus();
+  }
 }
 function dlgEsqueciPin() {
   openDlg('Esqueci o PIN', `<div class="form-grid"><p style="margin:0">Não existe como recuperar o PIN. Para voltar a usar o app neste celular, é preciso <b>apagar todos os dados deste aparelho</b> (clientes, agendamentos, caixa, comissões, configurações e a cópia automática) e depois <b>importar um backup</b>.</p>
@@ -1227,6 +1274,67 @@ VIEWS.servicos = () => {
   <button class="fab" data-act="new-serv" aria-label="Novo serviço">${ICON.plus}</button>`;
 };
 
+/* ---------- VIEW: Tela dedicada de PIN (v0.12.0) ---------- */
+VIEWS.pin = ({params}) => {
+  const ativo = segurancaAtiva();
+  const modo = params[0] || (ativo ? 'trocar' : 'ativar');
+  if (!SEGURANCA.disponivel) {
+    setBar({sup: 'Privacidade e Segurança', title: 'PIN do app', back: '#/config'});
+    return `<div class="wrap pin-screen"><div class="card"><p style="margin:0">Este navegador não oferece suporte ao bloqueio por PIN.</p><a class="btn ghost" href="#/config">Voltar para Configurações</a></div></div>`;
+  }
+  if (modo === 'trocar' && ativo) {
+    setBar({sup: 'Privacidade e Segurança', title: 'Trocar o PIN', back: '#/config'});
+    return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-trocar" novalidate>
+      <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Trocar PIN de acesso</h2><p class="muted" style="margin:2px 0 0;font-size:14px">Informe o PIN atual e escolha 6 novos números.</p></div></div>
+      ${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}
+      ${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}
+      ${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o novo PIN', pin: true})}
+      <span class="hint">Trocar o PIN sempre pede o PIN atual, mesmo que o app tenha sido aberto pela biometria.</span>
+      <p class="err" role="alert"></p>
+      <div class="pin-screen-actions"><a class="btn ghost" href="#/config">Cancelar</a><button class="btn primary" type="submit">${ICON.lock} Salvar novo PIN</button></div>
+    </form></div>`;
+  }
+  if (modo === 'desligar' && ativo) {
+    setBar({sup: 'Privacidade e Segurança', title: 'Desligar o PIN', back: '#/config'});
+    return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-desligar" novalidate>
+      <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Desligar o bloqueio por PIN</h2><p class="muted" style="margin:2px 0 0;font-size:14px">O app deixa de pedir o PIN e a biometria neste celular. Seus dados não mudam.</p></div></div>
+      ${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}
+      <p class="err" role="alert"></p>
+      <div class="pin-screen-actions"><a class="btn ghost" href="#/config">Cancelar</a><button class="btn danger solid" type="submit">Desligar o PIN</button></div>
+    </form></div>`;
+  }
+  if (modo === 'novo' && !ativo) {
+    setBar({sup: 'Privacidade e Segurança', title: 'Criar o PIN', back: '#/pin/ativar'});
+    return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-novo" novalidate>
+      <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Criar PIN de 6 números</h2><p class="muted" style="margin:2px 0 0;font-size:14px">Escolha 6 números que só você saiba. Evite datas e sequências fáceis.</p></div></div>
+      ${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}
+      ${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o PIN', pin: true})}
+      ${SEGURANCA.bio === true ? `<div class="onb-bio-box"><label class="check" style="padding-top:0"><input type="checkbox" name="ativarBio" checked> <span><b>Ativar biometria do aparelho</b> junto com o PIN.</span></label></div>` : ''}
+      <p class="err" role="alert"></p>
+      <div class="pin-screen-actions"><a class="btn ghost" href="#/pin/ativar">Voltar</a><button class="btn primary" type="submit">${ICON.lock} Ativar PIN</button></div>
+    </form></div>`;
+  }
+  const ult = dataBackupTexto();
+  setBar({sup: 'Privacidade e Segurança', title: 'Ativar PIN', back: '#/config'});
+  return `<div class="wrap pin-screen"><form class="card seg-expl" data-form="seg-ciente" novalidate>
+    <div class="pin-screen-head"><span class="lock-ic">${ICON.shield}</span><div><h2 style="margin:0;font-size:19px">Antes de ativar o PIN</h2><p class="muted" style="margin:2px 0 0;font-size:14px">Entenda as duas proteções do ZION Agenda.</p></div></div>
+    <section><h3>${ICON.lock} PIN (6 números)</h3><ul>
+      <li><b>Para que serve:</b> impede que outra pessoa abra o ZION Agenda neste celular.</li>
+      <li><b>Se você esquecer:</b> ninguém recupera o PIN, nem a Systekna. O único caminho é apagar os dados deste celular e importar um backup. <b>Sem backup, os dados se perdem.</b></li>
+      <li><b>O que ele NÃO faz:</b> não embaralha os dados guardados. É uma tranca na porta do app. Mantenha também a senha de tela do próprio celular.</li></ul></section>
+    <section><h3>${ICON.archive} Senha do backup (opcional)</h3><ul>
+      <li><b>Para que serve:</b> o arquivo de backup sai embaralhado e só abre com a senha escolhida na exportação.</li>
+      <li><b>É outra senha:</b> não é o PIN.</li></ul></section>
+    <p class="aviso" style="margin:0">Faça um backup antes de continuar. Último backup: <b>${ult ? esc(ult) : 'nenhum ainda'}</b>.</p>
+    <fieldset class="ciente"><legend>Marque as três caixas para continuar</legend>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que o PIN só tranca o app neste celular e não embaralha os dados.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que, se eu esquecer o PIN, preciso apagar os dados do celular e importar um backup.</span></label>
+      <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que a senha do backup é outra, e sem ela o arquivo de backup não abre.</span></label></fieldset>
+    <p class="err" role="alert"></p>
+    <div class="pin-screen-actions"><a class="btn ghost" href="#/config">Cancelar</a><button class="btn primary" type="submit">Continuar</button></div>
+  </form></div>`;
+};
+
 /* ---------- Dialogs ---------- */
 const dlg = $('#dlg');
 let dlgOrigem = null;
@@ -1243,17 +1351,53 @@ function limparDlg() { dlg.querySelectorAll('input').forEach(i => { try { i.valu
 const closeDlg = () => { if (dlg.open) { dlg.close(); limparDlg(); } };
 /* U-20: se o render() trocou o elemento que abriu o diálogo, o foco volta ao equivalente novo */
 dlg.addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) restoreFocus(dlgOrigem); });
-/* U-27: o erro sobe para o topo do corpo do diálogo, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
-const dlgErr = (m, campo) => {
-  const e = dlg.querySelector('.err'); if (!e) return;
-  dlg.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.dataset.desc ? x.setAttribute('aria-describedby', x.dataset.desc) : x.removeAttribute('aria-describedby'); });
-  e.id = 'dlgErrMsg';
+/* U-27: o erro sobe para o topo do corpo do diálogo/formulário, o campo inválido ganha aria-invalid + aria-describedby e recebe o foco */
+const formErr = (root, m, campo) => {
+  const e = root?.querySelector('.err'); if (!e) return;
+  root.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.dataset.desc ? x.setAttribute('aria-describedby', x.dataset.desc) : x.removeAttribute('aria-describedby'); });
+  e.id = e.id || 'dlgErrMsg';
   const corpo = e.closest('.dlg-body'); if (corpo && corpo.firstElementChild !== e) corpo.prepend(e);
   e.textContent = m;
-  const f = (campo && dlg.querySelector(`[name="${campo}"]`)) || [...dlg.querySelectorAll('input[required],select[required],textarea[required]')].find(x => !x.value && !x.closest('[hidden]'));
-  if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', ['dlgErrMsg', f.dataset.desc].filter(Boolean).join(' ')); f.focus(); }
-  else (corpo || dlg).scrollTo?.({top: 0});
+  const f = (campo && root.querySelector(`[name="${campo}"]`)) || [...root.querySelectorAll('input[required],select[required],textarea[required]')].find(x => !x.value && !x.closest('[hidden]'));
+  if (f) { f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', [e.id, f.dataset.desc].filter(Boolean).join(' ')); f.focus(); }
+  else (corpo || root).scrollTo?.({top: 0});
 };
+const dlgErr = (m, campo) => formErr(dlg, m, campo);
+/* Modal de confirmação no Design System (v0.12.0): substitui 100% dos confirm()/alert() nativos e funciona mesmo sobre outro <dialog> aberto. */
+let confirmDlgEl = null;
+function ensureConfirmDlg() {
+  if (confirmDlgEl && confirmDlgEl.isConnected) return confirmDlgEl;
+  confirmDlgEl = document.createElement('dialog');
+  confirmDlgEl.id = 'dlgConfirm';
+  confirmDlgEl.className = 'dlg-confirm';
+  confirmDlgEl.setAttribute('aria-labelledby', 'dlgConfirmTitle');
+  document.body.appendChild(confirmDlgEl);
+  return confirmDlgEl;
+}
+function dlgConfirmar({titulo = 'Confirmar ação', mensagem = '', confirmar = 'Confirmar', cancelar = 'Cancelar', perigo = false} = {}) {
+  return new Promise(resolve => {
+    const cd = ensureConfirmDlg();
+    let resolvido = false;
+    const encerrar = val => {
+      if (resolvido) return;
+      resolvido = true;
+      if (cd.open) cd.close();
+      cd.innerHTML = '';
+      resolve(val);
+    };
+    cd.innerHTML = `<div class="dlg-head"><h2 id="dlgConfirmTitle" tabindex="-1">${esc(titulo)}</h2><button type="button" class="ibtn" data-confirm-act="cancel" aria-label="Fechar">${ICON.close}</button></div>
+      <div class="dlg-body"><p class="dlg-confirm-msg">${esc(mensagem)}</p></div>
+      <div class="dlg-foot"><button type="button" class="btn ghost" data-confirm-act="cancel">${esc(cancelar)}</button><button type="button" class="btn ${perigo ? 'danger solid' : 'primary'}" data-confirm-act="ok">${esc(confirmar)}</button></div>`;
+    cd.onclick = ev => {
+      const btn = ev.target.closest('[data-confirm-act]');
+      if (!btn) return;
+      encerrar(btn.dataset.confirmAct === 'ok');
+    };
+    cd.oncancel = ev => { ev.preventDefault(); encerrar(false); };
+    if (!cd.open) cd.showModal();
+    cd.querySelector('[data-confirm-act="ok"]')?.focus();
+  });
+}
 /* RN-11: horas de início possíveis no dia (faixas abertas, de passo em passo). `extra`: um início já gravado fora da grade/horário,
    mantido na lista para não sumir ao editar. */
 function optionsHoras(sel, d, extra = null) {
@@ -1710,7 +1854,7 @@ const closeMenu = ({devolverFoco = true} = {}) => {
 function goDay(d) { const q = new URLSearchParams(route.q); q.set('d', d); location.hash = `#/${route.name}?${q}`; }
 
 const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']);
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   if (dlg.open && !e.target.closest('.serv-combo')) { profServToggle(false); servProfToggle(false); }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
@@ -1735,10 +1879,10 @@ document.addEventListener('click', e => {
     case 'new-ag': dlgAgendamento({d: ds.d || today(), c: ds.c || ''}); break;
     case 'status': dlgStatus(ds.id); break;
     case 'set-status': if (act(() => mudarStatus(ds.id, ds.s))) { closeDlg(); toast(`Status: ${STATUS[ds.s].nome}`); } break;
-    case 'del-ag': if (confirm('Excluir este item da comanda?')) act(() => agenda.excluirItem(ds.id)); break;
+    case 'del-ag': if (await dlgConfirmar({titulo: 'Excluir item', mensagem: 'Excluir este item da comanda?', confirmar: 'Excluir', perigo: true})) act(() => agenda.excluirItem(ds.id)); break;
     case 'new-blk': dlgBloqueio({d: ds.d}); break;
     case 'edit-blk': e.stopPropagation(); dlgBloqueio({id: ds.id}); break;
-    case 'del-blk': e.stopPropagation(); if (confirm('Remover este bloqueio de agenda?') && act(() => removerBloqueio(ds.id))) closeDlg(); break;
+    case 'del-blk': e.stopPropagation(); if (await dlgConfirmar({titulo: 'Remover bloqueio', mensagem: 'Remover este bloqueio de agenda?', confirmar: 'Remover', perigo: true}) && act(() => removerBloqueio(ds.id))) closeDlg(); break;
     case 'edit-ag': dlgEditarAgendamento(ds.id); break;
     case 'horario': dlgHorario(); break;
     case 'periodo-comissao': dlgPeriodoComissao(); break;
@@ -1747,11 +1891,11 @@ document.addEventListener('click', e => {
     case 'reativar-prof': if (act(() => reativarProfissional(ds.id))) { filtroProfs = null; toast('Profissional reativado'); } break;
     case 'new-regra': dlgRegra({profId: ds.id}); break;
     case 'edit-regra': { const r = byId('regrasComissao', ds.id); if (r) dlgRegra({profId: r.profId, id: r.id}); break; }
-    case 'del-regra': if (confirm('Excluir esta regra? O serviço volta a usar o percentual padrão do profissional nos próximos fechamentos.') && act(() => removerRegraComissao(ds.id))) toast('Regra excluída'); break;
+    case 'del-regra': if (await dlgConfirmar({titulo: 'Excluir regra de comissão', mensagem: 'Excluir esta regra? O serviço volta a usar o percentual padrão do profissional nos próximos fechamentos.', confirmar: 'Excluir', perigo: true}) && act(() => removerRegraComissao(ds.id))) toast('Regra excluída'); break;
     case 'forma': escolherForma(el); break;
     case 'fechar-pendente': {
       const desc = parseMoney($('#fDesc').value || 0);
-      if (!confirm('Fechar sem pagamento? O valor ficará como débito na conta do cliente.')) break;
+      if (!(await dlgConfirmar({titulo: 'Fechar sem pagamento', mensagem: 'Fechar sem pagamento? O valor ficará como débito na conta do cliente.', confirmar: 'Fechar pendente'}))) break;
       try { const f = tx(() => fechar({clienteId: ds.c, data: ds.d, desconto: desc, pagarAgora: false})); toast(`Fechamento nº ${f.numero} pendente`); location.hash = `#/cliente/${ds.c}?tab=fechamentos`; } catch (er) { $('#fErr').textContent = er.message; }
       break;
     }
@@ -1762,7 +1906,7 @@ document.addEventListener('click', e => {
     case 'del-cli': {
       const cli = byId('clientes', ds.id); if (!cli) break;
       if (clientes.emUso(ds.id)) { toast('Este cliente tem agendamentos, fechamentos ou conta corrente e não pode ser excluído.'); dlgErr('Este cliente tem agendamentos, fechamentos ou conta corrente e não pode ser excluído.'); break; }
-      if (!confirm(`Excluir o cliente ${cli.nome}? Isto não pode ser desfeito.`)) break;
+      if (!(await dlgConfirmar({titulo: 'Excluir cliente', mensagem: `Excluir o cliente ${cli.nome}? Isto não pode ser desfeito.`, confirmar: 'Excluir', perigo: true}))) break;
       if (act(() => clientes.excluir(ds.id))) { closeDlg(); if (route.name === 'cliente') location.hash = '#/clientes'; toast('Cliente excluído'); }
       break;
     }
@@ -1792,9 +1936,9 @@ document.addEventListener('click', e => {
     case 'pay-comm': dlgPagarComissao(ds.id); break;
     case 'new-serv': dlgServ(); break;
     case 'edit-serv': dlgServ(ds.id); break;
-    case 'desativar-serv': if (confirm('Desativar este serviço? Ele deixa de aparecer para novos agendamentos e o histórico fica.') && act(() => ativarServico(ds.id, false))) { closeDlg(); toast('Serviço desativado'); } break;
+    case 'desativar-serv': if (await dlgConfirmar({titulo: 'Desativar serviço', mensagem: 'Desativar este serviço? Ele deixa de aparecer para novos agendamentos e o histórico fica.', confirmar: 'Desativar', perigo: true}) && act(() => ativarServico(ds.id, false))) { closeDlg(); toast('Serviço desativado'); } break;
     case 'reativar-serv': if (act(() => ativarServico(ds.id, true))) { closeDlg(); toast('Serviço reativado'); } break;
-    case 'excluir-serv': if (confirm('Excluir este serviço de vez? Ele nunca foi usado, então nada do histórico é perdido. Isto não pode ser desfeito.') && act(() => excluirServico(ds.id))) { closeDlg(); toast('Serviço excluído'); } break;
+    case 'excluir-serv': if (await dlgConfirmar({titulo: 'Excluir serviço', mensagem: 'Excluir este serviço de vez? Ele nunca foi usado, então nada do histórico é perdido. Isto não pode ser desfeito.', confirmar: 'Excluir', perigo: true}) && act(() => excluirServico(ds.id))) { closeDlg(); toast('Serviço excluído'); } break;
     case 'export': exportar(); break;
     case 'import': $('#fileIn').click(); break;
     case 'imp-plan': abrirImportarPlanilha(ds.tipo); break;
@@ -1822,6 +1966,8 @@ document.addEventListener('click', e => {
     case 'seguranca-backup-senha': segBackupSenhaAlternar(); break;
     case 'seg-bio-lock': segBioLock(); break;
     case 'seg-esqueci': dlgEsqueciPin(); break;
+    case 'onb-voltar': mostrarPrimeiroAcesso(1); break;
+    case 'onb-pular': fecharPrimeiroAcesso(true); toast('Você pode configurar o PIN depois em Configurações'); break;
     case 'ver-senha': alternarSenha(el); break;
     case 'config': dlgConfig(); break;
     case 'export-bak': exportarBackupAutomatico(); break;
@@ -1900,7 +2046,7 @@ document.addEventListener('change', e => {
   if (t.dataset.actInput === 'est-calc') dlg.querySelector('#eSaldoLive').textContent = dlg.querySelector('#eSaldo').textContent;
   if (t.id === 'aCli') { $('#aNovoWrap').hidden = t.value !== '__novo'; if (t.value === '__novo') $('#aNovoNome').focus(); } // cadastro rápido: só nome e celular
 });
-document.addEventListener('submit', e => {
+document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset.form; if (!kind || Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
   if (bloqueado) return;
@@ -1922,8 +2068,8 @@ document.addEventListener('submit', e => {
         }
         // B-11: hoje em horário que já passou pede confirmação (como a decisão R5 da agenda genérica)
         // RN-22: data passada é permitida, com confirmação (às vezes se lança um atendimento esquecido)
-        if (v('data') < today() && !confirm('Esta data já passou. Agendar mesmo assim?')) return;
-        if (v('data') === today() && Number(v('inicio')) < nowMin() && !confirm('Esse horário de hoje já passou. Agendar mesmo assim?')) return;
+        if (v('data') < today() && !(await dlgConfirmar({titulo: 'Data passada', mensagem: 'Esta data já passou. Agendar mesmo assim?', confirmar: 'Agendar mesmo assim'}))) return;
+        if (v('data') === today() && Number(v('inicio')) < nowMin() && !(await dlgConfirmar({titulo: 'Horário passado', mensagem: 'Esse horário de hoje já passou. Agendar mesmo assim?', confirmar: 'Agendar mesmo assim'}))) return;
         // B-07: cliente novo e agendamento na mesma transação: se der conflito, nada é criado
         const ag = tx(() => {
           if (cid === '__novo') { cid = uid(); estado.db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today()}); }
@@ -1940,8 +2086,8 @@ document.addEventListener('submit', e => {
         if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
         const dados = {data: v('data'), inicio: Number(v('inicio')), profId: v('prof'), servicoId: v('servico'), preco: parseMoney(v('preco'))};
         const remarcou = dados.data !== a0.data || dados.inicio !== a0.inicio;
-        if (remarcou && dados.data < today() && !confirm('Esta data já passou. Remarcar mesmo assim?')) return;
-        if (remarcou && dados.data === today() && dados.inicio < nowMin() && !confirm('Esse horário de hoje já passou. Remarcar mesmo assim?')) return;
+        if (remarcou && dados.data < today() && !(await dlgConfirmar({titulo: 'Data passada', mensagem: 'Esta data já passou. Remarcar mesmo assim?', confirmar: 'Remarcar mesmo assim'}))) return;
+        if (remarcou && dados.data === today() && dados.inicio < nowMin() && !(await dlgConfirmar({titulo: 'Horário passado', mensagem: 'Esse horário de hoje já passou. Remarcar mesmo assim?', confirmar: 'Remarcar mesmo assim'}))) return;
         const dataAntes = a0.data;
         const a = tx(() => editarAgendamento(f.dataset.id, dados));
         closeDlg(); toast('Agendamento atualizado');
@@ -2688,10 +2834,10 @@ async function restaurar(file) {
   try { novo = validarDb(JSON.parse(await textoDoBackup(file))); }
   catch (er) { throw new Error(er instanceof ErroBackup ? er.message : er instanceof DadosInvalidos ? `Backup recusado: ${er.message}. Nada foi alterado.` : 'Arquivo de backup inválido. Nada foi alterado.'); }
   const resumo = `${novo.clientes.length} clientes, ${novo.agendamentos.length} agendamentos, ${novo.fechamentos.length} fechamentos`;
-  if (!confirm(`Restaurar este backup (${resumo})?\n\nTODOS os dados atuais serão substituídos. Antes, uma cópia da base atual é guardada automaticamente no aparelho.`)) return;
+  if (!(await dlgConfirmar({titulo: 'Restaurar backup', mensagem: `Restaurar este backup (${resumo})?\n\nTODOS os dados atuais serão substituídos. Antes, uma cópia da base atual é guardada automaticamente no aparelho.`, confirmar: 'Restaurar backup', perigo: true}))) return;
   const dbAntes = estado.db, lockAntes = estado.locked;
   if (!lockAntes && !backupAutomatico('antes-de-restaurar')) {
-    if (!confirm('Não há espaço para a cópia automática. Baixar agora uma cópia da base atual e continuar?')) return;
+    if (!(await dlgConfirmar({titulo: 'Baixar cópia antes', mensagem: 'Não há espaço para a cópia automática. Baixar agora uma cópia da base atual e continuar?', confirmar: 'Baixar e continuar'}))) return;
     if (!(await exportar())) return; // com backup com senha, cancelar o diálogo cancela a importação
   }
   const reverter = () => {
@@ -2710,19 +2856,19 @@ $('#fileIn').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   try { await restaurar(file); } catch (er) { toast(er.message); }
 });
-function comecarVazio() {
+async function comecarVazio() {
   if (bloqueado || !estado.locked) return;
-  if (!confirm('Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.')) return;
+  if (!(await dlgConfirmar({titulo: 'Começar com base vazia', mensagem: 'Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.', confirmar: 'Começar vazio', perigo: true}))) return;
   if (estado.locked.raw != null && !estado.locked.resgate) baixar(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`);
   const l = estado.locked; estado.locked = null; estado.db = emptyDb();
   if (!save()) { estado.locked = l; estado.db = emptyDb(); toast('Não foi possível gravar. Nada foi alterado.'); return; }
   renderSafe();
 }
 /* B-02: dados de exemplo só atrás de ?demo=1, com confirmação e cópia automática antes */
-function carregarDemo() {
+async function carregarDemo() {
   if (estado.locked || bloqueado) return; // com o app trancado, a URL ?demo=1 não pode apagar dados
   if (estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length) {
-    if (!confirm('MODO DEMONSTRAÇÃO: isto substitui TODOS os dados atuais por dados fictícios. Uma cópia da base atual é guardada antes. Continuar?')) return;
+    if (!(await dlgConfirmar({titulo: 'Modo demonstração', mensagem: 'MODO DEMONSTRAÇÃO: isto substitui TODOS os dados atuais por dados fictícios. Uma cópia da base atual é guardada antes. Continuar?', confirmar: 'Carregar demonstração', perigo: true}))) return;
     if (!backupAutomatico('antes-da-demo')) { toast('Sem espaço para a cópia de segurança. Exporte um backup antes.'); return; }
   }
   const antes = estado.db;
@@ -2774,7 +2920,18 @@ const SEG_FORMS = {
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
     await gravarPinNovo(pin);
-    ultimaAtividade = Date.now(); closeDlg(); renderSafe(); toast('PIN ativado. O app vai pedir o PIN ao abrir.');
+    ultimaAtividade = Date.now();
+    let msgFinal = 'PIN ativado. O app vai pedir o PIN ao abrir.';
+    if (fd.get('ativarBio') && SEGURANCA.bio === true) {
+      try {
+        const id = await bioCriar();
+        if (await bioVerificar(id)) {
+          const atual = segLer();
+          if (atual?.pin && !atual.corrompido) { segGravar({...atual, bio: {id}}); msgFinal = 'PIN e biometria ativados.'; }
+        }
+      } catch { msgFinal = 'PIN ativado. A biometria não foi confirmada e pode ser ligada em Configurações.'; }
+    }
+    closeDlg(); location.hash = '#/config'; renderSafe(); toast(msgFinal);
   },
   async 'seg-pin-trocar'(f, fd) {
     const r = await segConferirPin(String(fd.get('atual') || '')); if (!r.ok) throw falha(r.msg, 'atual');
@@ -2782,13 +2939,41 @@ const SEG_FORMS = {
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
     await gravarPinNovo(pin);
-    closeDlg(); renderSafe(); toast('PIN trocado');
+    closeDlg(); location.hash = '#/config'; renderSafe(); toast('PIN trocado');
   },
   async 'seg-pin-desligar'(f, fd) {
     const r = await segConferirPin(String(fd.get('atual') || '')); if (!r.ok) throw falha(r.msg, 'atual');
     const est = segLer() || segNovo();
     try { segGravar({...est, pin: null, bio: null, falhas: 0, ate: 0}); } catch { throw new Error('Não foi possível gravar a alteração. O PIN continua ligado.'); }
-    closeDlg(); renderSafe(); toast('PIN desligado');
+    closeDlg(); location.hash = '#/config'; renderSafe(); toast('PIN desligado');
+  },
+  async 'onb-usuario'(f, fd) {
+    const est = String(fd.get('estabelecimento') || '').trim();
+    const usr = String(fd.get('usuario') || '').trim();
+    if (est.length < 2) throw falha('Informe o nome do estúdio ou negócio.', 'estabelecimento');
+    if (usr.length < 2) throw falha('Informe quem vai usar o aplicativo.', 'usuario');
+    tx(() => { Object.assign(estado.db.config, {estabelecimento: est.slice(0, 60), usuario: usr.slice(0, 60)}); });
+    renderChrome();
+    mostrarPrimeiroAcesso(2);
+  },
+  async 'onb-pin'(f, fd) {
+    const pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
+    const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
+    if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
+    await gravarPinNovo(pin);
+    ultimaAtividade = Date.now();
+    let msgFinal = 'Tudo pronto! PIN ativado.';
+    if (fd.get('ativarBio') && SEGURANCA.bio === true) {
+      try {
+        const id = await bioCriar();
+        if (await bioVerificar(id)) {
+          const atual = segLer();
+          if (atual?.pin && !atual.corrompido) { segGravar({...atual, bio: {id}}); msgFinal = 'Tudo pronto! PIN e biometria ativados.'; }
+        }
+      } catch { msgFinal = 'PIN ativado. Você pode ativar a biometria depois em Configurações.'; }
+    }
+    fecharPrimeiroAcesso(true);
+    toast(msgFinal);
   },
   async 'seg-backup-ciente'(f, fd) {
     if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
@@ -2826,7 +3011,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   if (f.dataset.enviando) return; f.dataset.enviando = '1'; segTrava(f, true);
   try { if (bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
-  catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else dlgErr(er.message, er.campo); }
+  catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else formErr(f, er.message, er.campo); }
   finally { delete f.dataset.enviando; segTrava(f, false); if (kind === 'seg-lock') segAtualizarEspera(); }
 });
 dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir: exportar devolve false, importar cancela (nada é alterado)
@@ -2855,10 +3040,10 @@ function segBioAlternar() {
     finally { bioEmCurso = false; }
   })();
 }
-function segBackupSenhaAlternar() {
+async function segBackupSenhaAlternar() {
   const est = segLer();
   if (est?.backupSenha) {
-    if (!confirm('Desligar o backup com senha? Os próximos backups saem sem senha. Backups antigos com senha continuam pedindo a senha para abrir.')) return;
+    if (!(await dlgConfirmar({titulo: 'Desligar backup com senha', mensagem: 'Desligar o backup com senha? Os próximos backups saem sem senha. Backups antigos com senha continuam pedindo a senha para abrir.', confirmar: 'Desligar', perigo: true}))) return;
     try { segGravar({...est, backupSenha: false}); } catch { toast('Não foi possível gravar a alteração.'); return; }
     renderSafe(); toast('Backup com senha desligado'); return;
   }
@@ -2900,6 +3085,9 @@ export function boot() {
   if (!estado.locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
   segurancaAoAbrir();
   renderSafe();
+  if (!estado.locked && !bloqueado && consulta.precisaPrimeiroAcesso(lerMeta(), segurancaAtiva())) {
+    mostrarPrimeiroAcesso(1);
+  }
   // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ }
   if (new URLSearchParams(location.search).get('demo') === '1') {
