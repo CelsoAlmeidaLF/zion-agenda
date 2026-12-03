@@ -16,7 +16,7 @@ import {STATUS_NOMES, STATUS_MANUAIS, FORMAS, formaValida, PASSOS_GRADE, PERIODO
 import {RelogioSistema} from '../infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from '../infrastructure/navegador/gerador-id-cripto.adapter.js';
 import {ehVCard, lerVCard, normalizarGoogleContatosCsv, contatosPickerParaLinhas} from '../domain/clientes/contatos-externos.js';
-import {suportaSeletorContatos, selecionarContatosDoCelular} from '../infrastructure/navegador/contatos-celular.adapter.js';
+import {suportaSeletorContatos, selecionarContatosDoCelular, classificarErroSeletorContatos} from '../infrastructure/navegador/contatos-celular.adapter.js';
 const relogio = new RelogioSistema(), ids = new GeradorIdCripto();
 const brl = Dinheiro.formatar, toC = Dinheiro.paraCentavos, fromC = Dinheiro.deCentavos, somaC = Dinheiro.somarCentavos, rateio = Dinheiro.rateio, rateio2 = Dinheiro.rateioAcumulado, parseMoney = Dinheiro.interpretar;
 const iso = DataISO.deDate, isDate = DataISO.ehValida, DATE_RE = DataISO.RE, addDays = DataISO.somarDias, dateObj = DataISO.paraDate;
@@ -2548,22 +2548,27 @@ function dlgMenuImportarClientes() {
     <button type="button" class="btn ghost" data-act="imp-plan" data-tipo="clientes">${ICON.table} Google Contatos (.csv), Excel (.xlsx) ou JSON</button>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Fechar</button>`);
 }
-function dlgGuiaContatosCelular(motivo = '') {
-  const avisoHtml = motivo
-    ? `<div class="aviso" role="alert"><b>O seletor direto de contatos não abriu neste PWA.</b><p style="margin:6px 0 0">${esc(motivo)}</p><p style="margin:6px 0 0">No Android, verifique em <b>Configurações › Apps › Chrome › Permissões › Contatos</b> ou importe agora em segundos via arquivo <b>.vcf</b> ou <b>Google Contatos</b> abaixo:</p></div>`
+function dlgGuiaContatosCelular(tipoErro = '') {
+  const textoErro = tipoErro === 'permissao'
+    ? 'O acesso à agenda foi bloqueado pelas permissões do celular ou do navegador.'
+    : tipoErro === 'ocupado'
+      ? 'O seletor de contatos já está aberto ou ocupado. Aguarde um instante e tente novamente.'
+      : 'Este navegador/PWA não conseguiu abrir a agenda nativa do celular.';
+  const avisoHtml = tipoErro
+    ? `<div class="aviso" role="alert"><b>${esc(textoErro)}</b><p>Para liberar no Android: abra <b>Configurações › Apps › Chrome › Permissões › Contatos › Permitir</b> (ou abra o link direto no Google Chrome) e tente novamente.</p><p>Se preferir, importe agora todos os contatos via arquivo <b>.vcf</b> ou <b>Google Contatos</b> abaixo:</p><button type="button" class="btn ghost" style="margin-top:10px;width:100%;background:var(--surface-0)" data-act="imp-contatos-celular">${ICON.contacts} Tentar novamente</button></div>`
     : `<p style="margin:0">Este navegador não permite abrir a agenda do celular diretamente, mas você pode importar todos os contatos em segundos usando um arquivo <b>.vcf</b> ou o <b>Google Contatos</b>:</p>`;
   openDlg('Importar contatos do celular', `<div class="form-grid">
     ${avisoHtml}
     <dl class="passos" style="margin:0">
       <dt>No Android</dt>
-      <dd>Abra o app <b>Contatos</b> › <b>Corrigir e gerenciar</b> › <b>Exportar para arquivo (.vcf)</b>. Depois toque no botão abaixo e escolha esse arquivo.</dd>
+      <dd>Abra o app <b>Contatos</b> › <b>Corrigir e gerenciar</b> › <b>Exportar para arquivo (.vcf)</b>. Depois toque em <b>Escolher arquivo</b>.</dd>
       <dt>No iPhone</dt>
       <dd>Abra o app <b>Contatos</b> › toque em <b>Listas</b> › segure em <b>Todos os Contatos</b> › <b>Exportar</b> e salve em <b>Arquivos</b> (.vcf).</dd>
       <dt>Pelo Google Contatos (computador ou celular)</dt>
       <dd>Acesse <b>contacts.google.com</b> › <b>Exportar</b> › <b>CSV do Google</b> (ou <b>vCard</b>) e importe sem precisar alterar nenhuma coluna.</dd>
     </dl>
   </div>`,
-  `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Escolher arquivo (.vcf ou .csv)</button>`);
+  `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button type="button" class="btn primary" data-act="imp-plan" data-tipo="clientes">${ICON.up} Escolher arquivo</button>`);
 }
 let selecionandoContatos = false;
 async function importarContatosDoCelular() {
@@ -2573,15 +2578,14 @@ async function importarContatosDoCelular() {
     return;
   }
   selecionandoContatos = true;
-  // Fecha eventual modal aberto de forma síncrona antes de abrir o seletor nativo do Android (preserva ativação do gesto e evita conflito de top-layer)
-  if (dlg.open) closeDlg();
+  // Invoca navigator.contacts.select sincronamente ANTES de qualquer mutação de DOM para preservar 100% do gesto do usuário
+  const prom = selecionarContatosDoCelular();
   let escolhidos;
   try {
-    escolhidos = await selecionarContatosDoCelular();
+    escolhidos = await prom;
   } catch (er) {
     selecionandoContatos = false;
-    const detalhe = er?.name && er?.message ? `${er.name}: ${er.message}` : (er?.message || 'O navegador/sistema bloqueou o seletor nativo.');
-    dlgGuiaContatosCelular(detalhe);
+    dlgGuiaContatosCelular(classificarErroSeletorContatos(er));
     return;
   }
   selecionandoContatos = false;
@@ -2591,6 +2595,7 @@ async function importarContatosDoCelular() {
     const plano = planejarImportacaoPlanilha('clientes', linhas);
     dlgPreviewPlanilha(plano, `Contatos do celular (${escolhidos.length} selecionado${escolhidos.length > 1 ? 's' : ''})`);
   } catch (er) {
+    closeDlg();
     toast(er.message || 'Não foi possível ler os contatos selecionados.');
   }
 }

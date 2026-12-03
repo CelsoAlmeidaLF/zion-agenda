@@ -8,6 +8,16 @@ export function suportaSeletorContatos() {
   return true;
 }
 
+/** Classifica a causa de falha do seletor nativo para mensagem amigável em PT-BR (sem expor stack/inglês ao usuário). */
+export function classificarErroSeletorContatos(err) {
+  if (!err) return 'desconhecido';
+  if (err.code === 'SELETOR_INDISPONIVEL' || err.message === 'SELETOR_INDISPONIVEL') return 'indisponivel';
+  if (err.name === 'NotAllowedError' || err.name === 'SecurityError') return 'permissao';
+  if (err.name === 'InvalidStateError') return 'ocupado';
+  if (err.name === 'TypeError') return 'bloqueado-so';
+  return 'desconhecido';
+}
+
 /**
  * Abre o seletor nativo de contatos do celular.
  * @returns {Promise<Array<{name?:string[], tel?:string[]}>|null>} lista escolhida, ou null se o usuário cancelou.
