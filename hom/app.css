@@ -166,6 +166,15 @@ a.li:hover,button.li:hover{background:var(--surface-hover);color:var(--text-prim
 .li b{display:block;font-weight:900;font-size:16.5px;overflow-wrap:anywhere}
 .li small{display:block;color:var(--text-muted);font-size:14.5px}
 .li .val{text-align:right;white-space:nowrap;font-size:17px}
+/* v0.11.0: card de cliente com link + ações (WhatsApp e excluir) */
+.cli-card{padding:8px 8px 8px 16px}
+.cli-link{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:var(--text-primary);text-decoration:none;min-height:46px}
+.cli-link:hover{color:var(--text-primary)}
+.cli-acoes{display:flex;align-items:center;gap:4px;flex:none}
+.cli-wa{color:#2f8a3e;border:1.5px solid #3fa34d}
+.cli-wa:hover{background:#eef8f0;color:#2f8a3e}
+.cli-del{color:var(--color-danger)}
+.cli-del:hover{background:#fdeaea;color:var(--color-danger)}
 .sec-title{font-size:14px;font-weight:900;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 2px 8px}
 .empty{text-align:center;color:var(--text-muted);padding:40px 16px}
 .empty b{display:block;font-size:19px;color:var(--text-primary);margin-bottom:4px}

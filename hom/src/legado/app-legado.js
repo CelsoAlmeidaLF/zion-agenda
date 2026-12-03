@@ -136,6 +136,7 @@ const ICON = {
   lock: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></svg>',
   info: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/></svg>',
   table: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>',
+  cake: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;vertical-align:-3px"><path d="M4 21h16M5 21v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 16c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0M12 12V8M12 5.5v.1"/></svg>',
   contacts: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 2v2M8 2v2"/><rect x="4" y="4" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M7.5 18a4.5 4.5 0 0 1 9 0"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;color:var(--text-disabled)"><path d="M9 6l6 6-6 6"/></svg>'
 };
@@ -997,7 +998,7 @@ function listaClientes(term) {
   const t = term.trim().toLowerCase(), td = t.replace(/\D/g, '');
   const l = estado.db.clientes.filter(c => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   if (!l.length) return `<div class="empty"><b>Nenhum cliente encontrado</b>Tente outro termo ou cadastre um novo.</div>`;
-  return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id); return `<a class="li card" href="#/cliente/${esc(c.id)}" style="border-radius:var(--radius-lg)"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}${ICON.chev}</a>`; }).join('')}</div>`;
+  return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id), wa = Telefone.linkWhatsApp(c.tel); return `<div class="li card cli-card" style="border-radius:var(--radius-lg)"><a class="cli-link" href="#/cliente/${esc(c.id)}"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}${c.aniversario ? ` · ${ICON.cake} ${esc(c.aniversario)}` : ''}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}</a><span class="cli-acoes">${wa ? `<a class="ibtn cli-wa" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" aria-label="Mandar mensagem no WhatsApp para ${esc(c.nome)}">${ICON.wa}</a>` : ''}<button type="button" class="ibtn cli-del" data-act="del-cli" data-id="${esc(c.id)}" aria-label="Excluir ${esc(c.nome)}">${ICON.trash}</button></span></div>`; }).join('')}</div>`;
 }
 VIEWS.cliente = ({params: [cid], q}) => {
   const c = byId('clientes', cid);
@@ -1021,6 +1022,7 @@ VIEWS.cliente = ({params: [cid], q}) => {
     body = `<div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
       <div class="card"><h3>Dados do cliente</h3><div class="between"><div><div class="muted">Celular</div><div style="font-size:19px">${esc(c.tel)}</div></div>
         <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${esc(c.tel.replace(/\D/g, ''))}" target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
+        ${c.aniversario ? `<p style="margin:12px 0 0" class="row">${ICON.cake}<span><b>Aniversário:</b> ${esc(c.aniversario)}</span></p>` : ''}
         ${c.obs ? `<p style="margin:12px 0 0"><b>Obs.:</b> ${esc(c.obs)}</p>` : ''}</div>
       ${visita(passadas, 'Última visita')}${visita(futuras, 'Próxima visita')}</div>`;
   } else if (tab === 'agendamentos') {
@@ -1194,7 +1196,7 @@ VIEWS.profissional = ({params: [pid]}) => {
   const per = periodoComissao();
   const regras = estado.db.regrasComissao.filter(r => r.profId === pid).map(r => ({r, s: byId('servicos', r.servicoId)})).sort((x, y) => x.s.nome.localeCompare(y.s.nome, 'pt-BR'));
   return `<div class="wrap stack">
-    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b><span class="muted">${resumoServicos(p.id)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
+    <div class="card row">${avatar(p, 'l')}<span class="grow"><b style="font-size:23px;font-weight:900;display:block">${esc(p.nome)}</b>${p.tel || p.aniversario ? `<span class="row" style="gap:8px;flex-wrap:wrap;margin:4px 0">${p.tel ? `<span>${esc(p.tel)}</span>${Telefone.linkWhatsApp(p.tel) ? `<a class="ibtn cli-wa" style="width:36px;height:36px" href="${esc(Telefone.linkWhatsApp(p.tel))}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp de ${esc(p.nome)}">${ICON.wa}</a>` : ''}` : ''}${p.aniversario ? `<span class="row" style="gap:4px">${ICON.cake} ${esc(p.aniversario)}</span>` : ''}</span>` : ''}<span class="muted">${resumoServicos(p.id)} · ${p.comissao}% · ${!p.ativo ? '<b>inativo</b>' : p.atende ? 'na agenda' : 'fora da agenda'}${(p.folgaDias || []).length ? ' · folga: ' + p.folgaDias.map(i => NOME_DIA[i].split('-')[0]).join(', ') : ''}${p.almoco ? ` · almoço ${hhmm(p.almoco[0])}–${hhmm(p.almoco[1])}` : ''}</span></span>
       <span style="text-align:right"><span class="badge" style="background:var(--fin-commission);font-size:15px">${brl(saldo)}</span><br><button class="link" data-act="pay-comm" data-id="${esc(pid)}" style="margin-top:8px">Pagar comissões</button></span></div>
     <div class="card" aria-labelledby="perTit"><h3 id="perTit" style="margin:0 0 6px">Comissões do período (${esc(PERIODOS_COMISSAO[estado.db.config.comissaoPeriodo].toLowerCase())})</h3>
       <div class="between"><span class="muted">${esc(dayText(per.ini))} a ${esc(dayText(per.fim))}</span><b class="money">${brl(comissaoDoPeriodo(pid, per))}</b></div>
@@ -1388,12 +1390,13 @@ function dlgStatus(id) {
   dlg.showModal();
 }
 function dlgCliente(id) {
-  const c = id ? byId('clientes', id) : {nome: '', tel: '', obs: ''};
+  const c = id ? byId('clientes', id) : {nome: '', tel: '', obs: '', aniversario: ''};
   openDlg(id ? 'Editar cliente' : 'Novo cliente', `<div class="form-grid">
     <div class="field"><label for="cNome">Nome completo</label><input id="cNome" name="nome" value="${esc(c.nome)}" maxlength="120" required autocomplete="off"></div>
     <div class="field"><label for="cTel">Celular</label><input id="cTel" name="tel" value="${esc(c.tel)}" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel" required><span class="hint">Formato (DDD) 9XXXX-XXXX</span></div>
+    <div class="field"><label for="cAniv">Aniversário (opcional)</label><input id="cAniv" name="aniversario" value="${esc(c.aniversario || '')}" inputmode="numeric" placeholder="dd/mm ou dd/mm/aaaa" maxlength="10" data-act-input="mask-aniv" autocomplete="off"><span class="hint">Ex.: 15/03 ou 15/03/1990</span></div>
     <div class="field"><label for="cObs">Observações internas</label><textarea id="cObs" name="obs" maxlength="5000">${esc(c.obs)}</textarea></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${esc(id || '')}"`);
+  </div><p class="err" role="alert"></p>`, `${id ? `<button type="button" class="btn danger" data-act="del-cli" data-id="${esc(id)}">${ICON.trash} Excluir</button>` : ''}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="cliente" data-id="${esc(id || '')}"`);
 }
 // horários do almoço: os da grade de Configurações; o valor salvo que não cai nela continua marcado, como "(fora da grade)"
 function optionsAlmoco(atual) {
@@ -1451,10 +1454,12 @@ function camposProfsServ(visiveis, selecionados, extra) {
     ${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>`;
 }
 function dlgProf(id) {
-  const p = id ? byId('profissionais', id) : {nome: '', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: almocoDoEstudio()};
+  const p = id ? byId('profissionais', id) : {nome: '', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: almocoDoEstudio(), tel: '', aniversario: ''};
   const al = p.almoco ? p.almoco : [null, null];
   openDlg(id ? 'Editar profissional' : 'Novo profissional', `<div class="form-grid two">
     <div class="field" style="grid-column:1/-1"><label for="pNome">Nome</label><input id="pNome" name="nome" value="${esc(p.nome)}" maxlength="120" required></div>
+    <div class="field"><label for="pTel">Celular (opcional)</label><input id="pTel" name="tel" value="${esc(p.tel || '')}" inputmode="tel" placeholder="(11) 90000-0000" data-act-input="mask-tel" autocomplete="off"></div>
+    <div class="field"><label for="pAniv">Aniversário (opcional)</label><input id="pAniv" name="aniversario" value="${esc(p.aniversario || '')}" inputmode="numeric" placeholder="dd/mm ou dd/mm/aaaa" maxlength="10" data-act-input="mask-aniv" autocomplete="off"></div>
     ${camposServicosProf(id)}
     <div class="field"><label for="pCom">Comissão (%)</label><input id="pCom" name="comissao" type="number" min="0" max="100" step="0.01" value="${esc(p.comissao)}" required></div>
     <div class="field"><label for="pCor">Cor do avatar</label><input id="pCor" name="cor" type="color" value="${hex(p.cor)}"></div>
@@ -1754,6 +1759,13 @@ document.addEventListener('click', e => {
     case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${esc(ds.d)}"`, false, String(estado.db.caixaInicial[ds.d] || '').replace('.', ',')); break;
     case 'new-mov': dlgMov(ds.d); break;
     case 'new-cli': dlgCliente(); break;
+    case 'del-cli': {
+      const cli = byId('clientes', ds.id); if (!cli) break;
+      if (clientes.emUso(ds.id)) { toast('Este cliente tem agendamentos, fechamentos ou conta corrente e não pode ser excluído.'); dlgErr('Este cliente tem agendamentos, fechamentos ou conta corrente e não pode ser excluído.'); break; }
+      if (!confirm(`Excluir o cliente ${cli.nome}? Isto não pode ser desfeito.`)) break;
+      if (act(() => clientes.excluir(ds.id))) { closeDlg(); if (route.name === 'cliente') location.hash = '#/clientes'; toast('Cliente excluído'); }
+      break;
+    }
     case 'edit-cli': dlgCliente(ds.id); break;
     case 'add-credito': dlgValor('Adicionar crédito', 'Valor do crédito / sinal (R$)', 'credito', `data-id="${esc(ds.id)}"`, true); break;
     case 'estornar': dlgEstorno(ds.id); break;
@@ -1843,6 +1855,7 @@ document.addEventListener('input', e => {
   if (a === 'est-com') { e.target.dataset.sujo = '1'; estComAvisos(e.target.closest('form')); }
   if (a === 'est-mot') dlg.querySelector('#eMotCont').textContent = e.target.value.length;
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
+  if (a === 'mask-aniv') e.target.value = DataISO.mascararAniversario(e.target.value);
   if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
   if (a === 'prof-serv-filtro') profServFiltrar(e.target.value);
   if (a === 'serv-prof-filtro') servProfFiltrar(e.target.value);
@@ -1991,10 +2004,12 @@ document.addEventListener('submit', e => {
         const dig = v('tel').replace(/\D/g, '');
         const dup = estado.db.clientes.find(c => c.tel.replace(/\D/g, '') === dig && c.id !== f.dataset.id);
         if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
+        const aniv = DataISO.normalizarAniversario(v('aniversario'));
+        if (aniv === null) throw falha('Aniversário inválido. Use dd/mm ou dd/mm/aaaa.', 'aniversario');
         if (f.dataset.id) {
-          tx(() => { const cli = byId('clientes', f.dataset.id); if (!cli) throw new Error('Cliente não encontrado.'); Object.assign(cli, {nome: v('nome'), tel: v('tel'), obs: v('obs')}); });
+          tx(() => { const cli = byId('clientes', f.dataset.id); if (!cli) throw new Error('Cliente não encontrado.'); Object.assign(cli, {nome: v('nome'), tel: v('tel'), obs: v('obs'), aniversario: aniv}); });
           closeDlg(); render(); toast('Cliente atualizado');
-        } else { const id = uid(); tx(() => estado.db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today()})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
+        } else { const id = uid(); tx(() => estado.db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today(), aniversario: aniv})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
         break;
       }
       case 'prof': {
@@ -2009,7 +2024,10 @@ document.addEventListener('submit', e => {
         const marcados = new Set(fd.getAll('servicos'));
         // sem serviço o profissional não aparece ao agendar: avisa, mas deixa salvar (segundo envio)
         if (!marcados.size && !f.dataset.avisado) { mostrarAviso(f, '<b>Sem serviços, ele não aparece ao agendar.</b><p>Você pode salvar assim e marcar os serviços depois.</p>', 'Salvar mesmo assim'); return; }
-        const dados = {nome: v('nome'), comissao: com, cor, atende: v('atende') === '1', ...disp};
+        if (v('tel') && !TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX ou deixe em branco.', 'tel');
+        const anivP = DataISO.normalizarAniversario(v('aniversario'));
+        if (anivP === null) throw falha('Aniversário inválido. Use dd/mm ou dd/mm/aaaa.', 'aniversario');
+        const dados = {nome: v('nome'), comissao: com, cor, atende: v('atende') === '1', ...disp, tel: v('tel'), aniversario: anivP};
         tx(() => { // profissional e vínculos com os serviços na mesma gravação
           let pid = f.dataset.id;
           if (pid) { const pr = byId('profissionais', pid); if (!pr) throw new Error('Profissional não encontrado.'); Object.assign(pr, dados); }
@@ -2381,11 +2399,12 @@ function planejarImportacaoPlanilha(tipo, linhas) {
       if (vistos.has(cel.dig)) { existentes++; continue; }
       let obs = iObs >= 0 ? String(row[iObs] ?? '').trim() : '';
       const niv = iNiv >= 0 ? String(row[iNiv] ?? '').trim() : '';
-      if (niv && !obs.toLowerCase().includes('anivers')) obs = obs ? `${obs} | Aniversário: ${niv}` : `Aniversário: ${niv}`;
+      const anivOk = DataISO.normalizarAniversario(niv);
+      if (niv && anivOk === null && !obs.toLowerCase().includes('anivers')) obs = obs ? `${obs} | Aniversário: ${niv}` : `Aniversário: ${niv}`;
       obs = obs.slice(0, 5000);
       const criRaw = iCri >= 0 ? String(row[iCri] ?? '').trim().slice(0, 10) : '';
       vistos.add(cel.dig);
-      novos.push({nome, tel: cel.tel, obs, criadoEm: isDate(criRaw) ? criRaw : today()});
+      novos.push({nome, tel: cel.tel, obs, criadoEm: isDate(criRaw) ? criRaw : today(), aniversario: anivOk || ''});
     }
   } else if (tipo === 'profissionais') {
     const iNome = colIdx(cab, 'nome', 'profissional');
@@ -2476,11 +2495,11 @@ function aplicarImportacaoPlanilha(plano) {
   backupAutomatico('antes-de-importar-planilha');
   tx(() => {
     if (plano.tipo === 'clientes') {
-      for (const c of plano.novos) estado.db.clientes.push({id: uid(), nome: c.nome, tel: c.tel, obs: c.obs, criadoEm: c.criadoEm});
+      for (const c of plano.novos) estado.db.clientes.push({id: uid(), nome: c.nome, tel: c.tel, obs: c.obs, criadoEm: c.criadoEm, aniversario: c.aniversario || ''});
     } else if (plano.tipo === 'profissionais') {
       for (const p of plano.novos) {
         const pid = uid();
-        estado.db.profissionais.push({id: pid, nome: p.nome, area: '', cor: p.cor, anel: p.cor, bg: '#f7f7f9', comissao: p.comissao, atende: p.atende, ativo: true, folgaDias: p.folgaDias, almoco: p.almoco});
+        estado.db.profissionais.push({id: pid, nome: p.nome, area: '', cor: p.cor, anel: p.cor, bg: '#f7f7f9', comissao: p.comissao, atende: p.atende, ativo: true, folgaDias: p.folgaDias, almoco: p.almoco, tel: '', aniversario: ''});
         for (const sid of p.servIds) { const s = byId('servicos', sid); if (s && !s.profs.includes(pid)) s.profs.push(pid); }
       }
       filtroProfs = null;

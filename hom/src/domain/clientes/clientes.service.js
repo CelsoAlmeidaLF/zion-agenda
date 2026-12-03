@@ -28,4 +28,23 @@ export class ClientesService {
     db.contaCliente.push({ id: this.#ids.novo(), clienteId, data, hora, desc: d, por: autor, valor: v, forma });
     db.movimentos.push({ id: this.#ids.novo(), data, hora, tipo: 'entrada', cat: 'Crédito', titulo: d, desc: `Cliente: ${cli.nome}`, valor: v, forma });
   }
+
+  /** Verifica se o cliente possui vínculos que impedem exclusão direta (integridade referencial). */
+  emUso(clienteId) {
+    const db = this.#db;
+    return db.agendamentos.some((a) => a.clienteId === clienteId)
+      || db.fechamentos.some((f) => f.clienteId === clienteId)
+      || db.contaCliente.some((c) => c.clienteId === clienteId);
+  }
+
+  /** Exclui um cliente sem histórico vinculado (agendamentos, fechamentos ou conta corrente). */
+  excluir(clienteId) {
+    const cli = this.#consulta.porId('clientes', clienteId);
+    if (!cli) throw new Error('Cliente não encontrado.');
+    if (this.emUso(clienteId)) {
+      throw new Error('Este cliente possui agendamentos, fechamentos ou movimentações na conta e não pode ser excluído.');
+    }
+    this.#db.clientes = this.#db.clientes.filter((c) => c.id !== clienteId);
+    return cli;
+  }
 }
