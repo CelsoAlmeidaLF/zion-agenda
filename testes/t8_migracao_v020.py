@@ -89,14 +89,14 @@ async def main():
         await p.js("(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();return 1})()")
         for _ in range(80):
             ks = await p.js("caches.keys()")
-            if 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.2.0' not in ks: break
+            if E.CACHE_ATUAL in ks and 'zion-agenda-v0.2.0' not in ks: break
             await asyncio.sleep(0.25)
         ks = await p.js("caches.keys()")
-        T('M2', 'SW v0.5.0 instalou, apagou o cache v0.2.0 e preservou os caches de outros apps (inclusive "zion-agenda" sem versao)',
-          'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
-        arqs = await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.5.0');return (await c.keys()).map(r=>new URL(r.url).pathname)})()")
-        T('M2b', 'cache v0.5.0 tem o shell completo (8 arquivos) e o app.js do cache e o novo (contem planejarEstorno)',
-          len(arqs) >= 8 and await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.5.0');const r=await c.match('./app.js');return (await r.text()).includes('planejarEstorno')})()"), arqs)
+        T('M2', f'SW v{E.VERSAO} instalou, apagou o cache v0.2.0 e preservou os caches de outros apps (inclusive "zion-agenda" sem versao)',
+          E.CACHE_ATUAL in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
+        arqs = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});return (await c.keys()).map(r=>new URL(r.url).pathname)}})()")
+        T('M2b', f'cache v{E.VERSAO} tem o shell completo (8 arquivos) e o app.js do cache e o novo (contem planejarEstorno)',
+          len(arqs) >= 8 and await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./app.js');return (await r.text()).includes('planejarEstorno')}})()"), arqs)
         raw_meio = await p.js("localStorage.getItem('zion-agenda.v1')")
         T('M3', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda esquema v2)', raw_meio == antes_raw, 'mudou')
         aberturas = 0
@@ -104,10 +104,10 @@ async def main():
             await p.cmd('Page.navigate', url=base)
             await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
             aberturas += 1
-            if 'v0.5.0' in await p.js("document.querySelector('#ver').textContent"): break
+            if f'v{E.VERSAO}' in await p.js("document.querySelector('#ver').textContent"): break
             await asyncio.sleep(0.5)
         est = await p.js("({ver:document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,rescue:document.querySelectorAll('[data-act^=rescue]').length,v:db.v,keys:Object.keys(localStorage).sort(),bruto:localStorage.getItem('zion-agenda.v1')===null?null:JSON.parse(localStorage.getItem('zion-agenda.v1')).v})")
-        T('M4', f'app novo abre direto na v0.4.0 ({aberturas} abertura), sem tela de recuperacao nem bloqueio; esquema em memoria v3', est['ver'] == 'ZION Agenda v0.5.0' and not est['locked'] and est['rescue'] == 0 and est['v'] == 5, est)
+        T('M4', f'app novo abre direto na v{E.VERSAO} ({aberturas} abertura), sem tela de recuperacao nem bloqueio; esquema em memoria v5', est['ver'] == f'ZION Agenda v{E.VERSAO}' and not est['locked'] and est['rescue'] == 0 and est['v'] == 5, est)
         T('M4b', 'abrir nao grava: no disco o esquema continua v2 ate a primeira alteracao (a leitura so migra em memoria)', est['bruto'] == 2, est['bruto'])
         bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
         T('M4c', 'cache v0.5.0 faz copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v2 byte a byte (motivo migracao-esquema-v2)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v2', (bak or {}).get('motivo'))
@@ -186,7 +186,7 @@ async def main():
         await p.cmd('Network.emulateNetworkConditions', offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         await p.cmd('Page.reload')
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>50")
-        T('M12', 'depois da atualizacao o app abre offline na v0.4.0 com os dados', await p.js("document.querySelector('#ver').textContent") == 'ZION Agenda v0.5.0' and await p.js("db.fechamentos.length") == 4)
+        T('M12', f'depois da atualizacao o app abre offline na v{E.VERSAO} com os dados', await p.js("document.querySelector('#ver').textContent") == f'ZION Agenda v{E.VERSAO}' and await p.js("db.fechamentos.length") == 4)
     finally:
         parar(); srv.shutdown(); shutil.rmtree(antigo, ignore_errors=True)
 

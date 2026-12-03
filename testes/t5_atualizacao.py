@@ -100,14 +100,14 @@ async def cenario(rotulo, modo, cache_quente):
         antes_upd = await p.js("(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();return 1})()")
         for _ in range(80):   # espera por estado: cache do SW novo presente e o antigo removido
             ks = await p.js("caches.keys()")
-            if 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.1.4' not in ks: break
+            if E.CACHE_ATUAL in ks and 'zion-agenda-v0.1.4' not in ks: break
             await asyncio.sleep(0.25)
         ks = await p.js("caches.keys()")
         T(f'{rotulo}-2', 'SW novo instalou e ativou sozinho; cache antigo do ZION removido; cache de outro app preservado',
-          'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.1.4' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks, ks)
+          E.CACHE_ATUAL in ks and 'zion-agenda-v0.1.4' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks, ks)
         if cache_quente:
-            idx = await p.js("(async()=>{const c=await caches.open('zion-agenda-v0.5.0');const r=await c.match('./index.html');const t=r?await r.text():'';return {temAppJs:t.includes('app.js'),inline:t.includes('const KEY')}})()")
-            print(f'  [info] C: index.html dentro do cache zion-agenda-v0.5.0 -> {idx}', flush=True)
+            idx = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./index.html');const t=r?await r.text():'';return {{temAppJs:t.includes('app.js'),inline:t.includes('const KEY')}}}})()")
+            print(f'  [info] C: index.html dentro do cache {E.CACHE_ATUAL} -> {idx}', flush=True)
         raw_meio = await p.js("localStorage.getItem('studioAgenda.v1')")
         T(f'{rotulo}-3', 'ate recarregar, os dados continuam intactos (nenhuma gravacao durante a troca do SW)', raw_meio == antes_raw or 'zion-agenda.v1' in await p.js("Object.keys(localStorage)"), 'mudou durante a troca')
 
@@ -117,14 +117,14 @@ async def cenario(rotulo, modo, cache_quente):
             await p.cmd('Page.navigate', url=base)
             await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
             aberturas += 1
-            if 'v0.5.0' in await p.js("document.querySelector('#ver')?document.querySelector('#ver').textContent:''"): break
+            if f'v{E.VERSAO}' in await p.js("document.querySelector('#ver')?document.querySelector('#ver').textContent:''"): break
             await asyncio.sleep(0.5)
         est = await p.js("""({ver:document.querySelector('#ver')&&document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,
             view:document.querySelector('#view').textContent,rescue:document.querySelectorAll('[data-act^=rescue]').length,
             keys:Object.keys(localStorage).sort(),err:document.querySelector('#alertas')?document.querySelector('#alertas').textContent:'',
             ctrl:!!navigator.serviceWorker.controller})""")
-        TK(f'{rotulo}-4', f'app novo abre direto (v0.4.0, {aberturas} abertura(s) apos o deploy), sem tela de recuperacao e sem bloqueio',
-          est['ver'] == 'ZION Agenda v0.5.0' and not est['locked'] and est['rescue'] == 0 and 'não puderam ser lidos' not in est['view'], {k: est[k] for k in ('ver', 'locked', 'rescue')})
+        TK(f'{rotulo}-4', f'app novo abre direto (v{E.VERSAO}, {aberturas} abertura(s) apos o deploy), sem tela de recuperacao e sem bloqueio',
+          est['ver'] == f'ZION Agenda v{E.VERSAO}' and not est['locked'] and est['rescue'] == 0 and 'não puderam ser lidos' not in est['view'], {k: est[k] for k in ('ver', 'locked', 'rescue')})
         TK(f'{rotulo}-4b', 'a primeira reabertura depois da instalacao do SW novo ja traz o app novo', aberturas == 1, f'{aberturas} aberturas')
         TK(f'{rotulo}-5', 'chave migrada: zion-agenda.v1 existe, studioAgenda.v1 removida, copia de seguranca zion-agenda.bak',
           'zion-agenda.v1' in est['keys'] and 'studioAgenda.v1' not in est['keys'] and 'zion-agenda.bak' in est['keys'], est['keys'])
@@ -174,7 +174,7 @@ async def cenario(rotulo, modo, cache_quente):
         await p.cmd('Page.reload')
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>50")
         off = await p.js("document.querySelector('#ver').textContent")
-        T(f'{rotulo}-11', 'depois da atualizacao o app abre offline na v0.4.0', off == 'ZION Agenda v0.5.0', off)
+        T(f'{rotulo}-11', f'depois da atualizacao o app abre offline na v{E.VERSAO}', off == f'ZION Agenda v{E.VERSAO}', off)
     finally:
         parar(); srv.shutdown(); shutil.rmtree(antigo, ignore_errors=True)
 

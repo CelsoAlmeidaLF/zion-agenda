@@ -80,18 +80,18 @@ async def main():
         await p.js("(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();return 1})()")
         for _ in range(80):
             ks = await p.js("caches.keys()")
-            if 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.3.0' not in ks: break
+            if E.CACHE_ATUAL in ks and 'zion-agenda-v0.3.0' not in ks: break
             await asyncio.sleep(0.25)
         ks = await p.js("caches.keys()")
-        T('N2', 'SW v0.5.0 instalou, apagou o cache v0.3.0 e preservou os caches de outros apps', 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.3.0' not in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
+        T('N2', f'SW v{E.VERSAO} instalou, apagou o cache v0.3.0 e preservou os caches de outros apps', E.CACHE_ATUAL in ks and 'zion-agenda-v0.3.0' not in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
         T('N3', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda esquema v3)', await p.js("localStorage.getItem('zion-agenda.v1')") == antes_raw)
         for _ in range(4):
             await p.cmd('Page.navigate', url=base)
             await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
-            if 'v0.5.0' in await p.js("document.querySelector('#ver').textContent"): break
+            if f'v{E.VERSAO}' in await p.js("document.querySelector('#ver').textContent"): break
             await asyncio.sleep(0.5)
         est = await p.js("({ver:document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,v:db.v,bruto:JSON.parse(localStorage.getItem('zion-agenda.v1')).v})")
-        T('N4', 'app novo abre direto na v0.5.0, sem recuperacao nem bloqueio; esquema v5 em memoria e v3 ainda no disco', est['ver'] == 'ZION Agenda v0.5.0' and not est['locked'] and est['v'] == 5 and est['bruto'] == 3, est)
+        T('N4', f'app novo abre direto na v{E.VERSAO}, sem recuperacao nem bloqueio; esquema v5 em memoria e v3 ainda no disco', est['ver'] == f'ZION Agenda v{E.VERSAO}' and not est['locked'] and est['v'] == 5 and est['bruto'] == 3, est)
         bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
         T('N5', 'copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v3 byte a byte (motivo migracao-esquema-v3)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v3', (bak or {}).get('motivo'))
         m = json.loads(await p.js("JSON.stringify(db)"))
@@ -148,7 +148,7 @@ async def main():
         await p.cmd('Network.emulateNetworkConditions', offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         await p.cmd('Page.reload')
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>50")
-        T('N16', 'depois da atualizacao o app abre offline na v0.5.0 com os dados', await p.js("document.querySelector('#ver').textContent") == 'ZION Agenda v0.5.0' and await p.js("db.fechamentos.length") == 3)
+        T('N16', f'depois da atualizacao o app abre offline na v{E.VERSAO} com os dados', await p.js("document.querySelector('#ver').textContent") == f'ZION Agenda v{E.VERSAO}' and await p.js("db.fechamentos.length") == 3)
     finally:
         parar(); srv.shutdown(); shutil.rmtree(antigo, ignore_errors=True)
 

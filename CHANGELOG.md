@@ -3,6 +3,26 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `app.js`, `sw.js` e `README.md` (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.6.1] — 2026-12-02
+
+### Corrigido (`fix`)
+- **Cadastro e edição de serviços com profissional opcional:** `validarServico` passa a aceitar `profs: []` (sem obrigar escolher profissional na criação do serviço), eliminando a dependência circular ao iniciar a base pelos serviços.
+- **UI de Serviços:** campo renomeado para **Quem executa (opcional)** com aviso limpo quando ainda não há profissionais ativos cadastrados, e marcação discreta `· Sem profissional` na lista de Serviços enquanto não houver vínculo.
+- **Testes:** `t16_prof_v050.py` (`J01`–`J03`), `t10_v040.py` (`S04`) e leitura dinâmica de `APP_VERSION` em `testes/lib.py` para acompanhar incrementos SemVer automaticamente.
+
+## [0.6.0] — 2026-12-02
+
+### Adicionado (`feat`)
+- **Importação em massa via Excel (`.xlsx`), CSV e ZION Clientes em Configurações:** motor nativo 100% offline e zero-dependência (leitor/escritor OOXML ZIP + CSV RFC-4180 com proteção anti-Zip-Bomb e CWE-1236) para importar Serviços, Clientes (compatível com `.xlsx`, `.csv` e `.json` do ZION Clientes) e Profissionais com prévia, deduplicação, backup automático pré-importação e gravação atômica (`tx`).
+- **Modelos de planilha:** downloads offline direto em Configurações (`Modelo Excel (.xlsx)` multi-aba e 3 arquivos `.csv`) e arquivos prontos em `modelos/`.
+- **Testes:** nova suíte `testes/t18_importacao_planilhas.py` (10 casos).
+
+## [0.5.1] — 2026-12-02
+
+### Corrigido (`fix`)
+- **Auditoria de negócio e segurança:** correção de 10 falhas de segurança (`SEC-01`..`SEC-10`) e 9 erros de regra de negócio (`NEG-01`..`NEG-09`), cobertos por `testes/t17_auditoria_negocio_seguranca.py` (21 casos).
+- **Configurações e Sobre simplificados:** remoção de blocos explicativos redundantes em Configurações; seção **Sobre** exibe apenas versão e descrição.
+
 ## [0.5.0] — 2026-12-02 (partes 1 e 2, mais a rodada do cadastro do profissional)
 
 ### Rodada do cadastro do profissional (João, 02/12/2026, RN-47)

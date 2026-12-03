@@ -4,7 +4,7 @@ Cada arquivo t*.py roda com servidor estatico, Chrome headless, perfil descartav
 (variaveis ZION_PORTA_APP, ZION_PORTA_CDP e ZION_APP, preenchidas por runner.py).
 Requer: google-chrome (ou CHROME=/caminho) e o pacote python "websockets".
 """
-import asyncio, base64, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
+import asyncio, base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 import websockets
@@ -12,6 +12,8 @@ from websockets.exceptions import ConnectionClosed
 
 AQUI = Path(__file__).resolve().parent
 APP = Path(os.environ.get('ZION_APP') or AQUI.parent)
+VERSAO = re.search(r"const APP_VERSION = '([\d.]+)'", (APP / 'app.js').read_text(encoding='utf-8')).group(1)
+CACHE_ATUAL = f'zion-agenda-v{VERSAO}'
 PORTA_APP = int(os.environ.get('ZION_PORTA_APP') or 0)
 PORTA_CDP = int(os.environ.get('ZION_PORTA_CDP') or 0)
 CHROME = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium')

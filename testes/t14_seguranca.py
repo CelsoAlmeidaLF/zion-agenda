@@ -527,7 +527,7 @@ async def pin_x_backup():
     T(f'{R}-P03', 'backup com config.seguranca.ativo=true e PIN em claro: abre, o validador descarta tudo, nao liga o bloqueio e o "123456" nao chega ao armazenamento', not r['ativa'] and r['seg'] is None and r['dbseg'] == '{"ativo":false}' and not r['todos'], r)
     # esquema continua v5 e v1..v5 abrem
     r = await p.js("({v:SCHEMA,e:emptyDb().v,ver:APP_VERSION})")
-    T(f'{R}-P04', 'nao precisou de migracao: esquema segue v5 (o estado do bloqueio fica fora do db), versao 0.5.0', r == {'v': 5, 'e': 5, 'ver': '0.5.0'}, r)
+    T(f'{R}-P04', f'nao precisou de migracao: esquema segue v5 (o estado do bloqueio fica fora do db), versao {E.VERSAO}', r == {'v': 5, 'e': 5, 'ver': E.VERSAO}, r)
     r = await p.js("""(()=>{const out=[];for(const v of [1,2,3,4,5]){const o=JSON.parse(JSON.stringify(db));o.v=v;if(v<5){delete o.config.lembreteBackupDias;delete o.config.seguranca}
       if(v<4){delete o.config.horario;delete o.config.comissaoPeriodo;o.regrasComissao=[]}if(v<2){o.config=undefined}
       try{out.push(validarDb(o).v)}catch(e){out.push(e.message)}}return out})()""")

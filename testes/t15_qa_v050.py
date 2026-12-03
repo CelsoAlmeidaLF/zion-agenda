@@ -717,18 +717,18 @@ async def q_migracao_v040():
         await p.js("(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();return 1})()")
         for _ in range(80):
             ks = await p.js("caches.keys()")
-            if 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.4.0' not in ks: break
+            if E.CACHE_ATUAL in ks and 'zion-agenda-v0.4.0' not in ks: break
             await asyncio.sleep(0.25)
         ks = await p.js("caches.keys()")
-        T(R + 'Q111', 'SW 0.5.0 instalou e removeu o cache da 0.4.0', 'zion-agenda-v0.5.0' in ks and 'zion-agenda-v0.4.0' not in ks, ks)
+        T(R + 'Q111', f'SW {E.VERSAO} instalou e removeu o cache da 0.4.0', E.CACHE_ATUAL in ks and 'zion-agenda-v0.4.0' not in ks, ks)
         T(R + 'Q112', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda v4 no disco)', await p.js("localStorage.getItem('zion-agenda.v1')") == antes_raw)
         for _ in range(4):
             await p.cmd('Page.navigate', url=base); await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
-            if 'v0.5.0' in await p.js("document.querySelector('#ver').textContent"): break
+            if f'v{E.VERSAO}' in await p.js("document.querySelector('#ver').textContent"): break
             await asyncio.sleep(0.5)
         await p.js(INSTR)
         est = await p.js("({ver:document.querySelector('#ver').textContent,locked:(typeof locked!=='undefined'&&locked)?locked.motivo:null,v:db.v,bruto:JSON.parse(localStorage.getItem('zion-agenda.v1')).v,seg:localStorage.getItem('zion-agenda.seg'),lock:!!document.querySelector('#lockScr')})")
-        T(R + 'Q113', '0.5.0 abre direto sobre a base 0.4.0: sem recuperacao, SEM tranca (usuaria antiga nao e trancada por surpresa), esquema v5 em memoria e v4 no disco, sem chave de seguranca', est['ver'] == 'ZION Agenda v0.5.0' and not est['locked'] and est['v'] == 5 and est['bruto'] == 4 and est['seg'] is None and not est['lock'], est)
+        T(R + 'Q113', f'{E.VERSAO} abre direto sobre a base 0.4.0: sem recuperacao, SEM tranca (usuaria antiga nao e trancada por surpresa), esquema v5 em memoria e v4 no disco, sem chave de seguranca', est['ver'] == f'ZION Agenda v{E.VERSAO}' and not est['locked'] and est['v'] == 5 and est['bruto'] == 4 and est['seg'] is None and not est['lock'], est)
         bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
         T(R + 'Q114', 'copia automatica ANTES de migrar: .bak guarda o texto da 0.4.0 byte a byte (motivo migracao-esquema-v4)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v4', bak and bak.get('motivo'))
         m = json.loads(await p.js("JSON.stringify(db)"))
@@ -762,7 +762,7 @@ async def q_migracao_v040():
         # segunda atualizacao: SW nao regride e abre offline trancado
         await p.cmd('Network.emulateNetworkConditions', offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         await p.cmd('Page.reload'); await p.esperar(LOCK, 30)
-        T(R + 'Q121', 'offline apos a migracao: o app abre (cache do SW) na 0.5.0 e ja trancado pelo PIN', await p.js("bloqueado") and await p.js("document.querySelector('#ver').textContent") == 'ZION Agenda v0.5.0')
+        T(R + 'Q121', f'offline apos a migracao: o app abre (cache do SW) na {E.VERSAO} e ja trancado pelo PIN', await p.js("bloqueado") and await p.js("document.querySelector('#ver').textContent") == f'ZION Agenda v{E.VERSAO}')
         await p.cmd('Network.emulateNetworkConditions', offline=False, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         # backup cifrado 0.5.0 aberto pela 0.4.0: recusado
         H.ROOT[0] = antigo

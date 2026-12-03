@@ -119,7 +119,7 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.5.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const APP_VERSION = '0.6.1';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
 const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida

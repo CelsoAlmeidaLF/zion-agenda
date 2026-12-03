@@ -27,7 +27,7 @@ async def main():
     r = await p.js("({cli:db.clientes.length,ag:db.agendamentos.length,prof:db.profissionais.length,v:db.v,ver:document.querySelector('#ver').textContent,side:document.querySelector('.side').textContent,reset:!!document.querySelector('[data-act=reset]'),meta:!!document.querySelector('meta[http-equiv=Content-Security-Policy]'),ls:Object.keys(localStorage)})")
     T('B-01', 'primeira abertura vazia, sem seed, sem Patricia', r['cli']==0 and r['ag']==0 and r['prof']==0 and 'Patrícia' not in r['side'] and 'Gerência' not in r['side'], r)
     T('B-02', 'menu sem "Dados de exemplo" / reset', not r['reset'] and 'exemplo' not in r['side'].lower(), r)
-    T('B-13a', 'rodape = v0.5.0 e esquema v5', r['ver']=='ZION Agenda v0.5.0' and r['v']==5, r)
+    T('B-13a', f'rodape = v{E.VERSAO} e esquema v5', r['ver']==f'ZION Agenda v{E.VERSAO}' and r['v']==5, r)
     T('N-01a', 'nome do estabelecimento ZION no menu', 'ZION' in r['side'], r['side'][:120])
     T('T-04a', 'primeira abertura nao grava a chave antiga', 'studioAgenda.v1' not in r['ls'], r['ls'])
     T('T-04b', 'navigator.storage.persist() chamado', await p.js("window.__persist||0")>=1)
