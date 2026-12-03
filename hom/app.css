@@ -359,10 +359,32 @@ input[data-pin]{letter-spacing:.3em;font-variant-numeric:tabular-nums}
 fieldset.ciente{border:0;margin:0;padding:0;min-width:0}
 fieldset.ciente legend{padding:0;font-size:14.5px;font-weight:900;color:var(--text-secondary)}
 
-/* cadastro do profissional: serviços que faz (v0.5.0, RN-47) */
-.serv-ferr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-.serv-ferr .search{flex:1 1 100%}
-.serv-ferr .btn{flex:1 1 auto;min-height:44px}
-.serv-grupo{margin:0 0 10px}
+/* cadastro do profissional: combo box personalizado de serviços (v0.7.0, RN-47) */
+.serv-combo{position:relative;display:flex;flex-direction:column;gap:0}
+.serv-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:50px;padding:10px 14px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-0);color:var(--text-primary);font-size:16px;font-weight:800;text-align:left;transition:border-color .15s,box-shadow .15s,background .15s}
+.serv-trigger:hover{background:var(--surface-hover)}
+.serv-trigger[aria-expanded="true"]{border-color:var(--color-brand);box-shadow:0 0 0 3px rgba(194,37,92,.15);border-bottom-left-radius:var(--radius-sm);border-bottom-right-radius:var(--radius-sm)}
+.serv-trigger-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.serv-trigger-txt.vazio{color:var(--text-placeholder);font-weight:600;font-style:italic}
+.serv-trigger-dir{display:inline-flex;align-items:center;gap:8px;flex:none}
+.serv-trigger .caret{width:20px;height:20px;color:var(--text-secondary);transition:transform .18s ease}
+.serv-trigger[aria-expanded="true"] .caret{transform:rotate(180deg);color:var(--color-brand)}
+.serv-drop{margin-top:6px;background:var(--surface-0);border:1.5px solid var(--border-card);border-radius:var(--radius-lg);box-shadow:0 12px 28px rgba(21,23,28,.12);overflow:hidden}
+.serv-ferr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;background:var(--surface-1);border-bottom:1px solid var(--border-soft)}
+.serv-ferr .search{flex:1 1 100%;min-height:46px;padding:0 12px}
+.serv-ferr .search input{min-height:44px;font-size:15.5px}
+.serv-ferr .btn{flex:1 1 auto;min-height:44px;padding:0 12px;font-size:14.5px}
+.serv-lista{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
+.serv-grupo{margin:0}
 .serv-grupo[hidden],.serv-lista [hidden]{display:none}
-.serv-cat{display:block;font-size:13px;font-weight:900;color:var(--text-muted);margin:0 0 4px;letter-spacing:.02em}
+.serv-cat{position:sticky;top:0;z-index:1;display:block;padding:6px 14px;background:var(--surface-2);border-bottom:1px solid var(--border-soft);font-size:12.5px;font-weight:900;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em}
+.serv-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;border-bottom:1px solid var(--border-soft);border-left:3px solid transparent;background:var(--surface-0);cursor:pointer;transition:background .12s,border-color .12s}
+.serv-item:last-child{border-bottom:0}
+.serv-item:hover{background:var(--surface-hover)}
+.serv-item:has(input:checked){background:#fdf2f6;border-left-color:var(--color-brand)}
+.serv-item:focus-within{outline:2px solid var(--color-action);outline-offset:-2px}
+.serv-item input[type="checkbox"]{width:20px;height:20px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--color-brand);cursor:pointer}
+.serv-item-nome{flex:1;min-width:0;font-size:15.5px;font-weight:800;color:var(--text-primary);overflow-wrap:anywhere}
+.serv-item-meta{flex:none;font-size:13.5px;font-weight:700;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.serv-vazio{margin:0;padding:16px 14px;text-align:center}
+@media (prefers-reduced-motion:reduce){.serv-trigger,.serv-trigger .caret,.serv-item{transition:none}}
