@@ -119,7 +119,7 @@ const FORMAS = {
 };
 
 /* ---------- store ---------- */
-const APP_VERSION = '0.7.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
+const APP_VERSION = '0.8.0';        // única fonte da versão do app (sw.js e README seguem; ver tools/verifica-versao.mjs)
 const SCHEMA = 5;                   // versão do esquema dos dados, gravada em db.v (B-13)
 const KEY = 'zion-agenda-hom.v1';       // chave de dados (T-04); o esquema real fica em db.v
 const OLD_KEY = 'zion-agenda-hom.antigo';  // chave antiga: migrada automaticamente e só então removida
@@ -2049,9 +2049,9 @@ function optionsAlmoco(atual) {
   const g = horasDaGrade(), l = atual != null && !g.includes(atual) ? [...g, atual].sort((a, b) => a - b) : g;
   return `<option value="" ${atual == null ? 'selected' : ''}>Sem almoço</option>` + l.map(m => `<option value="${hhmm(m)}" ${m === atual ? 'selected' : ''}>${hhmm(m)}${g.includes(m) ? '' : ' (fora da grade)'}</option>`).join('');
 }
-// "Serviços que faz": combo box personalizado com lista rolável agrupada por categoria, filtro e "Marcar todos"
-function textoResumoServicos(nomes) {
-  if (!nomes.length) return 'Selecionar serviços…';
+// Combo box multi-seleção personalizado (Design System ZION Agenda): usado em "Serviços que faz" e "Quem executa (opcional)"
+function textoResumoCombo(nomes, vazio) {
+  if (!nomes.length) return vazio;
   return nomes.slice(0, 2).join(', ') + (nomes.length > 2 ? ` +${nomes.length - 2}` : '');
 }
 function camposServicosProf(id) {
@@ -2063,8 +2063,8 @@ function camposServicosProf(id) {
   const muitos = ativos.length > 6;
   const durCurta = m => (m >= 60 ? (m / 60).toLocaleString('pt-BR') + ' h' : m + ' min');
   const grupos = cats.map(c => `<div class="serv-grupo" data-grupo><b class="serv-cat">${esc(c)}</b>${ativos.filter(s => s.categoria === c).map(s => `<label class="serv-item" data-serv-nome="${esc(s.nome.toLowerCase())}" data-serv-label="${esc(s.nome)}"><input type="checkbox" name="servicos" value="${esc(s.id)}" ${id && s.profs.includes(id) ? 'checked' : ''}><span class="serv-item-nome">${esc(s.nome)}</span><span class="serv-item-meta">${brl(s.preco)} · ${durCurta(s.duracao)}</span></label>`).join('')}</div>`).join('');
-  const resumo = textoResumoServicos(marcadosL.map(s => s.nome));
-  return `<fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0" id="pServ"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Serviços que faz</legend>
+  const resumo = textoResumoCombo(marcadosL.map(s => s.nome), 'Selecionar serviços…');
+  return `<fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0" id="pServ" data-combo-vazio="Selecionar serviços…"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Serviços que faz</legend>
     ${ativos.length ? `<div class="serv-combo">
       <button type="button" class="serv-trigger" id="pServBtn" data-act="prof-serv-toggle" aria-expanded="false" aria-controls="pServDrop">
         <span class="serv-trigger-txt${marcados ? '' : ' vazio'}" id="pServResumo">${esc(resumo)}</span>
@@ -2077,6 +2077,27 @@ function camposServicosProf(id) {
     </div>
     <p class="hint" id="pServCont" aria-live="polite" style="margin:6px 0 0">${marcados} de ${ativos.length} marcado${marcados === 1 ? '' : 's'}</p>` : '<p class="hint" style="margin:0">Nenhum serviço ativo cadastrado. Cadastre em Serviços e volte aqui para marcar.</p>'}
     ${inativos ? `<p class="hint" style="margin:6px 0 0">Também faz ${inativos} serviço${inativos > 1 ? 's' : ''} desativado${inativos > 1 ? 's' : ''}: o vínculo continua ao salvar.</p>` : ''}</fieldset>`;
+}
+function camposProfsServ(visiveis, selecionados, extra) {
+  const ordenados = [...visiveis].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const marcadosL = ordenados.filter(p => selecionados.includes(p.id));
+  const marcados = marcadosL.length;
+  const muitos = ordenados.length > 6;
+  const itens = ordenados.map(p => `<label class="serv-item" data-serv-nome="${esc(p.nome.toLowerCase())}" data-serv-label="${esc(p.nome)}"><input type="checkbox" name="profs" value="${esc(p.id)}" ${selecionados.includes(p.id) ? 'checked' : ''}><span class="dot" style="background:${hex(p.cor)}" aria-hidden="true"></span><span class="serv-item-nome">${esc(p.nome)}</span><span class="serv-item-meta">${esc(p.comissao)}% comissão</span></label>`).join('');
+  const resumo = textoResumoCombo(marcadosL.map(p => p.nome), 'Selecionar profissionais…');
+  return `<fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0" id="sProfs" data-combo-vazio="Selecionar profissionais…"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa (opcional)</legend>
+    ${ordenados.length ? `<div class="serv-combo">
+      <button type="button" class="serv-trigger" id="sProfsBtn" data-act="serv-prof-toggle" aria-expanded="false" aria-controls="sProfsDrop">
+        <span class="serv-trigger-txt${marcados ? '' : ' vazio'}" id="sProfsResumo">${esc(resumo)}</span>
+        <span class="serv-trigger-dir">${ICON.chevDown}</span>
+      </button>
+      <div class="serv-drop" id="sProfsDrop" hidden>
+        ${muitos ? `<div class="serv-ferr"><label class="search">${ICON.search}<span class="sr">Filtrar profissionais</span><input type="search" id="sProfsBusca" placeholder="Filtrar profissionais" data-act-input="serv-prof-filtro" autocomplete="off"></label><button type="button" class="btn ghost" data-act="serv-prof-todos">Marcar todos</button><button type="button" class="btn ghost" data-act="serv-prof-nenhum">Limpar</button></div>` : ''}
+        <div class="serv-lista" role="group" aria-label="Lista de profissionais">${itens}</div><p class="hint serv-vazio" hidden>Nenhum profissional com esse nome.</p>
+      </div>
+    </div>
+    <p class="hint" id="sProfsCont" aria-live="polite" style="margin:6px 0 0">${marcados} de ${ordenados.length} marcado${marcados === 1 ? '' : 's'}</p>` : '<p class="hint" style="margin:0">Nenhum profissional ativo. Você pode vincular depois no cadastro do profissional.</p>'}
+    ${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>`;
 }
 function dlgProf(id) {
   const p = id ? byId('profissionais', id) : {nome: '', cor: '#2f9a83', comissao: 40, atende: true, folgaDias: [], almoco: almocoDoEstudio()};
@@ -2094,31 +2115,40 @@ function dlgProf(id) {
     <div id="dlgAviso" style="grid-column:1/-1"></div>
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="prof" data-id="${esc(id || '')}"`);
 }
-// filtro por nome na lista de serviços do cadastro do profissional: esconde itens e categorias vazias (os marcados escondidos continuam marcados)
-function profServToggle(abrir) {
-  const btn = dlg.querySelector('#pServBtn'), drop = dlg.querySelector('#pServDrop');
+// helpers genéricos para os combo boxes multi-seleção (#pServ e #sProfs)
+function comboToggle(sel, abrir) {
+  const root = dlg.querySelector(sel); if (!root) return;
+  const btn = root.querySelector('.serv-trigger'), drop = root.querySelector('.serv-drop');
   if (!btn || !drop) return;
   const vaiAbrir = abrir === undefined ? drop.hidden : !!abrir;
   drop.hidden = !vaiAbrir;
   btn.setAttribute('aria-expanded', String(vaiAbrir));
 }
-function profServFiltrar(q) {
+function comboFiltrar(sel, q) {
+  const root = dlg.querySelector(sel); if (!root) return;
   const t = String(q || '').trim().toLowerCase();
-  dlg.querySelectorAll('#pServ [data-serv-nome]').forEach(l => { l.hidden = !!t && !l.dataset.servNome.includes(t); });
-  let n = 0;
-  dlg.querySelectorAll('#pServ [data-grupo]').forEach(g => { const v = !!g.querySelector('[data-serv-nome]:not([hidden])'); g.hidden = !v; if (v) n++; });
-  const vz = dlg.querySelector('.serv-vazio'); if (vz) vz.hidden = n > 0;
+  let vis = 0;
+  root.querySelectorAll('[data-serv-nome]').forEach(l => { const escnd = !!t && !l.dataset.servNome.includes(t); l.hidden = escnd; if (!escnd) vis++; });
+  root.querySelectorAll('[data-grupo]').forEach(g => { g.hidden = !g.querySelector('[data-serv-nome]:not([hidden])'); });
+  const vz = root.querySelector('.serv-vazio'); if (vz) vz.hidden = vis > 0;
 }
-function profServContar() {
-  const el = dlg.querySelector('#pServCont'), res = dlg.querySelector('#pServResumo');
-  const todos = [...dlg.querySelectorAll('#pServ input[name=servicos]')], marc = todos.filter(c => c.checked);
+function comboContar(sel) {
+  const root = dlg.querySelector(sel); if (!root) return;
+  const el = root.querySelector('[id$="Cont"]'), res = root.querySelector('.serv-trigger-txt');
+  const todos = [...root.querySelectorAll('input[type="checkbox"]')], marc = todos.filter(c => c.checked);
   if (el) el.textContent = `${marc.length} de ${todos.length} marcado${marc.length === 1 ? '' : 's'}`;
   if (res) {
     const nomes = marc.map(c => c.closest('[data-serv-label]')?.dataset.servLabel || '').filter(Boolean);
-    res.textContent = textoResumoServicos(nomes);
+    res.textContent = textoResumoCombo(nomes, root.dataset.comboVazio || 'Selecionar…');
     res.classList.toggle('vazio', !nomes.length);
   }
 }
+const profServToggle = abrir => comboToggle('#pServ', abrir);
+const profServFiltrar = q => comboFiltrar('#pServ', q);
+const profServContar = () => comboContar('#pServ');
+const servProfToggle = abrir => comboToggle('#sProfs', abrir);
+const servProfFiltrar = q => comboFiltrar('#sProfs', q);
+const servProfContar = () => comboContar('#sProfs');
 function dlgServ(id) {
   const s = id ? byId('servicos', id) : {nome: '', categoria: '', preco: '', duracao: 30, profs: [], ativo: true};
   const cats = [...new Set(db.servicos.map(x => x.categoria))];
@@ -2137,7 +2167,7 @@ function dlgServ(id) {
     <div class="field"><label for="sCat">Categoria</label><input id="sCat" name="categoria" list="catList" value="${esc(s.categoria)}" required maxlength="80"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
     <div class="field"><label for="sPreco">Preço (R$)</label><input id="sPreco" name="preco" inputmode="decimal" value="${esc(s.preco === '' ? '' : String(s.preco).replace('.', ','))}" required></div>
     <div class="field"><label for="sDur">Duração (minutos)</label><input id="sDur" name="duracao" type="number" inputmode="numeric" min="5" max="720" step="5" value="${esc(s.duracao)}" required data-desc="sDurDica" aria-describedby="sDurDica"><span class="hint" id="sDurDica">De 5 a 720, de 5 em 5.</span></div>
-    <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend style="font-size:14.5px;font-weight:900;color:var(--text-secondary);margin-bottom:6px">Quem executa (opcional)</legend>${visiveis.length ? `<div class="chips" style="flex-wrap:wrap">${visiveis.map(p => `<label class="chip"><input type="checkbox" name="profs" value="${esc(p.id)}" ${s.profs.includes(p.id) ? 'checked' : ''}>${esc(p.nome)}</label>`).join('')}</div>` : '<p class="hint" style="margin:0">Nenhum profissional ativo. Você pode vincular depois no cadastro do profissional.</p>'}${extra.length ? `<input type="hidden" name="profsExtra" value="${esc(extra.join(','))}">` : ''}</fieldset>
+    ${camposProfsServ(visiveis, s.profs, extra)}
     ${explica ? `<div style="grid-column:1/-1">${explica}</div>` : ''}
   </div><p class="err" role="alert"></p>`, `${botoes}<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn primary" type="submit">Salvar</button>`, `data-form="serv" data-id="${esc(id || '')}"`);
 }
@@ -2326,7 +2356,7 @@ function goDay(d) { const q = new URLSearchParams(route.q); q.set('d', d); locat
 
 const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']);
 document.addEventListener('click', e => {
-  if (dlg.open && !e.target.closest('#pServ')) profServToggle(false);
+  if (dlg.open && !e.target.closest('.serv-combo')) { profServToggle(false); servProfToggle(false); }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
   if (bloqueado && !SEG_LOCK_ACTS.has(a)) return;
@@ -2390,6 +2420,11 @@ document.addEventListener('click', e => {
       dlg.querySelectorAll('#pServ input[name=servicos]').forEach(c => { if (!c.closest('[hidden]')) c.checked = a === 'prof-serv-todos'; }); // só os listados (respeita o filtro)
       limparAviso(el.closest('form')); profServContar(); break;
     }
+    case 'serv-prof-toggle': servProfToggle(); break;
+    case 'serv-prof-todos': case 'serv-prof-nenhum': {
+      dlg.querySelectorAll('#sProfs input[name=profs]').forEach(c => { if (!c.closest('[hidden]')) c.checked = a === 'serv-prof-todos'; });
+      servProfContar(); break;
+    }
     case 'new-prof': dlgProf(); break;
     case 'edit-prof': dlgProf(ds.id); break;
     case 'pay-comm': dlgPagarComissao(ds.id); break;
@@ -2431,15 +2466,19 @@ document.addEventListener('click', e => {
     case 'install': instalarApp(); break;
   }
 });
+function fecharComboAberto() {
+  const drop = dlg.querySelector('.serv-drop:not([hidden])');
+  if (!drop) return false;
+  const combo = drop.closest('.serv-combo'), btn = combo?.querySelector('.serv-trigger');
+  drop.hidden = true;
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+  return true;
+}
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && dlg.open) {
-    const drop = dlg.querySelector('#pServDrop');
-    if (drop && !drop.hidden) { e.preventDefault(); e.stopPropagation(); profServToggle(false); dlg.querySelector('#pServBtn')?.focus(); }
-  }
+  if (e.key === 'Escape' && dlg.open && fecharComboAberto()) { e.preventDefault(); e.stopPropagation(); }
 });
 dlg.addEventListener('cancel', e => {
-  const drop = dlg.querySelector('#pServDrop');
-  if (drop && !drop.hidden) { e.preventDefault(); profServToggle(false); dlg.querySelector('#pServBtn')?.focus(); }
+  if (fecharComboAberto()) e.preventDefault();
 });
 document.addEventListener('input', e => {
   if (bloqueado) return;
@@ -2453,6 +2492,7 @@ document.addEventListener('input', e => {
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
   if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
   if (a === 'prof-serv-filtro') profServFiltrar(e.target.value);
+  if (a === 'serv-prof-filtro') servProfFiltrar(e.target.value);
 });
 document.addEventListener('input', e => { const fm = e.target.closest?.('form[data-form="prof"]'); if (fm && e.target.id !== 'pServBusca') limparAviso(fm); });
 /* horário de funcionamento: cada campo atualiza o estado em edição (hzEdit) */
@@ -2473,6 +2513,8 @@ document.addEventListener('change', e => {
   }
   const fp = t.closest?.('form[data-form="prof"]');
   if (fp && t.name === 'servicos') { limparAviso(fp); profServContar(); }
+  const fs = t.closest?.('form[data-form="serv"]');
+  if (fs && t.name === 'profs') servProfContar();
   if (fp && t.dataset.actChange === 'prof-almoco' && t.value === '') { // Sem almoço vale para os dois campos
     const outro = fp.elements[t.name === 'almocoIni' ? 'almocoFim' : 'almocoIni']; outro.value = '';
   }
