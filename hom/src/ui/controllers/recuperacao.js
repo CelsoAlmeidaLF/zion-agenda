@@ -1,7 +1,7 @@
 // Módulo de interface (SPEC-002): controllers/recuperacao. Recuperação do PIN por código de 8 palavras e por biometria assinada.
 // Tudo que mostra ou digita segredo vive no overlay #recScr, SEM rota (nada de segredo em location.hash) e é apagado ao bloquear (ZA-SEC-01).
 import {CodigoDeRecuperacao} from '../../domain/seguranca/codigo-recuperacao.js';
-import {$, ICON, SEG_FORMS, SEGURANCA, closeDlg, dlg, esc, falha, openDlg, pinCamposHTML, recuperacao, registrar, renderAlertas, renderSafe, segConferirPin, segLiberar, sessao, toast, validarPinNovo} from '../contexto.js';
+import {$, ICON, SEG_FORMS, SEGURANCA, baixar, closeDlg, dlg, esc, estado, falha, openDlg, pinCamposHTML, recuperacao, registrar, renderAlertas, renderSafe, segConferirPin, segLiberar, sessao, toast, today, validarPinNovo} from '../contexto.js';
 
 /** Estado do fluxo em andamento. Só na memória; vira null ao concluir, cancelar, bloquear ou sair do app. */
 let fluxo = null;
@@ -68,7 +68,8 @@ function telaCodigoMostrar() {
   const aviso = f.tipo === 'recuperacao' ? '<p class="aviso" style="margin:0">O código anterior <b>deixou de valer</b>. Anote este agora.</p>' : '';
   cartao(`${cabeca(ICON.shield, 'Seu código de recuperação', 'Anote as 8 palavras no papel, nesta ordem, e guarde longe do celular.')}
     ${aviso}<ol class="rec-palavras" aria-label="Código de recuperação">${f.palavras.map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-    <p class="hint" style="margin:0">Quem tiver este papel pode trocar o seu PIN: trate como uma chave. Não tire print, não envie por mensagem. Ninguém, nem a Systekna, consegue mostrar o código de novo.</p>
+    <button type="button" class="btn ghost block" data-act="rec-pdf">${ICON.down} Baixar PDF (chaves + hash SHA-256)</button>
+    <p class="hint" style="margin:0">Quem tiver este papel ou PDF pode trocar o seu PIN: trate como uma chave. Imprima e apague o arquivo do celular. Ninguém, nem a Systekna, consegue mostrar o código de novo.</p>
     <div class="pin-screen-actions"><button type="button" class="btn ghost" data-act="rec-cancelar">Cancelar</button>${f.podeAdiar ? '<button type="button" class="btn ghost" data-act="rec-depois">Fazer depois</button>' : ''}<button type="button" class="btn primary" data-act="rec-conferir">Anotei, conferir</button></div>
     ${f.podeAdiar ? '<p class="hint" style="margin:0">Sem o código, se você esquecer o PIN será preciso apagar os dados do celular e importar um backup.</p>' : ''}`, 'button.primary');
 }
@@ -203,6 +204,14 @@ const Acoes = {
   'rec-cancelar'() { recLimpar(); },
   'rec-adiar'() { recuperacao.consulta.adiar(); recLimpar(); renderAlertas(); },
   'rec-rever'() { if (fluxo?.palavras) telaCodigoMostrar(); },
+  async 'rec-pdf'() {
+    if (!fluxo?.palavras) return;
+    const est = estado.db?.config?.estabelecimento || 'ZION Agenda';
+    const usr = estado.db?.config?.usuario || '';
+    const {bytes} = await recuperacao.gerarPdf({palavras: fluxo.palavras, estabelecimento: est, usuario: usr, emitidoEm: new Date()});
+    baixar(bytes, `zion-agenda-codigo-recuperacao-${today()}.pdf`, 'application/pdf');
+    toast('PDF com as chaves e o hash SHA-256 baixado.');
+  },
   'rec-conferir'() { if (fluxo?.palavras) telaConferencia(); },
   async 'rec-depois'() { // "Fazer depois": só na criação do PIN (sem código); na migração é "Lembrar depois" (rec-adiar)
     const f = fluxo; if (!f || !f.podeAdiar) return;

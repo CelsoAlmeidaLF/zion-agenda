@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zionhom-'; // fixado por tools/publicar-hom.mjs (ZA-SEC-07)
-const VERSION = PREFIXO + 'v0.15.0';
+const VERSION = PREFIXO + 'v0.16.0';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
@@ -41,6 +41,7 @@ const SHELL = [
   './src/domain/importacao/celulas.js', './src/domain/importacao/importacao-planilha.service.js', './src/domain/importacao/limites-planilha.js', './src/domain/importacao/modelos-planilha.js',
   './src/domain/seguranca/codigo-recuperacao.js', './src/domain/seguranca/erro-backup.js', './src/domain/seguranca/lista-palavras-pt.js', './src/domain/seguranca/parametros-cripto.js', './src/domain/seguranca/politica-pin.js', './src/domain/seguranca/politica-senha-backup.js',
   './src/domain/servicos/servicos.service.js',
+  './src/infrastructure/arquivos/pdf-codigo-recuperacao.js',
   './src/infrastructure/demo/dados-demo.js',
   './src/infrastructure/navegador/armazenamento-persistente.adapter.js', './src/infrastructure/navegador/contatos-celular.adapter.js', './src/infrastructure/navegador/contatos-celular.port-adapter.js', './src/infrastructure/navegador/download.adapter.js', './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/instalacao-pwa.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js', './src/infrastructure/navegador/service-worker.registro.js',
   './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/prefixo-armazenamento.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',

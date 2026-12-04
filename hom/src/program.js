@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.16.0';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';
@@ -40,7 +40,9 @@ import {ConferirCodigoRecuperacaoUseCase} from './application/use-cases/seguranc
 import {GerarCodigoRecuperacaoUseCase, AtivarPinComCodigoUseCase, CadastrarCodigoRecuperacaoUseCase, RecuperarPinPorCodigoUseCase, RecuperarPinPorBiometriaUseCase, ConcluirRecuperacaoUseCase, RecuperacaoPorBiometriaConfigUseCase, ConsultarRecuperacaoUseCase} from './application/use-cases/seguranca/recuperacao-pin.use-cases.js';
 import {EmissorDeTicket} from './application/estado/ticket-recuperacao.js';
 import {LocalStorageCofreRecuperacao} from './infrastructure/seguranca/local-storage-cofre-recuperacao.adapter.js';
-import {aleatorio as aleatorioCripto, b64e as b64eCripto} from './infrastructure/seguranca/webcrypto.adapter.js';
+import {aleatorio as aleatorioCripto, b64e as b64eCripto, sha256Hex} from './infrastructure/seguranca/webcrypto.adapter.js';
+import {gerarPdfCodigoRecuperacao} from './infrastructure/arquivos/pdf-codigo-recuperacao.js';
+import {CodigoDeRecuperacao} from './domain/seguranca/codigo-recuperacao.js';
 import {cifrarBackup as cifrarBackupDe} from './infrastructure/seguranca/backup-cifrado.js';
 import {PoliticaDePin} from './domain/seguranca/politica-pin.js';
 import {SessaoDeBloqueio} from './application/estado/sessao-de-bloqueio.js';
@@ -216,7 +218,12 @@ const recuperacao = Object.freeze({
   porBio: new RecuperarPinPorBiometriaUseCase({cofre, cofreRec, biometria, emissor: emissorTicket, agoraMs: () => Date.now()}),
   concluir: new ConcluirRecuperacaoUseCase({cofre, cofreRec, cripto, gerar: gerarCodigo, emissor: emissorTicket, agoraMs: () => Date.now()}),
   bioConfig: new RecuperacaoPorBiometriaConfigUseCase({cofre, cofreRec, biometria, conferirPin}),
-  consulta: new ConsultarRecuperacaoUseCase({cofre, cofreRec, agoraMs: () => Date.now()})
+  consulta: new ConsultarRecuperacaoUseCase({cofre, cofreRec, agoraMs: () => Date.now()}),
+  async gerarPdf({palavras, estabelecimento, usuario, emitidoEm}) {
+    const hashHex = await sha256Hex(CodigoDeRecuperacao.canonico(palavras));
+    const bytes = gerarPdfCodigoRecuperacao({estabelecimento, usuario, palavras, hashHex, emitidoEm, versao: APP_VERSION});
+    return {hashHex, bytes};
+  }
 });
 const segLer = () => cofre.ler(), segNovo = () => cofre.novo(), segGravar = est => cofre.gravar(est);
 const cifrarBackup = (texto, senha) => cifrarBackupDe(texto, senha, APP_VERSION);

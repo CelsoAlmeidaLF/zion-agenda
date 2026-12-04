@@ -10,3 +10,7 @@ export const normSenha = (t) => String(t).normalize('NFKC');
 export async function baseKdf(texto) { return crypto.subtle.importKey('raw', enc.encode(normSenha(texto)), 'PBKDF2', false, ['deriveBits', 'deriveKey']); }
 export async function derivarBits(texto, sal, iter) { return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter }, await baseKdf(texto), 256)); }
 export async function derivarChaveAes(senha, sal, iter) { return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter }, await baseKdf(senha), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+export async function sha256Hex(texto) {
+  const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(String(texto ?? ''))));
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+}
