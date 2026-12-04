@@ -69,7 +69,6 @@ const agenda = new AgendaService({estado, ids, horario, conflitos, consulta, rel
 const passoGrade = () => horario.passo(), faixasDoDia = data => horario.faixasDoDia(data), fmtFaixas = HorarioFuncionamento.formatarFaixas, foraDoHorario = (data, ini, fim) => horario.foraDoHorario(data, ini, fim);
 const janelaDoDia = data => horario.janelaDoDia(data, estado.db.agendamentos.filter(a => a.data === data), estado.db.bloqueios.filter(b => b.data === data));
 const iniciosDoDia = data => horario.iniciosDoDia(data), horasDaGrade = () => horario.horasDaGrade(), almocoDoEstudio = () => horario.almocoDoEstudio();
-const salvarHorario = h => { estado.db.config.horario = HorarioFuncionamento.validarEdicao(h); return estado.db.config.horario; }; // vira ConfiguracaoService.salvarHorario na etapa 7
 const validarDisponibilidade = (dados, atual = null) => validarDisp(dados, atual, horario.passo());
 const conflito = (ag, ignoreId) => conflitos.verificar(ag, ignoreId);
 const criarAgendamento = dados => agenda.criarAgendamento(dados), editarAgendamento = (id, dados) => agenda.editarAgendamento(id, dados), mudarStatus = (id, st) => agenda.mudarStatus(id, st);
@@ -97,6 +96,16 @@ const estornadoC = f => estornos.estornadoC(f), saldoEstornavel = f => estornos.
 const planejarEstorno = (fid, dados) => estornos.planejar(fid, dados), estornar = (fid, dados, opcoes) => estornos.estornar(fid, dados, opcoes);
 const salvarRegraComissao = (dados, id) => comissoes.salvarRegra(dados, id), removerRegraComissao = id => comissoes.removerRegra(id);
 const periodoComissao = (data, tipo) => comissoes.periodo(data, tipo), comissaoDoPeriodo = (pid, per) => comissoes.doPeriodo(pid, per), resumoCaixa = data => caixa.resumo(data);
+
+/* ===== Etapa 7 da SPEC-001: cadastros e configuração vivem em src/domain ===== */
+import {EquipeService} from '../domain/equipe/equipe.service.js';
+import {ServicosService} from '../domain/servicos/servicos.service.js';
+import {ConfiguracaoService} from '../domain/configuracao/configuracao.service.js';
+const equipe = new EquipeService({...dep, horario}), servicos = new ServicosService(dep), configuracao = new ConfiguracaoService(dep);
+const servicosDoProf = pid => equipe.servicosDoProf(pid), vincularServicos = (pid, marcados) => equipe.vincularServicos(pid, marcados);
+const futurosAbertosDoProf = pid => equipe.futurosAbertosDoProf(pid), inativarProfissional = pid => equipe.inativarProfissional(pid), reativarProfissional = pid => equipe.reativarProfissional(pid);
+const servicoUsado = id => servicos.servicoUsado(id), validarServico = dados => servicos.validar(dados), salvarServico = (dados, id) => servicos.salvar(dados, id), excluirServico = id => servicos.excluir(id), ativarServico = (id, ativo) => servicos.ativar(id, ativo);
+const salvarHorario = h => configuracao.salvarHorario(h), salvarPeriodoComissao = tipo => configuracao.salvarPeriodoComissao(tipo), salvarLembreteBackup = dias => configuracao.salvarLembreteBackup(dias);
 
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -159,14 +168,6 @@ let APP_VERSION = '';               // vem do src/program.js (fonte única da ve
 
 /* ---------- domínio / regras de negócio ---------- */
 
-function salvarPeriodoComissao(tipo) {
-  if (!Object.hasOwn(PERIODOS_COMISSAO, tipo)) throw new Error('Escolha semanal, quinzenal ou mensal.');
-  estado.db.config.comissaoPeriodo = tipo;
-}
-function salvarLembreteBackup(dias) {
-  if (!LEMBRETE_OPCOES.includes(dias)) throw new Error('Escolha 7, 15 ou 30 dias, ou desligue o lembrete.');
-  estado.db.config.lembreteBackupDias = dias;
-}
 
 /* ===== Bloqueio do app e backup com senha (v0.5.0 parte 2, Pedro) =====
    DECISÕES DE SEGURANÇA (ver relatório e MANUAL):
@@ -573,70 +574,15 @@ function entregarBackup(texto, nome, depois) {
 }
 
 
-/* RN-47: o profissional tem serviços (o vínculo é servicos[].profs, o mesmo de "Quem executa"); o almoço vem da grade de Configurações. */
-const servicosDoProf = pid => estado.db.servicos.filter(s => s.ativo && s.profs.includes(pid)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 // "Corte, Escova +3" (até 2 nomes); sem serviço: "Nenhum serviço" em tom muted
 function resumoServicos(pid) {
   const l = servicosDoProf(pid);
   if (!l.length) return '<span class="muted">Nenhum serviço</span>';
   return esc(l.slice(0, 2).map(s => s.nome).join(', ')) + (l.length > 2 ? ` +${l.length - 2}` : '');
 }
-// marca/desmarca o profissional nos serviços ATIVOS; serviços desativados em que ele já está não são tocados (continuam vinculados)
-function vincularServicos(pid, marcados) {
-  for (const s of estado.db.servicos) {
-    if (!s.ativo) continue;
-    const tem = s.profs.includes(pid), quer = marcados.has(s.id);
-    if (quer && !tem) s.profs.push(pid); else if (!quer && tem) s.profs = s.profs.filter(x => x !== pid);
-  }
-}
 
 
-/* RN-30: inativar e reativar profissional. Inativo some da agenda e das listas de novo agendamento; histórico, comissões e extrato
-   continuam. Quem inativa recebe antes a lista de atendimentos futuros ainda abertos (a tela avisa e pede confirmação). */
-const futurosAbertosDoProf = pid => estado.db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => x.data.localeCompare(y.data) || x.inicio - y.inicio);
-function inativarProfissional(pid) {
-  const p = byId('profissionais', pid);
-  if (!p) throw new Error('Profissional não encontrado.');
-  p.ativo = false;
-  return futurosAbertosDoProf(pid);
-}
-function reativarProfissional(pid) {
-  const p = byId('profissionais', pid);
-  if (!p) throw new Error('Profissional não encontrado.');
-  p.ativo = true;
-}
 
-/* RN-31: serviços. Duração livre de 5 a 720 min, de 5 em 5. Excluir de verdade só se nunca foi usado em agendamento; se já foi, desativa. */
-const servicoUsado = id => estado.db.agendamentos.some(a => a.servicoId === id);
-function validarServico({nome, categoria, preco, duracao, profs = []}) {
-  const n = String(nome ?? '').trim(), c = String(categoria ?? '').trim();
-  if (n.length < 2 || !c) throw new Error('Preencha nome e categoria.');
-  if (n.length > 120 || c.length > 80) throw new Error('Nome (até 120) ou categoria (até 80) grande demais.');
-  if (typeof preco !== 'number' || !isFinite(preco) || !(toC(preco) > 0 && toC(preco) <= LIMITE_PRECO * 100)) throw falha('Preço deve ser maior que zero e de até R$ 1.000.000,00.', 'preco');
-  if (!Number.isInteger(duracao) || duracao < 5 || duracao > 720 || duracao % 5) throw falha('A duração deve ser de 5 a 720 minutos, de 5 em 5.', 'duracao');
-  if (!Array.isArray(profs)) throw new Error('Lista de profissionais inválida.');
-  if (profs.some(id => !byId('profissionais', id))) throw new Error('Profissional não encontrado.');
-  return {nome: n, categoria: c, preco: fromC(toC(preco)), duracao, profs: [...new Set(profs)]};
-}
-function salvarServico(dados, id = null) {
-  const v = validarServico(dados);
-  if (!id) { const s = {id: uid(), ...v, ativo: true}; estado.db.servicos.push(s); return s; }
-  const s = byId('servicos', id);
-  if (!s) throw new Error('Serviço não encontrado.');
-  return Object.assign(s, v); // agendamentos já feitos têm preço e duração congelados: não mudam
-}
-function excluirServico(id) {
-  const s = byId('servicos', id);
-  if (!s) throw new Error('Serviço não encontrado.');
-  if (servicoUsado(id)) throw new Error('Este serviço já foi usado em agendamentos e não pode ser excluído. Desative-o: ele deixa de aparecer para novos agendamentos e o histórico fica.');
-  estado.db.servicos = estado.db.servicos.filter(x => x.id !== id);
-  estado.db.regrasComissao = estado.db.regrasComissao.filter(r => r.servicoId !== id);
-}
-function ativarServico(id, ativo) {
-  const s = byId('servicos', id);
-  if (!s) throw new Error('Serviço não encontrado.');
-  s.ativo = !!ativo;
-}
 
 
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
@@ -2061,21 +2007,14 @@ document.addEventListener('submit', async e => {
         if (!cid) throw falha('Escolha o cliente.', 'cliente');
         if (!v('servico')) throw falha('Escolha um serviço.', 'servico');
         if (!isDate(v('data'))) throw falha('Data inválida.', 'data');
-        if (cid === '__novo') {
-          if (v('novoNome').length < 3) throw falha('Informe o nome do novo cliente.', 'novoNome');
-          if (v('novoNome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'novoNome');
-          if (!TEL_RE.test(v('novoTel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'novoTel');
-          const dig = v('novoTel').replace(/\D/g, '');
-          const dup = estado.db.clientes.find(c => c.tel.replace(/\D/g, '') === dig);
-          if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
-        }
+        if (cid === '__novo') clientes.validarNovoNoAgendamento({nome: v('novoNome'), tel: v('novoTel')});
         // B-11: hoje em horário que já passou pede confirmação (como a decisão R5 da agenda genérica)
         // RN-22: data passada é permitida, com confirmação (às vezes se lança um atendimento esquecido)
         if (v('data') < today() && !(await dlgConfirmar({titulo: 'Data passada', mensagem: 'Esta data já passou. Agendar mesmo assim?', confirmar: 'Agendar mesmo assim'}))) return;
         if (v('data') === today() && Number(v('inicio')) < nowMin() && !(await dlgConfirmar({titulo: 'Horário passado', mensagem: 'Esse horário de hoje já passou. Agendar mesmo assim?', confirmar: 'Agendar mesmo assim'}))) return;
         // B-07: cliente novo e agendamento na mesma transação: se der conflito, nada é criado
         const ag = tx(() => {
-          if (cid === '__novo') { cid = uid(); estado.db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today(), aniversario: ''}); }
+          if (cid === '__novo') cid = clientes.cadastrar({nome: v('novoNome'), tel: v('novoTel'), obs: ''}).id;
           return criarAgendamento({data: v('data'), clienteId: cid, profId: v('prof'), servicoId: v('servico'), inicio: Number(v('inicio')), status: v('status')});
         });
         closeDlg(); toast(`Agendado: ${hhmm(ag.inicio)} · ${nomeDe(ag)}`);
@@ -2146,43 +2085,22 @@ document.addEventListener('submit', async e => {
         break;
       }
       case 'cliente': {
-        if (v('nome').length < 3) throw falha('Nome deve ter ao menos 3 caracteres.', 'nome');
-        if (v('nome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'nome');
-        if (v('obs').length > 5000) throw falha('Observação pode ter até 5000 caracteres.', 'obs');
-        if (!TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX.', 'tel');
-        const dig = v('tel').replace(/\D/g, '');
-        const dup = estado.db.clientes.find(c => c.tel.replace(/\D/g, '') === dig && c.id !== f.dataset.id);
-        if (dup) throw new Error(`Celular já cadastrado para ${dup.nome}.`);
-        const aniv = DataISO.normalizarAniversario(v('aniversario'));
-        if (aniv === null) throw falha('Aniversário inválido. Use dd/mm ou dd/mm/aaaa.', 'aniversario');
+        const dadosCli = {nome: v('nome'), tel: v('tel'), obs: v('obs'), aniversario: v('aniversario')};
+        const aniv = clientes.validarCadastro(dadosCli, f.dataset.id || null);
         if (f.dataset.id) {
-          tx(() => { const cli = byId('clientes', f.dataset.id); if (!cli) throw new Error('Cliente não encontrado.'); Object.assign(cli, {nome: v('nome'), tel: v('tel'), obs: v('obs'), aniversario: aniv}); });
+          tx(() => clientes.editar(f.dataset.id, {...dadosCli, aniversario: aniv}));
           closeDlg(); render(); toast('Cliente atualizado');
-        } else { const id = uid(); tx(() => estado.db.clientes.push({id, nome: v('nome'), tel: v('tel'), obs: v('obs'), criadoEm: today(), aniversario: aniv})); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
+        } else { const id = tx(() => clientes.cadastrar({...dadosCli, aniversario: aniv}).id); closeDlg(); location.hash = `#/cliente/${id}`; toast('Cliente cadastrado'); }
         break;
       }
       case 'prof': {
-        const com = Number(v('comissao'));
-        if (v('nome').length < 2) throw falha('Informe o nome.', 'nome');
-        if (v('nome').length > 120) throw falha('Nome pode ter até 120 caracteres.', 'nome');
-        if (!(com >= 0 && com <= 100) || Math.round(com * 100) / 100 !== com) throw falha('Comissão deve ficar entre 0 e 100%, com até 2 casas decimais.', 'comissao');
-        const cor = hex(v('cor')), hm = x => (/^\d{2}:\d{2}$/.test(x) ? toMin(x) : null);
-        if ((v('almocoIni') === '') !== (v('almocoFim') === '')) throw falha('Escolha o início e o fim do almoço, ou Sem almoço nos dois.', v('almocoIni') === '' ? 'almocoIni' : 'almocoFim');
-        const atual = f.dataset.id ? byId('profissionais', f.dataset.id)?.almoco ?? null : null;
-        const disp = validarDisponibilidade({folgaDias: fd.getAll('folga').map(Number), almoco: v('almocoIni') === '' ? null : [hm(v('almocoIni')), hm(v('almocoFim'))]}, atual);
+        const cor = hex(v('cor')), hm = x => (/^\d{2}:\d{2}$/.test(x) ? toMin(x) : null), semIni = v('almocoIni') === '', semFim = v('almocoFim') === '';
+        const dadosProf = equipe.validarProfissional({nome: v('nome'), comissao: Number(v('comissao')), cor, atende: v('atende') === '1', folgaDias: fd.getAll('folga').map(Number), almoco: semIni ? null : [hm(v('almocoIni')), hm(v('almocoFim'))], almocoIncompleto: semIni !== semFim ? (semIni ? 'almocoIni' : 'almocoFim') : null}, f.dataset.id || null);
         const marcados = new Set(fd.getAll('servicos'));
         // sem serviço o profissional não aparece ao agendar: avisa, mas deixa salvar (segundo envio)
         if (!marcados.size && !f.dataset.avisado) { mostrarAviso(f, '<b>Sem serviços, ele não aparece ao agendar.</b><p>Você pode salvar assim e marcar os serviços depois.</p>', 'Salvar mesmo assim'); return; }
-        if (v('tel') && !TEL_RE.test(v('tel'))) throw falha('Celular inválido. Use (DDD) 9XXXX-XXXX ou deixe em branco.', 'tel');
-        const anivP = DataISO.normalizarAniversario(v('aniversario'));
-        if (anivP === null) throw falha('Aniversário inválido. Use dd/mm ou dd/mm/aaaa.', 'aniversario');
-        const dados = {nome: v('nome'), comissao: com, cor, atende: v('atende') === '1', ...disp, tel: v('tel'), aniversario: anivP};
-        tx(() => { // profissional e vínculos com os serviços na mesma gravação
-          let pid = f.dataset.id;
-          if (pid) { const pr = byId('profissionais', pid); if (!pr) throw new Error('Profissional não encontrado.'); Object.assign(pr, dados); }
-          else { pid = uid(); estado.db.profissionais.push({id: pid, area: '', ...dados, anel: cor, bg: '#f7f7f9', ativo: true}); } // area: só para backups antigos; não é editada nem exibida
-          vincularServicos(pid, marcados);
-        });
+        const dados = {...dadosProf, ...equipe.validarContato({tel: v('tel'), aniversario: v('aniversario')})};
+        tx(() => equipe.salvarProfissional(dados, f.dataset.id || null, marcados)); // profissional e vínculos com os serviços na mesma gravação
         if (!f.dataset.id) filtroProfs = null;
         closeDlg(); render(); toast('Profissional salvo'); break;
       }
@@ -2219,8 +2137,7 @@ document.addEventListener('submit', async e => {
         closeDlg(); render(); toast(`Pagamento de ${brl(val)} registrado`); break;
       }
       case 'config': {
-        if (v('estabelecimento').length < 2) throw new Error('Informe o nome do estabelecimento.');
-        tx(() => { Object.assign(estado.db.config, {estabelecimento: v('estabelecimento').slice(0, 60), usuario: v('usuario').slice(0, 60)}); }); // preserva horario e comissaoPeriodo
+        tx(() => configuracao.salvarIdentificacao({estabelecimento: v('estabelecimento'), usuario: v('usuario')})); // preserva horario e comissaoPeriodo
         closeDlg(); render(); toast('Identificação salva'); break;
       }
     }
@@ -3118,7 +3035,7 @@ export const PONTE = {
   agendamentosNoBloqueio: [() => agendamentosNoBloqueio],
   aleatorio: [() => aleatorio],
   apagarTudoDoAparelho: [() => apagarTudoDoAparelho, v => { apagarTudoDoAparelho = v; }],
-  ativarServico: [() => ativarServico, v => { ativarServico = v; }],
+  ativarServico: [() => ativarServico],
   autor: [() => autor],
   b64d: [() => b64d],
   b64e: [() => b64e],
@@ -3159,7 +3076,7 @@ export const PONTE = {
   esc: [() => esc],
   estCalc: [() => estCalc, v => { estCalc = v; }],
   estornar: [() => estornar],
-  excluirServico: [() => excluirServico, v => { excluirServico = v; }],
+  excluirServico: [() => excluirServico],
   exportPendente: [() => exportPendente, v => { exportPendente = v; }],
   exportar: [() => exportar, v => { exportar = v; }],
   exportarBackupAutomatico: [() => exportarBackupAutomatico, v => { exportarBackupAutomatico = v; }],
@@ -3174,7 +3091,7 @@ export const PONTE = {
   horarioPadrao: [() => horarioPadrao],
   hourPx: [() => hourPx],
   iguais: [() => iguais],
-  inativarProfissional: [() => inativarProfissional, v => { inativarProfissional = v; }],
+  inativarProfissional: [() => inativarProfissional],
   iniciosDoDia: [() => iniciosDoDia],
   invalido: [() => invalido],
   janelaDoDia: [() => janelaDoDia],
@@ -3199,7 +3116,7 @@ export const PONTE = {
   planTipoAtivo: [() => planTipoAtivo, v => { planTipoAtivo = v; }],
   planejarEstorno: [() => planejarEstorno],
   profsAgenda: [() => profsAgenda],
-  reativarProfissional: [() => reativarProfissional, v => { reativarProfissional = v; }],
+  reativarProfissional: [() => reativarProfissional],
   receberPendente: [() => receberPendente],
   removerBloqueio: [() => removerBloqueio],
   removerRegraComissao: [() => removerRegraComissao],
@@ -3216,10 +3133,10 @@ export const PONTE = {
   saldoProf: [() => saldoProf],
   salvarBloqueio: [() => salvarBloqueio],
   salvarHorario: [() => salvarHorario],
-  salvarLembreteBackup: [() => salvarLembreteBackup, v => { salvarLembreteBackup = v; }],
-  salvarPeriodoComissao: [() => salvarPeriodoComissao, v => { salvarPeriodoComissao = v; }],
+  salvarLembreteBackup: [() => salvarLembreteBackup],
+  salvarPeriodoComissao: [() => salvarPeriodoComissao],
   salvarRegraComissao: [() => salvarRegraComissao],
-  salvarServico: [() => salvarServico, v => { salvarServico = v; }],
+  salvarServico: [() => salvarServico],
   save: [() => (Object.hasOwn(uow, "salvar") ? uow.salvar : salvarOriginal), v => { if (v === salvarOriginal) delete uow.salvar; else uow.salvar = v; }],
   saveFailed: [() => estado.saveFailed, v => { estado.saveFailed = v; }],
   seed: [() => seed, v => { seed = v; }],
