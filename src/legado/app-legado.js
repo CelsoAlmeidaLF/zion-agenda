@@ -16,7 +16,7 @@ import {STATUS_NOMES, STATUS_MANUAIS, FORMAS, formaValida, PASSOS_GRADE, PERIODO
 import {RelogioSistema} from '../infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from '../infrastructure/navegador/gerador-id-cripto.adapter.js';
 import {ehVCard, lerVCard, normalizarGoogleContatosCsv, contatosPickerParaLinhas} from '../domain/clientes/contatos-externos.js';
-import {suportaSeletorContatos, selecionarContatosDoCelular, classificarErroSeletorContatos} from '../infrastructure/navegador/contatos-celular.adapter.js';
+import {ContatosNavegador} from '../infrastructure/navegador/contatos-celular.port-adapter.js';
 const relogio = new RelogioSistema(), ids = new GeradorIdCripto();
 const brl = Dinheiro.formatar, toC = Dinheiro.paraCentavos, fromC = Dinheiro.deCentavos, somaC = Dinheiro.somarCentavos, rateio = Dinheiro.rateio, rateio2 = Dinheiro.rateioAcumulado, parseMoney = Dinheiro.interpretar;
 const iso = DataISO.deDate, isDate = DataISO.ehValida, DATE_RE = DataISO.RE, addDays = DataISO.somarDias, dateObj = DataISO.paraDate;
@@ -112,7 +112,8 @@ import {PoliticaDePin, MINUTOS_OPCOES, MINUTOS_PADRAO, TENTATIVAS_LIVRES, ESPERA
 import {validarSenhaBackup, SENHA_BACKUP_MIN} from '../domain/seguranca/politica-senha-backup.js';
 import {SEG_PIN_ITER, BACKUP_ITER, BACKUP_ITER_MIN, BACKUP_ITER_MAX, BACKUP_FORMATO} from '../domain/seguranca/parametros-cripto.js';
 import {enc, dec, b64e, b64d, b64url, aleatorio, iguais, normSenha, baseKdf, derivarBits, derivarChaveAes} from '../infrastructure/seguranca/webcrypto.adapter.js';
-import {ErroBackup, aadBackup, cifrarBackup as cifrarBackupDe, envelopeDe, validarEnvelope, decifrarBackup} from '../infrastructure/seguranca/backup-cifrado.js';
+import {ErroBackup} from '../domain/seguranca/erro-backup.js';
+import {aadBackup, cifrarBackup as cifrarBackupDe, envelopeDe, validarEnvelope, decifrarBackup} from '../infrastructure/seguranca/backup-cifrado.js';
 import {LocalStorageCofreBloqueio, SEG_KEY} from '../infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js';
 import {CriptoPinWebCrypto} from '../infrastructure/seguranca/cripto-pin.adapter.js';
 import {WebAuthnBiometria} from '../infrastructure/seguranca/webauthn-biometria.adapter.js';
@@ -132,6 +133,19 @@ const segConferirPin = pin => conferirPin.executar(pin), bioCriar = () => biomet
 /* Ponte para o e2e (t17): o fallback em memória das falhas agora é privado do cofre; zerar os três campos chega ao cofre. Pedro: preferir testar pelo cofre na etapa 12. */
 const segMem = {set ativo(v) { if (v === false) cofre.zerarMemoria(); }, set falhas(v) { if (v === 0) cofre.zerarMemoria(); }, set ate(v) { if (v === 0) cofre.zerarMemoria(); }};
 
+/* ===== Etapa 10 da SPEC-001: backup, restauração, importação, base vazia, demonstração e apagar tudo são casos de uso em src/application ===== */
+import {SessaoDeBloqueio} from '../application/estado/sessao-de-bloqueio.js';
+import {ExportarBackupUseCase, ExportarCopiaAutomaticaUseCase, RegistrarBackupExportadoUseCase} from '../application/use-cases/backup/exportar-backup.use-cases.js';
+import {AbrirBackupUseCase} from '../application/use-cases/backup/abrir-backup.use-case.js';
+import {RestaurarBackupUseCase} from '../application/use-cases/backup/restaurar-backup.use-case.js';
+import {ApagarTudoUseCase} from '../application/use-cases/backup/apagar-tudo.use-case.js';
+import {ComecarVazioUseCase} from '../application/use-cases/backup/comecar-vazio.use-case.js';
+import {CarregarDemoUseCase} from '../application/use-cases/backup/carregar-demo.use-case.js';
+import {LerPlanilhaUseCase, PlanejarImportacaoPlanilhaUseCase, AplicarImportacaoPlanilhaUseCase, BaixarModeloPlanilhaUseCase} from '../application/use-cases/importacao/importacao.use-cases.js';
+import {ConsultasSistema} from '../application/consultas/consultas-sistema.js';
+import {DadosDemoPadrao} from '../infrastructure/demo/dados-demo.js';
+import {CifraBackupWebCrypto} from '../infrastructure/seguranca/cifra-backup.adapter.js';
+import {PlanilhasNavegador} from '../infrastructure/planilhas/planilhas.adapter.js';
 /* ===== Etapa 9 da SPEC-001: importação de planilhas (CSV, ZIP, XLSX) em src/infrastructure/planilhas; regras em src/domain/importacao ===== */
 import {PLAN_MAX_BYTES, PLAN_MAX_LINHAS} from '../domain/importacao/limites-planilha.js';
 import {MODELOS_PLANILHA} from '../domain/importacao/modelos-planilha.js';
@@ -217,7 +231,7 @@ let APP_VERSION = '';               // vem do src/program.js (fonte única da ve
    - Biometria: WebAuthn, autenticador da plataforma, userVerification "required". É atalho da tranca (o celular diz sim ou não); não cifra nada.
    - Backup cifrado: PBKDF2-SHA256 1.000.000 iterações, AES-256-GCM, sal 16 B, IV 12 B, cabeçalho autenticado (AAD), formato versionado. */
 const SEGURANCA = {disponivel: !!(globalThis.crypto?.subtle), bio: null}; // bio: null = verificando, true/false = o aparelho tem (ou não) biometria
-let bloqueado = false, ultimaAtividade = Date.now(), pinEmConferencia = false, pinDerivando = false, bioEmCurso = false;
+const sessao = new SessaoDeBloqueio({agoraMs: () => Date.now()}); // a tranca (antes: bloqueado, ultimaAtividade, pinEmConferencia, pinDerivando, bioEmCurso)
 
 
 const segurancaAtiva = () => { const e = segLer(); return !!(e && (e.pin || e.corrompido)); };
@@ -235,8 +249,8 @@ function lerBiometria() { // BIO-01: depois de descobrir o suporte, reavalia Con
 /* ---- tela de bloqueio ---- */
 let lockTick = null;
 function segBloquear() {
-  if (bloqueado) return;
-  bloqueado = true;
+  if (sessao.bloqueado) return;
+  sessao.bloqueado = true;
   closeDlg(); fecharConfirmacao(); closeMenu({devolverFoco: false}); // ZA-SEC-01: o dlgConfirm também não pode sobreviver à tranca
   document.body.classList.add('bloqueado'); $('.app').inert = true;
   document.title = 'ZION Agenda bloqueado';
@@ -244,7 +258,7 @@ function segBloquear() {
 }
 function segLiberar() {
   clearInterval(lockTick);
-  bloqueado = false; ultimaAtividade = Date.now();
+  sessao.bloqueado = false; sessao.ultimaAtividade = Date.now();
   document.body.classList.remove('bloqueado', 'oculto'); $('.app').inert = false;
   $('#lockScr')?.remove();
   renderSafe();
@@ -277,7 +291,7 @@ function segAtualizarEspera() {
   tick(); lockTick = setInterval(tick, 1000);
 }
 async function segTentarPinLock(pin) {
-  if (pinEmConferencia) return; pinEmConferencia = true;
+  if (sessao.pinEmConferencia) return; sessao.pinEmConferencia = true;
   const erro = m => { const e = $('#lockErr'); if (e) e.textContent = m; };
   try {
     if (!segurancaAtiva()) { segLiberar(); return; } // o PIN foi desligado em outra aba
@@ -287,12 +301,12 @@ async function segTentarPinLock(pin) {
     const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
     segAtualizarEspera();
   } catch { erro('Não foi possível conferir o PIN agora. Tente de novo.'); }
-  finally { pinEmConferencia = false; }
+  finally { sessao.pinEmConferencia = false; }
 }
 async function segBioLock() {
-  if (bioEmCurso) return;
+  if (sessao.bioEmCurso) return;
   const est = segLer(); if (!est?.bio || est.corrompido) return;
-  bioEmCurso = true;
+  sessao.bioEmCurso = true;
   const erro = m => { const e = $('#lockErr'); if (e) e.textContent = m; };
   try {
     if (await bioVerificar(est.bio.id)) {
@@ -302,12 +316,12 @@ async function segBioLock() {
     erro('A biometria não foi confirmada. Use o PIN.');
   }
   catch (er) { erro(er?.name === 'NotAllowedError' ? 'Biometria cancelada. Use o PIN.' : 'Não foi possível usar a biometria. Use o PIN.'); }
-  finally { bioEmCurso = false; }
+  finally { sessao.bioEmCurso = false; }
 }
 function segChecar() {
-  if (bloqueado) return;
+  if (sessao.bloqueado) return;
   const est = segLer(); if (!est || !(est.pin || est.corrompido)) return;
-  if (est.corrompido || (est.minutos > 0 && Date.now() - ultimaAtividade >= est.minutos * 60000)) segBloquear();
+  if (est.corrompido || (est.minutos > 0 && Date.now() - sessao.ultimaAtividade >= est.minutos * 60000)) segBloquear();
 }
 function segurancaAoAbrir() { // chamada no boot, antes do primeiro render: com PIN ligado o app abre sempre trancado
   lerBiometria();
@@ -382,7 +396,7 @@ function fecharPrimeiroAcesso(marcarFeito = true) {
   renderSafe();
 }
 function mostrarPrimeiroAcesso(passo = 1) {
-  if (bloqueado || estado.locked) return;
+  if (sessao.bloqueado || estado.locked) return;
   onbPassoAtual = passo;
   closeDlg(); closeMenu({devolverFoco: false});
   $('.app').inert = true;
@@ -452,15 +466,10 @@ function dlgSenhaImportar(env) {
 }
 /* Ganchos do backup: exportar() e restaurar() passam por aqui. */
 const serializarBackup = dados => JSON.stringify(dados, null, 2);   // texto em claro; a cifra é aplicada por entregarBackup() quando "backup com senha" está ligado
-async function textoDoBackup(file) {
-  const texto = await file.text(), env = envelopeDe(texto);
-  if (!env) return texto; // backup antigo (v1 a v5), em claro
-  validarEnvelope(env);
-  return dlgSenhaImportar(env);
-}
+async function textoDoBackup(file) { return abrirBackup.executar(await file.text(), env => dlgSenhaImportar(env)); }
 /* Entrega um arquivo de backup: em claro (sync, devolve true) ou cifrado (abre o diálogo de senha, devolve Promise<boolean>). */
 function entregarBackup(texto, nome, depois) {
-  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return false; }
+  if (sessao.bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return false; }
   if (!senhaBackupLigada()) { baixar(texto, nome); depois?.(false); return true; }
   return dlgSenhaExportar(texto, nome.replace(/\.json$/, '-cifrado.json'), depois);
 }
@@ -478,71 +487,7 @@ function resumoServicos(pid) {
 
 
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
-function seed() {
-  estado.db = emptyDb();
-  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => estado.db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null, tel: '', aniversario: ''});
-  P('p1', 'Patrícia', 'Gerência', '#2a8ad6', '#2a8ad6', '#e9f3fb', 50);
-  P('p2', 'Camila Rocha', 'Estética', '#9a6fd0', '#9a6fd0', '#f6f1fb', 40);
-  P('p3', 'Juliana Prado', 'Cabelos', '#6aae5c', '#8cc97e', '#f3f9f1', 40);
-  P('p4', 'Diego Martins', 'Cabelos', '#4e8f42', '#8cc97e', '#f3f9f1', 40);
-  P('p5', 'Thaís Moura', 'Manicure', '#2f9a83', '#3aa58e', '#eef8f5', 42);
-  P('p6', 'Bianca Lopes', 'Manicure', '#c07a2c', '#3aa58e', '#fbf4ec', 42);
-  P('p7', 'Sueli Andrade', 'Manicure', '#a85a6e', '#3aa58e', '#f9eff2', 42);
-  P('p8', 'Recepção', 'Recepção', '#b39a3e', '#b39a3e', '#f8f5ea', 0, false);
-  const S = (id, cat, nome, preco, duracao, profs) => estado.db.servicos.push({id, categoria: cat, nome, preco, duracao, profs, ativo: true});
-  const est = ['p1', 'p2'], man = ['p5', 'p6', 'p7'], cab = ['p3', 'p4'];
-  S('s1', 'Sobrancelha', 'Design de sobrancelha', 50, 40, est);
-  S('s2', 'Sobrancelha', 'Design + Buço - COMBO', 70, 60, est);
-  S('s3', 'Sobrancelha', 'Design com henna', 65, 50, est);
-  S('s4', 'Cílios', 'Alongamento de cílios - Fio a fio', 140, 120, est);
-  S('s5', 'Cílios', 'Alongamento de cílios - Volume 3D', 175, 120, est);
-  S('s6', 'Cílios', 'Lash lifting', 150, 120, est);
-  S('s7', 'Cílios', 'Manutenção 3D | 4D', 130, 120, est);
-  S('s8', 'Cílios', 'Manutenção Fox', 140, 90, est);
-  S('s9', 'Cílios', 'Manutenção Brasileiro', 150, 120, est);
-  S('s10', 'Manicure', 'Mão', 40, 30, man);
-  S('s11', 'Manicure', 'Pé', 45, 30, man);
-  S('s12', 'Manicure', 'Esmaltação tradicional', 25, 30, man);
-  S('s13', 'Manicure', 'Mão & Pé Casadinho - COMBO', 75, 90, man);
-  S('s14', 'Manicure', 'Blindagem', 60, 60, man);
-  S('s15', 'Manicure', 'Esmaltação em gel no pé', 80, 60, man);
-  S('s16', 'Manicure', 'Manutenção banho de gel', 120, 90, man);
-  S('s17', 'Cabelos', 'Escova', 70, 45, cab);
-  S('s18', 'Cabelos', 'Escova + Hidratação', 120, 90, cab);
-  S('s19', 'Cabelos', 'Corte feminino', 90, 60, cab);
-  const C = (id, nome, tel, obs = '') => estado.db.clientes.push({id, nome, tel, obs, criadoEm: today(), aniversario: ''});
-  C('c1', 'Renata Oliveira', '(11) 90000-1234', 'Prefere linha, mas aceita pinça e cera com a Camila.');
-  C('c2', 'Maria Souza', '(11) 90000-0110'); C('c3', 'Cristina Alves', '(11) 90000-0111'); C('c4', 'Natália Ribeiro', '(11) 90000-0112');
-  C('c5', 'Bianca Torres', '(11) 90000-0113'); C('c6', 'Silvia Brandão', '(11) 90000-0114'); C('c7', 'Carolina Pires', '(11) 90000-0115');
-  C('c8', 'Ana Lúcia Prado', '(11) 90000-0116'); C('c9', 'Cíntia Moraes', '(11) 90000-0117'); C('c10', 'Karina Duarte', '(11) 90000-0118');
-  C('c11', 'Viviane Freitas', '(11) 90000-0119'); C('c12', 'Carla Santos', '(11) 90000-0120'); C('c13', 'Adriana Barreto', '(11) 90000-0104');
-  C('c14', 'Aline Matsuda', '(11) 90000-0105', 'Crédito do vale-presente do Day Spa para a irmã.'); C('c15', 'Fernanda Azevedo', '(11) 90000-0121');
-  const D0 = today(), D1 = addDays(D0, 1), Dm = addDays(D0, -14);
-  const A = (data, c, p, s, h, st = 'confirmado') => criarAgendamento({data, clienteId: c, profId: p, servicoId: s, inicio: toMin(h), status: st});
-  // histórico da Renata (há 14 dias) → fechado e pago
-  A(Dm, 'c1', 'p2', 's2', '12:30'); A(Dm, 'c1', 'p6', 's10', '12:30');
-  fechar({clienteId: 'c1', data: Dm, forma: 'pix', dataFech: Dm, hora: '13:40'});
-  estado.db.contaCliente.push({id: uid(), clienteId: 'c14', data: Dm, hora: '10:00', desc: 'Vale-presente Day Spa', por: 'Patrícia', valor: 150, forma: 'pix'});
-  // hoje
-  A(D0, 'c11', 'p5', 's16', '09:00'); A(D0, 'c11', 'p5', 's11', '10:30');
-  A(D0, 'c12', 'p3', 's18', '09:30'); A(D0, 'c15', 'p6', 's10', '11:00');
-  A(D0, 'c6', 'p2', 's6', '13:00', 'iniciado'); A(D0, 'c7', 'p7', 's13', '14:00', 'espera');
-  A(D0, 'c8', 'p4', 's19', '15:00', 'marcado'); A(D0, 'c9', 'p6', 's14', '16:00', 'confirmado');
-  fechar({clienteId: 'c11', data: D0, forma: 'credito', hora: '11:05'});
-  fechar({clienteId: 'c12', data: D0, forma: 'dinheiro', hora: '11:10'});
-  fechar({clienteId: 'c15', data: D0, forma: 'pix', hora: '11:35'});
-  estado.db.movimentos.push({id: uid(), data: D0, hora: '12:20', tipo: 'saida', cat: 'Saída', titulo: 'Compra de materiais', desc: 'Por: Patrícia', valor: 140, forma: 'pix'});
-  // amanhã (tela "Agenda (grade)")
-  estado.db.bloqueios.push({id: uid(), data: D1, profId: 'p1', inicio: 8 * 60, fim: 20 * 60, motivo: 'Ausência'});
-  estado.db.bloqueios.push({id: uid(), data: D1, profId: 'p2', inicio: toMin('13:00'), fim: toMin('14:00'), motivo: 'Almoço'});
-  A(D1, 'c2', 'p2', 's7', '10:00'); A(D1, 'c1', 'p2', 's2', '12:00');
-  A(D1, 'c1', 'p6', 's10', '11:30'); A(D1, 'c1', 'p7', 's12', '12:00');
-  A(D1, 'c3', 'p2', 's8', '14:00'); A(D1, 'c3', 'p2', 's1', '15:30', 'marcado');
-  A(D1, 'c4', 'p2', 's9', '16:30', 'marcado'); A(D1, 'c5', 'p3', 's18', '11:00');
-  A(D1, 'c6', 'p5', 's14', '08:00'); A(D1, 'c6', 'p5', 's15', '09:00');
-  A(D1, 'c10', 'p6', 's13', '10:00', 'marcado'); A(D1, 'c13', 'p4', 's17', '09:00');
-  // quem chama (carregarDemo) grava; seed só monta os dados em memória
-}
+function seed() { return dadosDemo.montar(); } // gancho: o e2e troca esta função
 
 /* ---------- UI helpers ---------- */
 const avatar = (p, size = 's') => `<span class="av ${size}" style="background:${hex(p.cor)};box-shadow:0 0 0 ${size === 's' ? 1.5 : 2.5}px ${hex(p.anel)}" title="${esc(p.nome)}">${esc(initials(p.nome))}</span>`;
@@ -558,7 +503,7 @@ function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
   document.querySelector('.menu-btn').style.display = back && isMobile() ? 'none' : '';
   $('#acts').innerHTML = actions;
-  document.title = bloqueado ? 'ZION Agenda bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda';
+  document.title = sessao.bloqueado ? 'ZION Agenda bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda';
 }
 const profsAgenda = () => estado.db.profissionais.filter(p => p.ativo && p.atende);
 
@@ -1056,13 +1001,8 @@ function dlgApagarTudo() {
   </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">${ICON.trash} Apagar tudo</button>`, 'data-form="apagar"');
 }
 function apagarTudoDoAparelho(exportado) {
-  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.'); // defesa em profundidade: tela trancada não executa ações
-  if (estado.locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
-  if (!backupAutomatico('antes-de-apagar-tudo') && !exportado) throw new Error('Sem espaço para a cópia automática. Exporte um backup antes de apagar.');
-  const antes = estado.db; estado.db = emptyDb();
-  if (!save()) { if (!estado.conflitoAba) estado.db = antes; throw Object.assign(new Error(estado.conflitoAba ? MSG_OUTRA_ABA : 'Não foi possível apagar os dados. Nada foi alterado.'), {falhaGravacao: true}); }
-  gravarMeta({since: today(), lastBackup: undefined});
-  estado.lembreteAdiado = false; filtroProfs = null; detailSel = null;
+  apagarTudo.executar({exportado});
+  filtroProfs = null; detailSel = null;
 }
 
 /* ---------- VIEW: Equipe / Profissional ---------- */
@@ -1219,7 +1159,7 @@ function ensureConfirmDlg() {
 }
 function dlgConfirmar({titulo = 'Confirmar ação', mensagem = '', confirmar = 'Confirmar', cancelar = 'Cancelar', perigo = false} = {}) {
   return new Promise(resolve => {
-    if (bloqueado) { resolve(false); return; } // ZA-SEC-01: com o app trancado nenhuma confirmação abre
+    if (sessao.bloqueado) { resolve(false); return; } // ZA-SEC-01: com o app trancado nenhuma confirmação abre
     const cd = ensureConfirmDlg();
     let resolvido = false;
     const encerrar = val => {
@@ -1228,7 +1168,7 @@ function dlgConfirmar({titulo = 'Confirmar ação', mensagem = '', confirmar = '
       if (confirmEncerrar === encerrar) confirmEncerrar = null;
       if (cd.open) cd.close();
       cd.innerHTML = '';
-      resolve(val && !bloqueado); // rechecar: um "sim" depois da tranca vale não
+      resolve(val && !sessao.bloqueado); // rechecar: um "sim" depois da tranca vale não
     };
     confirmEncerrar = encerrar;
     cd.innerHTML = `<div class="dlg-head"><h2 id="dlgConfirmTitle" tabindex="-1">${esc(titulo)}</h2><button type="button" class="ibtn" data-confirm-act="cancel" aria-label="Fechar">${ICON.close}</button></div>
@@ -1704,7 +1644,7 @@ document.addEventListener('click', async e => {
   if (dlg.open && !e.target.closest('.serv-combo')) { profServToggle(false); servProfToggle(false); }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
-  if (bloqueado && !SEG_LOCK_ACTS.has(a)) return;
+  if (sessao.bloqueado && !SEG_LOCK_ACTS.has(a)) return;
   switch (a) {
     case 'menu': openMenu(); break;
     case 'close-menu': closeMenu(); break;
@@ -1838,7 +1778,7 @@ dlg.addEventListener('cancel', e => {
   if (fecharComboAberto()) e.preventDefault();
 });
 document.addEventListener('input', e => {
-  if (bloqueado) return;
+  if (sessao.bloqueado) return;
   const a = e.target.dataset.actInput; if (!a) return;
   if (a === 'recalc') recalcFech();
   if (a === 'pc-calc') pcCalc();
@@ -1861,7 +1801,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('input', e => { const fm = e.target.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm); });
 document.addEventListener('change', e => {
-  if (bloqueado) return;
+  if (sessao.bloqueado) return;
   const t = e.target;
   const fm = t.closest?.('form[data-form="bloqueio"]'); if (fm) limparAviso(fm);
   if (t.dataset.hz === 'aberto' || t.dataset.hz === 'almoco') {
@@ -1877,7 +1817,7 @@ document.addEventListener('change', e => {
     const outro = fp.elements[t.name === 'almocoIni' ? 'almocoFim' : 'almocoIni']; outro.value = '';
   }
   if (t.dataset.actChange === 'lembrete-dias') { if (act(() => salvarLembreteBackup(Number(t.value)))) toast(`Lembrete de backup: ${lembreteNome(Number(t.value)).toLowerCase()}`); }
-  if (t.dataset.actChange === 'seg-minutos') { const est = segLer(); if (est?.pin) { try { segGravar({...est, minutos: Number(t.value)}); ultimaAtividade = Date.now(); toast(`Bloqueio: ${minutosNome(Number(t.value)).toLowerCase()}`); } catch { toast('Não foi possível gravar a alteração.'); } } }
+  if (t.dataset.actChange === 'seg-minutos') { const est = segLer(); if (est?.pin) { try { segGravar({...est, minutos: Number(t.value)}); sessao.ultimaAtividade = Date.now(); toast(`Bloqueio: ${minutosNome(Number(t.value)).toLowerCase()}`); } catch { toast('Não foi possível gravar a alteração.'); } } }
   if (t.dataset.actChange === 'hz-passo') { hzEdit.passo = Number(t.value); hzRender('#hzPasso'); }
   if (t.dataset.actChange === 'ag-data' || t.dataset.actChange === 'ed-data') {
     const hSel = t.dataset.actChange === 'ag-data' ? $('#aHora') : $('#eHora'), ant = Number(hSel.value);
@@ -1895,7 +1835,7 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset.form; if (!kind || Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
-  if (bloqueado) return;
+  if (sessao.bloqueado) return;
   const fd = new FormData(f), v = k => (fd.get(k) || '').toString().trim();
   try {
     switch (kind) {
@@ -2056,65 +1996,35 @@ function baixar(texto, nome, mime = 'application/json') {
 /* ---------- Importação em massa (Excel .xlsx / CSV / ZION Clientes) ---------- */
 /* Modelos prontos para Excel (.xlsx multi-aba) e CSV */
 function baixarModeloExcel() {
-  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return; }
-  const bytes = gerarXlsx(['profissionais', 'servicos', 'clientes'].map(k => ({nome: MODELOS_PLANILHA[k].aba, linhas: MODELOS_PLANILHA[k].linhas})));
-  baixar(bytes, 'zion-agenda-modelo.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  if (baixarModelo.excel() === 'trancado') { toast('O app está trancado. Digite o PIN primeiro.'); return; }
   toast('Modelo Excel (.xlsx) baixado');
 }
 function baixarModeloCsv(tipo) {
-  if (bloqueado) { toast('O app está trancado. Digite o PIN primeiro.'); return; }
-  const m = Object.hasOwn(MODELOS_PLANILHA, tipo) ? MODELOS_PLANILHA[tipo] : null;
-  if (!m) return;
-  baixar(gerarCsv(m.linhas), m.arquivo, 'text/csv;charset=utf-8');
-  toast(`Modelo CSV (${m.rotulo}) baixado`);
+  const r = baixarModelo.csv(tipo);
+  if (r.situacao === 'trancado') toast('O app está trancado. Digite o PIN primeiro.');
+  else if (r.situacao === 'ok') toast(`Modelo CSV (${r.rotulo}) baixado`);
 }
 
 const importacaoPlanilha = new ImportacaoPlanilhaService(dep);
-const planejarImportacaoPlanilha = (tipo, linhas) => importacaoPlanilha.planejar(tipo, linhas);
+const contatos = new ContatosNavegador(), arquivos = {baixar: (...a) => baixar(...a)}, planilhas = new PlanilhasNavegador(), cifraBackup = new CifraBackupWebCrypto({appVersion: () => APP_VERSION});
+const dadosDemo = new DadosDemoPadrao({estado, ids, relogio, agenda, fechamentos}), demoGancho = {montar: () => seed()};
+const casosBase = {estado, uow, repositorio, sessao, bus, relogio};
+const exportarBackup = new ExportarBackupUseCase({estado, relogio}), exportarCopiaAutomatica = new ExportarCopiaAutomaticaUseCase({repositorio}), registrarBackupExportado = new RegistrarBackupExportadoUseCase({estado, repositorio, bus, relogio});
+const abrirBackup = new AbrirBackupUseCase({cifra: cifraBackup}), restaurarBackup = new RestaurarBackupUseCase({...casosBase, validador});
+const apagarTudo = new ApagarTudoUseCase(casosBase), comecarVazioCaso = new ComecarVazioUseCase({...casosBase, arquivos}), carregarDemoCaso = new CarregarDemoUseCase({...casosBase, demo: demoGancho});
+const lerPlanilha = new LerPlanilhaUseCase({planilhas, sessao}), planejarImportacao = new PlanejarImportacaoPlanilhaUseCase({importacao: importacaoPlanilha});
+const aplicarImportacao = new AplicarImportacaoPlanilhaUseCase({...casosBase, importacao: importacaoPlanilha}), baixarModelo = new BaixarModeloPlanilhaUseCase({planilhas, arquivos, sessao});
+const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consulta, relogio});
+const planejarImportacaoPlanilha = (tipo, linhas) => planejarImportacao.executar(tipo, linhas);
 function aplicarImportacaoPlanilha(plano) {
-  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
-  if (estado.locked) throw new Error('Os dados estão bloqueados. Resolva a tela de recuperação antes.');
-  if (!plano?.novos?.length) return 0;
-  backupAutomatico('antes-de-importar-planilha');
-  let n = 0;
-  tx(() => { n = importacaoPlanilha.aplicar(plano); });
-  if (plano.tipo === 'profissionais') filtroProfs = null;
+  const n = aplicarImportacao.executar(plano);
+  if (n && plano.tipo === 'profissionais') filtroProfs = null;
   return n;
 }
-async function lerArquivoPlanilha(file, tipo) {
-  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
-  if (file.size > PLAN_MAX_BYTES) throw new Error('Arquivo grande demais (máximo 10 MB).');
-  const nm = (file.name || '').toLowerCase();
-  const buf = await file.arrayBuffer();
-  const u8 = new Uint8Array(buf);
-  const ehZip = u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4B && u8[2] === 0x03 && u8[3] === 0x04;
-  if (ehZip || nm.endsWith('.xlsx')) {
-    const {abas} = await lerXlsx(buf);
-    return escolherAbaXlsx(abas, tipo).linhas;
-  }
-  const txt = new TextDecoder('utf-8').decode(u8);
-  const trim = txt.replace(/^\uFEFF/, '').trim();
-  if (tipo === 'clientes' && (nm.endsWith('.vcf') || nm.endsWith('.vcard') || ehVCard(trim))) {
-    return lerVCard(txt, PLAN_MAX_LINHAS);
-  }
-  if (tipo === 'clientes' && (trim.startsWith('{') || trim.startsWith('['))) {
-    let o; try { o = JSON.parse(trim); } catch { throw new Error('Arquivo JSON inválido.'); }
-    if (temChaveProibida(o)) throw new Error('Arquivo JSON contém chaves não permitidas.');
-    const lista = Array.isArray(o) ? o : (Array.isArray(o?.clientes) ? o.clientes : null);
-    if (!lista) throw new Error('JSON sem lista de clientes.');
-    const linhas = [['nome', 'celular', 'aniversario', 'observacoes', 'criado_em']];
-    for (const c of lista.slice(0, PLAN_MAX_LINHAS)) {
-      if (!c || typeof c !== 'object') continue;
-      linhas.push([c.nome ?? '', c.celular ?? c.telefone ?? c.tel ?? '', c.aniversario ?? '', c.obs ?? c.observacoes ?? '', c.criadoEm ?? c.criado_em ?? '']);
-    }
-    return linhas;
-  }
-  const csvLinhas = lerCsv(txt);
-  return tipo === 'clientes' ? normalizarGoogleContatosCsv(csvLinhas) : csvLinhas;
-}
+const lerArquivoPlanilha = (file, tipo) => lerPlanilha.executar(file, tipo);
 let planTipoAtivo = null, planPendente = null;
 function abrirImportarPlanilha(tipo) {
-  if (bloqueado || estado.locked || !Object.hasOwn(MODELOS_PLANILHA, tipo)) return;
+  if (sessao.bloqueado || estado.locked || !Object.hasOwn(MODELOS_PLANILHA, tipo)) return;
   planTipoAtivo = tipo;
   const inp = $('#planIn');
   inp.accept = tipo === 'clientes'
@@ -2123,15 +2033,15 @@ function abrirImportarPlanilha(tipo) {
   inp.click();
 }
 function abrirImportarVCard() {
-  if (bloqueado || estado.locked) return;
+  if (sessao.bloqueado || estado.locked) return;
   planTipoAtivo = 'clientes';
   const inp = $('#planIn');
   inp.accept = '.vcf,.vcard,text/vcard,text/x-vcard';
   inp.click();
 }
 function dlgMenuImportarClientes() {
-  if (bloqueado || estado.locked) return;
-  const temPicker = suportaSeletorContatos();
+  if (sessao.bloqueado || estado.locked) return;
+  const temPicker = contatos.suporta();
   openDlg('Importar clientes', `<div class="form-grid">
     <p class="muted" style="margin:0">Escolha como prefere puxar seus contatos. Antes de salvar, o app mostra uma prévia e ignora telefones que já existem.</p>
     <button type="button" class="btn primary" data-act="imp-contatos-celular">${ICON.contacts} ${temPicker ? 'Escolher contatos do celular' : 'Contatos do celular (passo a passo)'}</button>
@@ -2163,20 +2073,20 @@ function dlgGuiaContatosCelular(tipoErro = '') {
 }
 let selecionandoContatos = false;
 async function importarContatosDoCelular() {
-  if (bloqueado || estado.locked || selecionandoContatos) return;
-  if (!suportaSeletorContatos()) {
+  if (sessao.bloqueado || estado.locked || selecionandoContatos) return;
+  if (!contatos.suporta()) {
     dlgGuiaContatosCelular();
     return;
   }
   selecionandoContatos = true;
   // Invoca navigator.contacts.select sincronamente ANTES de qualquer mutação de DOM para preservar 100% do gesto do usuário
-  const prom = selecionarContatosDoCelular();
+  const prom = contatos.selecionar();
   let escolhidos;
   try {
     escolhidos = await prom;
   } catch (er) {
     selecionandoContatos = false;
-    dlgGuiaContatosCelular(classificarErroSeletorContatos(er));
+    dlgGuiaContatosCelular(contatos.classificarErro(er));
     return;
   }
   selecionandoContatos = false;
@@ -2223,26 +2133,21 @@ $('#planIn')?.addEventListener('change', async e => {
 });
 /* Devolve true (backup em claro, sincrono) ou uma Promise<boolean> (backup com senha: depende do diálogo). */
 function exportar() {
-  if (estado.locked) { return estado.locked.raw != null ? entregarBackup(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`) : false; }
-  return entregarBackup(serializarBackup(estado.db), `zion-agenda-backup-${today()}.json`, comSenha => {
-    gravarMeta({lastBackup: new Date().toISOString()});
-    estado.lembreteAdiado = true; renderAlertas(); toast(comSenha ? 'Backup exportado com senha' : 'Backup exportado');
+  const r = exportarBackup.executar();
+  if (estado.locked) return r ? entregarBackup(r.texto, r.nome) : false;
+  return entregarBackup(r.texto, r.nome, comSenha => {
+    registrarBackupExportado.executar({comSenha});
+    renderAlertas(); toast(comSenha ? 'Backup exportado com senha' : 'Backup exportado');
     if (route?.name === 'config' && !dlg.open) renderSafe(); // atualiza "Último backup"
   });
 }
 function exportarBackupAutomatico() {
-  try {
-    const b = JSON.parse(localStorage.getItem(BAK_KEY));
-    entregarBackup(typeof b.dados === 'string' ? b.dados : JSON.stringify(b.dados), `zion-agenda-copia-automatica-${String(b.em).slice(0, 10)}.json`);
-  } catch { toast('Nenhuma cópia automática disponível.'); }
+  const r = exportarCopiaAutomatica.executar();
+  if (!r) { toast('Nenhuma cópia automática disponível.'); return; }
+  entregarBackup(r.texto, r.nome);
 }
 /* N-03: lembrete discreto se o último backup tem mais de N dias (N = estado.db.config.lembreteBackupDias; 0 desliga) ou, sem nenhum, desde o primeiro uso com dados */
-function lembreteBackup() {
-  if (estado.locked || estado.lembreteAdiado || !estado.db.config.lembreteBackupDias) return false;
-  if (!(estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length)) return false;
-  const m = lerMeta();
-  return lembreteDeBackupVencido({ultimoBackup: m.lastBackup, desde: m.since, hoje: today(), dias: estado.db.config.lembreteBackupDias});
-}
+function lembreteBackup() { return consultasSistema.lembreteBackup(); }
 function renderAlertas() {
   const el = $('#alertas'); if (!el) return;
   let html = '';
@@ -2252,56 +2157,37 @@ function renderAlertas() {
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
 async function restaurar(file) {
-  if (bloqueado) throw new Error('O app está trancado. Digite o PIN primeiro.');
-  if (file.size > 20e6) throw new Error('Arquivo grande demais para ser um backup do ZION Agenda.');
-  let novo;
-  try { novo = validarDb(JSON.parse(await textoDoBackup(file))); }
-  catch (er) { throw new Error(er instanceof ErroBackup ? er.message : er instanceof DadosInvalidos ? `Backup recusado: ${er.message}. Nada foi alterado.` : 'Arquivo de backup inválido. Nada foi alterado.'); }
-  const resumo = `${novo.clientes.length} clientes, ${novo.agendamentos.length} agendamentos, ${novo.fechamentos.length} fechamentos`;
+  restaurarBackup.verificarArquivo(file.size);
+  let texto;
+  try { texto = await textoDoBackup(file); }
+  catch (er) { throw new Error(er instanceof ErroBackup ? er.message : 'Arquivo de backup inválido. Nada foi alterado.'); }
+  const {novo, resumo} = restaurarBackup.preparar(texto);
   if (!(await dlgConfirmar({titulo: 'Restaurar backup', mensagem: `Restaurar este backup (${resumo})?\n\nTODOS os dados atuais serão substituídos. Antes, uma cópia da base atual é guardada automaticamente no aparelho.`, confirmar: 'Restaurar backup', perigo: true}))) return;
-  const dbAntes = estado.db, lockAntes = estado.locked;
-  if (!lockAntes && !backupAutomatico('antes-de-restaurar')) {
-    if (!(await dlgConfirmar({titulo: 'Baixar cópia antes', mensagem: 'Não há espaço para a cópia automática. Baixar agora uma cópia da base atual e continuar?', confirmar: 'Baixar e continuar'}))) return;
-    if (!(await exportar())) return; // com backup com senha, cancelar o diálogo cancela a importação
-  }
-  const reverter = () => {
-    estado.db = dbAntes; estado.locked = lockAntes;
-    try { if (lockAntes && lockAntes.raw != null) { localStorage.setItem(KEY, lockAntes.raw); estado.revCarregada = revDe(lockAntes.raw); } else if (!lockAntes) { estado.revCarregada = revDe(localStorage.getItem(KEY)); gravarBase(dbAntes); } } catch { /* o backup automático e o resgate continuam guardados */ }
-  };
-  estado.db = novo; estado.locked = null;
-  if (!save()) {
-    if (estado.conflitoAba) throw new Error(MSG_OUTRA_ABA); // os dados já foram recarregados da outra aba: nada a reverter
-    reverter(); throw new Error('Não foi possível salvar o backup no aparelho. A base anterior foi mantida.'); }
-  try { filtroProfs = null; detailSel = null; render(); }
-  catch (er) { console.error(er); reverter(); renderSafe(); throw new Error('O backup não pôde ser exibido. A base anterior foi restaurada.'); }
-  toast('Backup restaurado');
+  const feito = await restaurarBackup.executar(novo, {
+    confirmarBaixarCopia: () => dlgConfirmar({titulo: 'Baixar cópia antes', mensagem: 'Não há espaço para a cópia automática. Baixar agora uma cópia da base atual e continuar?', confirmar: 'Baixar e continuar'}),
+    exportarAgora: () => exportar(),
+    aoTrocar: () => { filtroProfs = null; detailSel = null; render(); },
+    aoReverter: () => renderSafe(),
+  });
+  if (feito) toast('Backup restaurado');
 }
 $('#fileIn').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   try { await restaurar(file); } catch (er) { toast(er.message); }
 });
 async function comecarVazio() {
-  if (bloqueado || !estado.locked) return;
-  if (!(await dlgConfirmar({titulo: 'Começar com base vazia', mensagem: 'Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.', confirmar: 'Começar vazio', perigo: true}))) return;
-  if (estado.locked.raw != null && !estado.locked.resgate) baixar(estado.locked.raw, `zion-agenda-dados-originais-${today()}.json`);
-  const l = estado.locked; estado.locked = null; estado.db = emptyDb();
-  if (!save()) { estado.locked = l; estado.db = emptyDb(); toast('Não foi possível gravar. Nada foi alterado.'); return; }
-  renderSafe();
+  const r = await comecarVazioCaso.executar({confirmar: () => dlgConfirmar({titulo: 'Começar com base vazia', mensagem: 'Começar com uma base vazia? O conteúdo original NÃO é apagado: continua guardado no aparelho e pode ser exportado.', confirmar: 'Começar vazio', perigo: true})});
+  if (r === 'ok') renderSafe(); else if (r === 'falhou') toast('Não foi possível gravar. Nada foi alterado.');
 }
 /* B-02: dados de exemplo só atrás de ?demo=1, com confirmação e cópia automática antes */
 async function carregarDemo() {
-  if (estado.locked || bloqueado) return; // com o app trancado, a URL ?demo=1 não pode apagar dados
-  if (estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length) {
-    if (!(await dlgConfirmar({titulo: 'Modo demonstração', mensagem: 'MODO DEMONSTRAÇÃO: isto substitui TODOS os dados atuais por dados fictícios. Uma cópia da base atual é guardada antes. Continuar?', confirmar: 'Carregar demonstração', perigo: true}))) return;
-    if (!backupAutomatico('antes-da-demo')) { toast('Sem espaço para a cópia de segurança. Exporte um backup antes.'); return; }
-  }
-  const antes = estado.db;
-  try { seed(); if (!save()) throw new Error('save'); filtroProfs = null; detailSel = null; renderSafe(); toast('Dados de exemplo carregados'); }
-  catch (er) { if (!estado.conflitoAba) estado.db = antes; toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.'); }
+  const r = await carregarDemoCaso.executar({confirmar: () => dlgConfirmar({titulo: 'Modo demonstração', mensagem: 'MODO DEMONSTRAÇÃO: isto substitui TODOS os dados atuais por dados fictícios. Uma cópia da base atual é guardada antes. Continuar?', confirmar: 'Carregar demonstração', perigo: true})});
+  if (r === 'sem-espaco') toast('Sem espaço para a cópia de segurança. Exporte um backup antes.');
+  else if (r === 'falhou') toast('Não foi possível carregar os dados de exemplo. Nada foi alterado.');
+  else if (r === 'ok') { filtroProfs = null; detailSel = null; renderSafe(); toast('Dados de exemplo carregados'); }
 }
-
 /* ---------- Bloqueio do app: eventos e formulários (v0.5.0 parte 2) ---------- */
-['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, () => { if (!bloqueado) ultimaAtividade = Date.now(); }, {capture: true, passive: true}));
+['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, () => { if (!sessao.bloqueado) sessao.ultimaAtividade = Date.now(); }, {capture: true, passive: true}));
 document.addEventListener('visibilitychange', () => { // em segundo plano o conteúdo some (seletor de apps) e o tempo continua contando
   if (document.hidden) { if (segurancaAtiva()) { fecharConfirmacao(); document.body.classList.add('oculto'); } }
   else { document.body.classList.remove('oculto'); segChecar(); }
@@ -2309,8 +2195,8 @@ document.addEventListener('visibilitychange', () => { // em segundo plano o cont
 addEventListener('pageshow', e => { if (e.persisted) segChecar(); });
 addEventListener('storage', e => { // outra aba mudou o bloqueio: esta aba não corrompe nada, só acompanha
   if (e.storageArea !== localStorage || e.key !== SEG_KEY) return;
-  if (bloqueado && !segurancaAtiva()) segLiberar();
-  else if (!bloqueado && route?.name === 'config' && !dlg.open && !estado.locked) renderSafe();
+  if (sessao.bloqueado && !segurancaAtiva()) segLiberar();
+  else if (!sessao.bloqueado && route?.name === 'config' && !dlg.open && !estado.locked) renderSafe();
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && dlg.open) {
@@ -2339,7 +2225,7 @@ const SEG_FORMS = {
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
     await gravarPinNovo(pin);
-    ultimaAtividade = Date.now();
+    sessao.ultimaAtividade = Date.now();
     let msgFinal = 'PIN ativado. O app vai pedir o PIN ao abrir.';
     if (fd.get('ativarBio') && SEGURANCA.bio === true) {
       try {
@@ -2379,7 +2265,7 @@ const SEG_FORMS = {
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
     await gravarPinNovo(pin);
-    ultimaAtividade = Date.now();
+    sessao.ultimaAtividade = Date.now();
     let msgFinal = 'Tudo pronto! PIN ativado.';
     if (fd.get('ativarBio') && SEGURANCA.bio === true) {
       try {
@@ -2411,7 +2297,7 @@ const SEG_FORMS = {
     if (!s) throw falha('Digite a senha do backup.', 'senha');
     segStatus('Abrindo o backup... isto leva alguns segundos.');
     let texto;
-    try { texto = await decifrarBackup(p.env, s); }
+    try { texto = await cifraBackup.decifrar(p.env, s); }
     catch (er) { segStatus(''); if (er?.senhaErrada) throw falha('Senha incorreta, ou o arquivo foi alterado. Confira a senha e tente de novo.', 'senha'); throw er; }
     p.feito = true; closeDlg(); p.res(texto);
   },
@@ -2426,7 +2312,7 @@ document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset?.form; if (!kind || !Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
   if (f.dataset.enviando) return; f.dataset.enviando = '1'; segTrava(f, true);
-  try { if (bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
+  try { if (sessao.bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
   catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else formErr(f, er.message, er.campo); }
   finally { delete f.dataset.enviando; segTrava(f, false); if (kind === 'seg-lock') segAtualizarEspera(); }
 });
@@ -2441,16 +2327,16 @@ dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir
   planPendente = null;
 });
 function segBioAlternar() {
-  if (bioEmCurso) return;
+  if (sessao.bioEmCurso) return;
   const situacao = biometriaAlternar.estadoAtual(); if (situacao === 'sem-pin') return;
   if (situacao === 'ligada') { if (!biometriaAlternar.desligar()) { toast('Não foi possível gravar a alteração.'); return; } renderSafe(); toast('Biometria desligada'); return; }
-  bioEmCurso = true;
+  sessao.bioEmCurso = true;
   (async () => {
     try {
       if (await biometriaAlternar.ativar() === 'pin-inativo') { toast('O PIN não está mais ativo. Nada foi alterado.'); return; }
       renderSafe(); toast('Biometria ativada. O PIN continua valendo.');
     } catch (er) { toast(er?.name === 'NotAllowedError' ? 'Biometria cancelada. Nada foi alterado.' : 'Não foi possível ativar a biometria neste aparelho. Continue usando o PIN.'); }
-    finally { bioEmCurso = false; }
+    finally { sessao.bioEmCurso = false; }
   })();
 }
 async function segBackupSenhaAlternar() {
@@ -2488,7 +2374,7 @@ export function boot() {
   addEventListener('resize', () => { if (!isMobile()) closeMenu({devolverFoco: false}); if (isWide() !== lastWide || hourPx() !== lastHour) { lastWide = isWide(); lastHour = hourPx(); renderSafe(); } });
   /* U-20: a cada 60 s só a linha "agora" anda quando o foco está na grade; fora dela o redesenho preserva foco e rolagem */
   setInterval(() => {
-    if (bloqueado || route.name !== 'agenda' || dlg.open || estado.locked) return;
+    if (sessao.bloqueado || route.name !== 'agenda' || dlg.open || estado.locked) return;
     if ($('#agendaScroll')?.contains(document.activeElement)) {
       const n = $('.nowline'); if (n) n.style.top = ((nowMin() - janelaDoDia(route.q.d || today()).ini) / 60) * hourPx() + 'px';
       return;
@@ -2498,7 +2384,7 @@ export function boot() {
   if (!estado.locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
   segurancaAoAbrir();
   renderSafe();
-  if (!estado.locked && !bloqueado && consulta.precisaPrimeiroAcesso(lerMeta(), segurancaAtiva())) {
+  if (!estado.locked && !sessao.bloqueado && consulta.precisaPrimeiroAcesso(lerMeta(), segurancaAtiva())) {
     mostrarPrimeiroAcesso(1);
   }
   // T-04: pede armazenamento persistente (o navegador pode apagar dados do site sob pressão de espaço)
@@ -2539,7 +2425,7 @@ export const PONTE = {
   bioCriar: [() => bioCriar],
   bioVerificar: [() => bioVerificar],
   blocoBloqueioHTML: [() => blocoBloqueioHTML, v => { blocoBloqueioHTML = v; }],
-  bloqueado: [() => bloqueado, v => { bloqueado = v; }],
+  bloqueado: [() => sessao.bloqueado, v => { sessao.bloqueado = v; }],
   bloquear: [() => bloquear],
   byId: [() => byId],
   closeDlg: [() => closeDlg],
@@ -2607,7 +2493,7 @@ export const PONTE = {
   periodoComissao: [() => periodoComissao],
   persistente: [() => persistente, v => { persistente = v; }],
   pill: [() => pill],
-  pinEmConferencia: [() => pinEmConferencia, v => { pinEmConferencia = v; }],
+  pinEmConferencia: [() => sessao.pinEmConferencia, v => { sessao.pinEmConferencia = v; }],
   planTipoAtivo: [() => planTipoAtivo, v => { planTipoAtivo = v; }],
   planejarEstorno: [() => planejarEstorno],
   profsAgenda: [() => profsAgenda],
@@ -2660,7 +2546,7 @@ export const PONTE = {
   today: [() => today],
   tx: [() => tx],
   uid: [() => uid],
-  ultimaAtividade: [() => ultimaAtividade, v => { ultimaAtividade = v; }],
+  ultimaAtividade: [() => sessao.ultimaAtividade, v => { sessao.ultimaAtividade = v; }],
   validarBloqueio: [() => validarBloqueio],
   validarDb: [() => validarDb],
   validarDisponibilidade: [() => validarDisponibilidade],

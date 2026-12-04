@@ -83,6 +83,12 @@ export class ClientesService {
       || db.contaCliente.some((c) => c.clienteId === clienteId);
   }
 
+  /** clientes cujo nome ou telefone contém o termo (sem termo: todos), em ordem alfabética (pt-BR) */
+  buscar(termo = '') {
+    const t = String(termo).trim().toLowerCase(), td = t.replace(/\D/g, '');
+    return this.#db.clientes.filter((c) => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+
   /** Exclui um cliente sem histórico vinculado (agendamentos, fechamentos ou conta corrente). */
   excluir(clienteId) {
     const cli = this.#consulta.porId('clientes', clienteId);

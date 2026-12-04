@@ -1,4 +1,5 @@
 import { PERIODOS_COMISSAO, LEMBRETE_OPCOES } from '../catalogos.js';
+import { ErroDeDominio } from '../compartilhado/erros.js';
 import { HorarioFuncionamento } from '../agenda/horario-funcionamento.js';
 
 /** Configurações do estabelecimento: horário (RN-11), periodicidade das comissões (RN-36), lembrete de backup e identificação. Muta o estado; não grava. */
@@ -25,5 +26,13 @@ export class ConfiguracaoService {
   salvarIdentificacao({ estabelecimento, usuario }) {
     if (estabelecimento.length < 2) throw new Error('Informe o nome do estabelecimento.');
     Object.assign(this.#cfg, { estabelecimento: estabelecimento.slice(0, 60), usuario: usuario.slice(0, 60) });
+  }
+
+  /** passo 1 do primeiro acesso: nome do estúdio e de quem usa (mínimo 2 letras cada, corta em 60) */
+  identificarPrimeiroAcesso({ estabelecimento, usuario }) {
+    const est = String(estabelecimento ?? '').trim(), usr = String(usuario ?? '').trim();
+    if (est.length < 2) throw new ErroDeDominio('Informe o nome do estúdio ou negócio.', { campo: 'estabelecimento' });
+    if (usr.length < 2) throw new ErroDeDominio('Informe quem vai usar o aplicativo.', { campo: 'usuario' });
+    Object.assign(this.#cfg, { estabelecimento: est.slice(0, 60), usuario: usr.slice(0, 60) });
   }
 }

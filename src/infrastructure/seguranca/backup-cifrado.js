@@ -1,10 +1,11 @@
 import { BACKUP_ITER, BACKUP_ITER_MIN, BACKUP_ITER_MAX, BACKUP_FORMATO } from '../../domain/seguranca/parametros-cripto.js';
+import { ErroBackup } from '../../domain/seguranca/erro-backup.js';
 import { temChaveProibida } from '../../domain/estado/validadores.js';
 import { enc, dec, b64e, b64d, aleatorio, derivarChaveAes } from './webcrypto.adapter.js';
 
 /* Backup cifrado (formato v1): PBKDF2-SHA256 1.000.000 iterações, AES-256-GCM, sal 16 B, IV 12 B, cabeçalho autenticado (AAD).
    Movido do app.js 0.8.0 sem alteração de algoritmo (revisão do Pedro). `appVersion` entra no cabeçalho do arquivo e vem injetado. */
-export class ErroBackup extends Error { constructor(msg, extra = {}) { super(msg); Object.assign(this, extra); } }
+export { ErroBackup };
 export const aadBackup = (iter) => enc.encode(`${BACKUP_FORMATO}|1|PBKDF2-SHA256|${iter}|AES-256-GCM`);
 
 export async function cifrarBackup(texto, senha, appVersion) {
