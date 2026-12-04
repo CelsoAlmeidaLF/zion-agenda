@@ -75,11 +75,28 @@ const conflito = (ag, ignoreId) => conflitos.verificar(ag, ignoreId);
 const criarAgendamento = dados => agenda.criarAgendamento(dados), editarAgendamento = (id, dados) => agenda.editarAgendamento(id, dados), mudarStatus = (id, st) => agenda.mudarStatus(id, st);
 const validarBloqueio = (dados, atual = null) => agenda.validarBloqueio(dados, atual), agendamentosNoBloqueio = b => agenda.agendamentosNoBloqueio(b);
 const salvarBloqueio = (dados, id = null) => agenda.salvarBloqueio(dados, id), removerBloqueio = id => agenda.removerBloqueio(id);
-/* ===== v0.11.0: exclusão segura de cliente (ClientesService cresce nas etapas 6 e 7) ===== */
-import {ClientesService} from '../domain/clientes/clientes.service.js';
-const clientes = new ClientesService({estado, consulta});
 
 import {lembreteDeBackupVencido} from '../domain/backup/lembrete-de-backup.js';
+
+/* ===== Etapa 6 da SPEC-001: comanda, fechamento, estorno, comissões e caixa vivem em src/domain ===== */
+import {comandaItens as comandaItensDe, itensAbertos as itensAbertosDe} from '../domain/comanda/comanda.js';
+import {CalculoDeComissao} from '../domain/comissoes/calculo-de-comissao.js';
+import {ComissoesService} from '../domain/comissoes/comissoes.service.js';
+import {ClientesService} from '../domain/clientes/clientes.service.js';
+import {FechamentoService} from '../domain/comanda/fechamento.service.js';
+import {EstornoService} from '../domain/comanda/estorno.service.js';
+import {CaixaService} from '../domain/caixa/caixa.service.js';
+const dep = {estado, ids, relogio, consulta};
+const calculo = new CalculoDeComissao(), comissoes = new ComissoesService(dep), clientes = new ClientesService(dep);
+const fechamentos = new FechamentoService({...dep, comissoes, calculo, clientes}), estornos = new EstornoService(dep), caixa = new CaixaService(dep);
+const comandaItens = (cid, data) => comandaItensDe(estado.db.agendamentos, cid, data), itensAbertos = (cid, data) => itensAbertosDe(estado.db.agendamentos, cid, data);
+const saldoCliente = cid => clientes.saldo(cid), saldoProf = pid => comissoes.saldo(pid), proxNumero = () => fechamentos.proximoNumero(), pctEfetivo = (pid, sid) => comissoes.pctEfetivo(pid, sid);
+const fechar = dados => fechamentos.fechar(dados), registrarPagamento = (f, forma, data, hora) => fechamentos.registrarPagamento(f, forma, data, hora), receberPendente = (fid, forma) => fechamentos.receberPendente(fid, forma);
+const addCreditoCliente = (cid, valor, forma, desc) => clientes.adicionarCredito(cid, valor, forma, desc), pagarComissoes = (pid, forma, valor, obs) => comissoes.pagar(pid, forma, valor, obs);
+const estornadoC = f => estornos.estornadoC(f), saldoEstornavel = f => estornos.saldoEstornavel(f), refEstorno = f => estornos.referencia(f), comissaoEstorno = (f, vC) => estornos.comissaoEstorno(f, vC);
+const planejarEstorno = (fid, dados) => estornos.planejar(fid, dados), estornar = (fid, dados, opcoes) => estornos.estornar(fid, dados, opcoes);
+const salvarRegraComissao = (dados, id) => comissoes.salvarRegra(dados, id), removerRegraComissao = id => comissoes.removerRegra(id);
+const periodoComissao = (data, tipo) => comissoes.periodo(data, tipo), comissaoDoPeriodo = (pid, per) => comissoes.doPeriodo(pid, per), resumoCaixa = data => caixa.resumo(data);
 
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -574,171 +591,6 @@ function vincularServicos(pid, marcados) {
 }
 
 
-/* RN-05: a comanda é o conjunto de agendamentos do mesmo cliente no mesmo dia. */
-const comandaItens = (cid, data) => estado.db.agendamentos.filter(a => a.clienteId === cid && a.data === data).sort((a, b) => a.inicio - b.inicio);
-const itensAbertos = (cid, data) => comandaItens(cid, data).filter(a => !a.fechamentoId && a.status !== 'cancelado');
-const saldoCliente = cid => fromC(somaC(estado.db.contaCliente.filter(x => x.clienteId === cid), x => x.valor));
-const saldoProf = pid => fromC(somaC(estado.db.comissoes.filter(x => x.profId === pid), x => x.valor));
-const proxNumero = () => String(++estado.db.seq).padStart(6, '0');
-// RN-05..09: fechamento, pagamento, comissão
-/* RN-32/33: % de comissão do item = regra específica (profissional x serviço) ou, sem ela, o % padrão do profissional. */
-const pctEfetivo = (profId, servicoId) => estado.db.regrasComissao.find(r => r.profId === profId && r.servicoId === servicoId)?.pct ?? byId('profissionais', profId).comissao;
-function fechar({clienteId, data, desconto = 0, gorjeta = 0, forma, pagarAgora = true, dataFech = today(), hora = nowHHMM()}) {
-  const itens = itensAbertos(clienteId, data);
-  if (!itens.length) throw new Error('Não há itens em aberto nesta comanda.');
-  if (typeof desconto !== 'number' || !isFinite(desconto)) throw new Error('Desconto inválido.');
-  if (typeof gorjeta !== 'number' || !isFinite(gorjeta)) throw new Error('Gorjeta inválida.');
-  if (!isDate(dataFech) || typeof hora !== 'string' || !HORA_RE.test(hora)) throw new Error('Data ou hora do fechamento inválida.');
-  const subC = somaC(itens, a => a.preco), descC = toC(desconto), gorjC = toC(gorjeta);
-  if (!(descC >= 0) || descC > subC) throw new Error('Desconto deve estar entre R$ 0,00 e o subtotal.');
-  if (!(gorjC >= 0)) throw new Error('Gorjeta inválida.');
-  const totalC = subC - descC + gorjC;
-  if (totalC > LIMITE_DINHEIRO * 100) throw new Error('O total do fechamento passa do limite de R$ 1.000.000.000,00.');
-  const subtotal = fromC(subC), total = fromC(totalC);
-  if (pagarAgora && !formaValida(forma)) throw new Error('Escolha a forma de pagamento.');
-  if (!pagarAgora && totalC === 0) throw new Error('Com total R$ 0,00, finalize sem deixar pendente.');
-  if (pagarAgora && forma === 'conta' && toC(saldoCliente(clienteId)) < totalC) throw new Error('Saldo do cliente insuficiente.');
-  const nomeCli = nomeDe(itens[0]);
-  const numero = proxNumero();
-  const f = {id: uid(), numero, data: dataFech, hora, clienteId, dataAtendimento: data, itens: itens.map(a => a.id), subtotal, desconto: fromC(descC), gorjeta: fromC(gorjC), total, forma: pagarAgora ? forma : null, status: pagarAgora ? 'pago' : 'pendente', estornos: []};
-  estado.db.fechamentos.push(f);
-  // RN-33: o % de cada item é congelado aqui (2 casas); mudar a regra ou o % do profissional depois não altera este fechamento.
-  itens.forEach(a => { a.fechamentoId = f.id; a.status = pagarAgora ? 'pago' : 'pendente'; a.comissaoPct = Math.round(pctEfetivo(a.profId, a.servicoId) * 100) / 100; });
-  // Comissões (em centavos, sem perder centavo no rateio — B-09):
-  //  - % do item (regra específica ou padrão do profissional) sobre o valor líquido do item; o arredondamento é acumulado, então a soma
-  //    das comissões do fechamento é exatamente o arredondamento do total (o resto cai no último item). Conta em BigInt (exata);
-  //  - gorjeta rateada em partes iguais; o resto vai para o último item.
-  // RN-37: o ZION não usa gorjeta (decisão do Celso, 02/12/2026): a tela não lança mais gorjeta e o fechamento novo grava 0. O parâmetro `gorjeta`
-  // continua aqui só para reproduzir/testar o histórico (fechamentos antigos com gorjeta seguem como foram lançados).
-  const n = itens.length, gBase = Math.floor(gorjC / n);
-  let acumN = 0n, pagoC = 0;
-  itens.forEach((a, i) => {
-    const p = byId('profissionais', a.profId), s = byId('servicos', a.servicoId);
-    if (subC) acumN += BigInt(toC(a.preco)) * BigInt(subC - descC) * BigInt(Math.round(a.comissaoPct * 100));
-    const ate = subC ? rateio2(acumN, BigInt(subC) * 10000n) : 0, comC = ate - pagoC; pagoC = ate;
-    const vC = comC + (i === n - 1 ? gorjC - gBase * (n - 1) : gBase);
-    if (vC) estado.db.comissoes.push({id: uid(), profId: p.id, data: dataFech, hora, desc: s.nome, ref: `Fechamento nº ${numero}`, cliente: nomeCli, valor: fromC(vC)});
-  });
-  if (pagarAgora) registrarPagamento(f, forma, dataFech, hora);
-  else estado.db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: dataFech, hora, desc: `Fechamento pendente nº ${numero}`, por: autor(), valor: -total, forma: null});
-  return f;
-}
-function registrarPagamento(f, forma, data = today(), hora = nowHHMM()) {
-  if (toC(f.total) <= 0) return;
-  if (forma === 'conta') {
-    estado.db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `Pagamento com crédito do cliente · nº ${f.numero}`, por: autor(), valor: -f.total, forma: 'conta'});
-  } else {
-    estado.db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Fechamento', titulo: `Fechamento nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
-  }
-}
-function receberPendente(fid, forma) {
-  const f = byId('fechamentos', fid);
-  if (!f || f.status !== 'pendente') throw new Error('Fechamento não está pendente.');
-  if (!formaValida(forma) || forma === 'conta') throw new Error('Escolha uma forma de pagamento válida.');
-  f.status = 'pago'; f.forma = forma;
-  f.itens.forEach(id => { const a = byId('agendamentos', id); if (a) a.status = 'pago'; });
-  estado.db.contaCliente.push({id: uid(), clienteId: f.clienteId, data: today(), hora: nowHHMM(), desc: `Quitação do fechamento nº ${f.numero}`, por: autor(), valor: f.total, forma});
-  estado.db.movimentos.push({id: uid(), data: today(), hora: nowHHMM(), tipo: 'entrada', cat: 'Fechamento', titulo: `Quitação nº ${f.numero}`, desc: `Cliente: ${nomeDe(f)}`, valor: f.total, forma});
-}
-function addCreditoCliente(cid, valor, forma, desc) {
-  const cli = byId('clientes', cid);
-  if (!cli) throw new Error('Cliente não encontrado.');
-  if (typeof valor !== 'number' || !isFinite(valor)) throw new Error(MSG_LIMITE);
-  const vC = toC(valor);
-  if (vC < 1) throw new Error('Informe um valor maior que zero.');
-  if (vC > LIMITE_DINHEIRO * 100) throw new Error(MSG_LIMITE);
-  if (!formaValida(forma) || forma === 'conta') throw new Error('Forma de pagamento inválida.');
-  const d = String(desc ?? '').trim() || 'Crédito / sinal';
-  if (d.length > 200) throw new Error('Descrição grande demais (máximo de 200 caracteres).');
-  const v = fromC(vC), data = today(), hora = nowHHMM();
-  estado.db.contaCliente.push({id: uid(), clienteId: cid, data, hora, desc: d, por: autor(), valor: v, forma});
-  estado.db.movimentos.push({id: uid(), data, hora, tipo: 'entrada', cat: 'Crédito', titulo: d, desc: `Cliente: ${cli.nome}`, valor: v, forma});
-}
-/* RN-35: o gestor decide o valor. Valor livre > 0 (até o limite de dinheiro), menor ou maior que o saldo: maior que o saldo é adiantamento
-   e deixa o saldo negativo (descontado das próximas comissões). Sem `valor`, paga o saldo inteiro (comportamento antigo; exige saldo positivo). */
-function pagarComissoes(pid, forma, valor = null, obs = '') {
-  const p = byId('profissionais', pid);
-  if (!p) throw new Error('Profissional não encontrado.');
-  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma) || forma === 'conta') throw falha('Escolha a forma do pagamento (Pix, dinheiro, crédito ou débito).', 'forma');
-  let vC;
-  if (valor === null || valor === undefined) { vC = toC(saldoProf(pid)); if (vC <= 0) throw new Error('Nenhuma comissão pendente para pagar.'); }
-  else {
-    if (typeof valor !== 'number' || !isFinite(valor)) throw falha(MSG_LIMITE, 'valor');
-    vC = toC(valor);
-    if (vC < 1) throw falha('Informe um valor maior que zero.', 'valor');
-    if (vC > LIMITE_DINHEIRO * 100) throw falha(MSG_LIMITE, 'valor');
-  }
-  const o = String(obs ?? '').trim();
-  if (o.length > 200) throw falha('A observação pode ter até 200 caracteres.', 'obs');
-  const v = fromC(vC), data = today(), hora = nowHHMM();
-  estado.db.comissoes.push({id: uid(), profId: pid, data, hora, desc: 'Pagamento de comissões', ref: FORMAS[forma].nome + (o ? ` · ${o}` : ''), cliente: '', valor: -v});
-  estado.db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Comissão', titulo: 'Pagamento de comissões', desc: `Por: ${p.nome}` + (o ? ` · ${o}` : ''), valor: v, forma});
-}
-// RN-10: estorno de fechamento pago (total ou parcial, valor editável). Tudo em centavos.
-const estornadoC = f => somaC(f.estornos || [], e => e.valor);
-const saldoEstornavel = f => fromC(toC(f.total) - estornadoC(f));
-const refEstorno = f => `Estorno do fechamento nº ${f.numero}`;
-/* Só valida (não grava): serve ao diálogo, para conferir ANTES da confirmação final, e ao estornar(). */
-/* RN-10: comissão de cada profissional neste fechamento e a devolução SUGERIDA para um estorno de `vC` centavos (o estorno já somado ao que
-   foi estornado antes): proporcional ao estornado acumulado, com arredondamento acumulado por profissional; no estorno que zera o fechamento,
-   a sugestão é devolver tudo o que falta. É só sugestão: o gestor decide o valor final por profissional (de 0 até `faltaC`). Tudo em centavos. */
-function comissaoEstorno(f, vC) {
-  const ref = refEstorno(f), recebido = new Map(), devolvido = new Map(); // profId -> centavos (ordem = primeira aparição)
-  for (const c of estado.db.comissoes) {
-    if (c.ref === `Fechamento nº ${f.numero}` && c.valor > 0) recebido.set(c.profId, (recebido.get(c.profId) || 0) + toC(c.valor));
-    else if (c.ref === ref && c.valor < 0) devolvido.set(c.profId, (devolvido.get(c.profId) || 0) - toC(c.valor));
-  }
-  const totC = toC(f.total);
-  if (totC <= 0) return [];
-  const estC = estornadoC(f) + vC, zera = estC >= totC;
-  return [...recebido].map(([profId, recC]) => {
-    const dev = devolvido.get(profId) || 0, faltaC = recC - dev;
-    const sugC = Math.max(0, Math.min(zera ? faltaC : rateio(recC, estC, totC) - dev, faltaC));
-    return {profId, recC, devC: dev, faltaC, sugC};
-  });
-}
-function planejarEstorno(fid, {valor, forma, motivo, comissoes}) {
-  const f = byId('fechamentos', fid);
-  if (!f) throw new Error('Fechamento não encontrado.');
-  if (f.status === 'pendente') throw new Error('Fechamento pendente não tem estorno: ainda não entrou dinheiro.');
-  if (f.status === 'estornado') throw new Error('Este fechamento já foi estornado por inteiro.');
-  const saldoC = toC(f.total) - estornadoC(f);
-  if (f.status !== 'pago' || saldoC <= 0) throw new Error('Não há valor a estornar neste fechamento.');
-  if (typeof valor !== 'number' || !isFinite(valor)) throw falha('Informe o valor do estorno.', 'valor');
-  const vC = toC(valor);
-  if (vC < 1) throw falha('O valor do estorno deve ser de pelo menos R$ 0,01.', 'valor');
-  if (vC > saldoC) throw falha(`O valor passa do máximo que ainda pode ser estornado (${brl(fromC(saldoC))}).`, 'valor');
-  if (typeof forma !== 'string' || !Object.hasOwn(FORMAS, forma)) throw falha('Escolha como o valor será devolvido.', 'forma');
-  const m = String(motivo ?? '').trim();
-  if (m.length < 3 || m.length > 200) throw falha('Informe o motivo do estorno (de 3 a 200 caracteres).', 'motivo');
-  // comissão a devolver por profissional: o que o gestor escolheu (`comissoes`: {profId: reais}) ou, sem escolha, a sugestão proporcional
-  const lista = comissaoEstorno(f, vC), escolha = new Map(lista.map(c => [c.profId, c.sugC]));
-  if (comissoes !== undefined && comissoes !== null) {
-    if (typeof comissoes !== 'object' || Array.isArray(comissoes)) throw falha('Comissões a devolver inválidas.', 'comissoes');
-    for (const [pid, v] of Object.entries(comissoes)) {
-      const c = lista.find(x => x.profId === pid), nome = byId('profissionais', pid)?.nome || 'profissional';
-      if (!c) throw falha('Comissão de um profissional que não recebeu neste fechamento.', 'comissoes');
-      if (typeof v !== 'number' || !isFinite(v)) throw falha(`Valor inválido na comissão de ${nome}.`, 'com-' + pid);
-      const dC = toC(v);
-      if (dC < 0) throw falha(`A comissão a devolver de ${nome} não pode ser negativa.`, 'com-' + pid);
-      if (dC > c.faltaC) throw falha(`A comissão a devolver de ${nome} passa do que ainda não foi devolvido (${brl(fromC(c.faltaC))}).`, 'com-' + pid);
-      escolha.set(pid, dC);
-    }
-  }
-  return {f, vC, saldoC, forma, motivo: m, comissoes: lista.map(c => ({...c, escolhidoC: escolha.get(c.profId)}))};
-}
-function estornar(fid, dados, {data = today(), hora = nowHHMM()} = {}) {
-  const {f, vC, saldoC, forma, motivo, comissoes} = planejarEstorno(fid, dados);
-  const ref = refEstorno(f), valor = fromC(vC);
-  // RN-10: o estorno guarda quanto de comissão o gestor mandou devolver por profissional (a sugestão proporcional é só o ponto de partida)
-  const e = {id: uid(), data, hora, valor, forma, motivo, por: autor(), comissoes: comissoes.filter(c => c.escolhidoC > 0).map(c => ({profId: c.profId, valor: fromC(c.escolhidoC)}))};
-  f.estornos = [...(f.estornos || []), e];
-  if (vC === saldoC) f.status = 'estornado'; // os agendamentos mantêm o status: o atendimento aconteceu
-  if (forma === 'conta') estado.db.contaCliente.push({id: uid(), clienteId: f.clienteId, data, hora, desc: `${ref} · ${motivo}`.slice(0, 300), por: autor(), valor, forma: 'conta'});
-  else estado.db.movimentos.push({id: uid(), data, hora, tipo: 'saida', cat: 'Estorno', titulo: ref, desc: motivo, valor, forma});
-  for (const c of comissoes) if (c.escolhidoC > 0) estado.db.comissoes.push({id: uid(), profId: c.profId, data, hora, desc: ref, ref, cliente: nomeDe(f), valor: -fromC(c.escolhidoC)});
-  return e;
-}
 /* RN-30: inativar e reativar profissional. Inativo some da agenda e das listas de novo agendamento; histórico, comissões e extrato
    continuam. Quem inativa recebe antes a lista de atendimentos futuros ainda abertos (a tela avisa e pede confirmação). */
 const futurosAbertosDoProf = pid => estado.db.agendamentos.filter(a => a.profId === pid && a.data >= today() && !a.fechamentoId && a.status !== 'cancelado').sort((x, y) => x.data.localeCompare(y.data) || x.inicio - y.inicio);
@@ -786,41 +638,6 @@ function ativarServico(id, ativo) {
   s.ativo = !!ativo;
 }
 
-/* RN-32: comissão específica de um profissional para um serviço. Sobrepõe o % padrão do profissional; sem regra vale o padrão.
-   Só vale para fechamentos futuros (RN-33): o % de cada item fica congelado quando o fechamento é feito. */
-function salvarRegraComissao({profId, servicoId, pct}, id = null) {
-  if (!byId('profissionais', profId)) throw falha('Escolha o profissional.', 'prof');
-  if (!byId('servicos', servicoId)) throw falha('Escolha o serviço.', 'servico');
-  if (typeof pct !== 'number' || !V.pct(pct)) throw falha('O percentual deve ficar entre 0 e 100, com até 2 casas decimais.', 'pct');
-  if (id && !byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
-  if (estado.db.regrasComissao.some(r => r.id !== id && r.profId === profId && r.servicoId === servicoId)) throw falha('Já existe uma regra para este profissional e serviço: edite a existente.', 'servico');
-  if (!id) { const r = {id: uid(), profId, servicoId, pct}; estado.db.regrasComissao.push(r); return r; }
-  return Object.assign(byId('regrasComissao', id), {profId, servicoId, pct});
-}
-function removerRegraComissao(id) {
-  if (!byId('regrasComissao', id)) throw new Error('Regra não encontrada.');
-  estado.db.regrasComissao = estado.db.regrasComissao.filter(r => r.id !== id);
-}
-/* RN-36: periodicidade do pagamento de comissões (Configurações). Semanal: segunda a domingo; quinzenal: dia 1-15 e 16-fim do mês; mensal: o mês.
-   O período só organiza a tela (saldo gerado no período e vencimento = último dia do período); o pagamento continua de valor livre (RN-35). */
-function periodoComissao(data = today(), tipo = estado.db.config.comissaoPeriodo) {
-  const [y, m, d] = data.split('-').map(Number), ultimo = new Date(y, m, 0).getDate(), ymd = dia => `${y}-${pad(m)}-${pad(dia)}`;
-  if (tipo === 'semanal') { const dow = (dateObj(data).getDay() + 6) % 7; return {ini: addDays(data, -dow), fim: addDays(data, 6 - dow)}; }
-  if (tipo === 'quinzenal') return d <= 15 ? {ini: ymd(1), fim: ymd(15)} : {ini: ymd(16), fim: ymd(ultimo)};
-  return {ini: ymd(1), fim: ymd(ultimo)};
-}
-// comissão gerada no período (fechamentos e estornos; os pagamentos não entram)
-const comissaoDoPeriodo = (pid, per) => fromC(somaC(estado.db.comissoes.filter(c => c.profId === pid && c.data >= per.ini && c.data <= per.fim && c.desc !== 'Pagamento de comissões'), c => c.valor));
-function resumoCaixa(data) {
-  const mv = estado.db.movimentos.filter(m => m.data === data);
-  const ent = mv.filter(m => m.tipo === 'entrada'), sai = mv.filter(m => m.tipo === 'saida');
-  const cEnt = somaC(ent, m => m.valor), cSai = somaC(sai, m => m.valor);
-  const cIni = toC(estado.db.caixaInicial[data] || 0);
-  const porFormaC = {};
-  mv.forEach(m => { porFormaC[m.forma] = (porFormaC[m.forma] || 0) + (m.tipo === 'entrada' ? toC(m.valor) : -toC(m.valor)); });
-  const porForma = Object.fromEntries(Object.entries(porFormaC).map(([k, c]) => [k, fromC(c)]));
-  return {mv, nEnt: ent.length, nSai: sai.length, sEnt: fromC(cEnt), sSai: fromC(cSai), inicial: fromC(cIni), final: fromC(cIni + cEnt - cSai), porForma};
-}
 
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
 function seed() {
@@ -2375,18 +2192,11 @@ document.addEventListener('submit', async e => {
         closeDlg(); render(); toast('Serviço salvo'); break;
       }
       case 'mov': {
-        const val = parseMoney(v('valor'));
-        if (v('titulo').length < 3) throw falha('Descreva o lançamento.', 'titulo');
-        if (v('titulo').length > 200) throw falha('Descrição pode ter até 200 caracteres.', 'titulo');
-        if (!(val > 0)) throw falha(isNaN(val) ? MSG_LIMITE : 'Valor deve ser maior que zero.', 'valor');
-        if (!['entrada', 'saida'].includes(v('tipo')) || !formaValida(v('forma')) || v('forma') === 'conta') throw new Error('Tipo ou forma inválidos.');
-        tx(() => estado.db.movimentos.push({id: uid(), data: cleanDate(f.dataset.d), hora: nowHHMM(), tipo: v('tipo'), cat: v('tipo') === 'entrada' ? 'Entrada' : 'Saída', titulo: v('titulo'), desc: `Por: ${autor()}`, valor: val, forma: v('forma')}));
+        tx(() => caixa.lancarMovimento({data: cleanDate(f.dataset.d), tipo: v('tipo'), titulo: v('titulo'), valor: parseMoney(v('valor')), forma: v('forma')}));
         closeDlg(); render(); toast('Lançamento registrado'); break;
       }
       case 'inicial': {
-        const val = parseMoney(v('valor') || 0);
-        if (!(val >= 0)) throw new Error(MSG_LIMITE);
-        tx(() => { estado.db.caixaInicial[cleanDate(f.dataset.d)] = val; });
+        tx(() => caixa.definirValorInicial(cleanDate(f.dataset.d), parseMoney(v('valor') || 0)));
         closeDlg(); render(); break;
       }
       case 'credito': tx(() => addCreditoCliente(f.dataset.id, parseMoney(v('valor')), v('forma'))); closeDlg(); render(); toast('Crédito adicionado'); break;
@@ -3303,7 +3113,7 @@ export const PONTE = {
   SEG_PIN_ITER: [() => SEG_PIN_ITER],
   V: [() => V],
   act: [() => act, v => { act = v; }],
-  addCreditoCliente: [() => addCreditoCliente, v => { addCreditoCliente = v; }],
+  addCreditoCliente: [() => addCreditoCliente],
   addDays: [() => addDays],
   agendamentosNoBloqueio: [() => agendamentosNoBloqueio],
   aleatorio: [() => aleatorio],
@@ -3324,7 +3134,7 @@ export const PONTE = {
   comandaItens: [() => comandaItens],
   comecarVazio: [() => comecarVazio, v => { comecarVazio = v; }],
   comissaoDoPeriodo: [() => comissaoDoPeriodo],
-  comissaoEstorno: [() => comissaoEstorno, v => { comissaoEstorno = v; }],
+  comissaoEstorno: [() => comissaoEstorno],
   conflito: [() => conflito],
   conflitoAba: [() => estado.conflitoAba, v => { estado.conflitoAba = v; }],
   criarAgendamento: [() => criarAgendamento],
@@ -3348,14 +3158,14 @@ export const PONTE = {
   emptyDb: [() => emptyDb],
   esc: [() => esc],
   estCalc: [() => estCalc, v => { estCalc = v; }],
-  estornar: [() => estornar, v => { estornar = v; }],
+  estornar: [() => estornar],
   excluirServico: [() => excluirServico, v => { excluirServico = v; }],
   exportPendente: [() => exportPendente, v => { exportPendente = v; }],
   exportar: [() => exportar, v => { exportar = v; }],
   exportarBackupAutomatico: [() => exportarBackupAutomatico, v => { exportarBackupAutomatico = v; }],
   falha: [() => falha],
   fechForm: [() => fechForm, v => { fechForm = v; }],
-  fechar: [() => fechar, v => { fechar = v; }],
+  fechar: [() => fechar],
   filtroProfs: [() => filtroProfs, v => { filtroProfs = v; }],
   formaNome: [() => formaNome],
   fromC: [() => fromC],
@@ -3379,25 +3189,25 @@ export const PONTE = {
   oldPendente: [() => estado.oldPendente, v => { estado.oldPendente = v; }],
   openDlg: [() => openDlg, v => { openDlg = v; }],
   optionsServ: [() => optionsServ, v => { optionsServ = v; }],
-  pagarComissoes: [() => pagarComissoes, v => { pagarComissoes = v; }],
+  pagarComissoes: [() => pagarComissoes],
   parseMoney: [() => parseMoney],
   pctEfetivo: [() => pctEfetivo],
-  periodoComissao: [() => periodoComissao, v => { periodoComissao = v; }],
+  periodoComissao: [() => periodoComissao],
   persistente: [() => persistente, v => { persistente = v; }],
   pill: [() => pill],
   pinEmConferencia: [() => pinEmConferencia, v => { pinEmConferencia = v; }],
   planTipoAtivo: [() => planTipoAtivo, v => { planTipoAtivo = v; }],
-  planejarEstorno: [() => planejarEstorno, v => { planejarEstorno = v; }],
+  planejarEstorno: [() => planejarEstorno],
   profsAgenda: [() => profsAgenda],
   reativarProfissional: [() => reativarProfissional, v => { reativarProfissional = v; }],
-  receberPendente: [() => receberPendente, v => { receberPendente = v; }],
+  receberPendente: [() => receberPendente],
   removerBloqueio: [() => removerBloqueio],
-  removerRegraComissao: [() => removerRegraComissao, v => { removerRegraComissao = v; }],
+  removerRegraComissao: [() => removerRegraComissao],
   render: [() => render, v => { render = v; }],
   renderAlertas: [() => renderAlertas, v => { renderAlertas = v; }],
   renderSafe: [() => renderSafe, v => { renderSafe = v; }],
   restaurar: [() => restaurar, v => { restaurar = v; }],
-  resumoCaixa: [() => resumoCaixa, v => { resumoCaixa = v; }],
+  resumoCaixa: [() => resumoCaixa],
   revCarregada: [() => estado.revCarregada, v => { estado.revCarregada = v; }],
   revDe: [() => revDe],
   route: [() => route, v => { route = v; }],
@@ -3408,7 +3218,7 @@ export const PONTE = {
   salvarHorario: [() => salvarHorario],
   salvarLembreteBackup: [() => salvarLembreteBackup, v => { salvarLembreteBackup = v; }],
   salvarPeriodoComissao: [() => salvarPeriodoComissao, v => { salvarPeriodoComissao = v; }],
-  salvarRegraComissao: [() => salvarRegraComissao, v => { salvarRegraComissao = v; }],
+  salvarRegraComissao: [() => salvarRegraComissao],
   salvarServico: [() => salvarServico, v => { salvarServico = v; }],
   save: [() => (Object.hasOwn(uow, "salvar") ? uow.salvar : salvarOriginal), v => { if (v === salvarOriginal) delete uow.salvar; else uow.salvar = v; }],
   saveFailed: [() => estado.saveFailed, v => { estado.saveFailed = v; }],

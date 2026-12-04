@@ -3,6 +3,14 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.13.0] — não publicado
+
+### Alterado (`refactor`)
+- **Arquitetura hexagonal em ES modules (ADR-002, SPEC-001):** o `app.js` deixou de existir. O ponto de entrada é `src/program.js` e o código vive em `src/domain`, `src/application`, `src/infrastructure` e `src/ui`. **Não há mudança de comportamento, de texto, de layout nem de dados**: o esquema continua v5, as chaves de `localStorage` e o formato do backup (inclusive o cifrado) são os mesmos.
+- **Etapa 1 (carregar como módulo):** o antigo `app.js` virou `src/legado/app-legado.js`, carregado por `src/program.js` como módulo; `src/compat/globais-legado.js` mantém os nomes globais que os testes e2e usam. `sw.js` passa a listar todos os arquivos de `src/` no SHELL. `tools/verifica-versao.mjs` confere a versão em `src/program.js` e que todo `src/**/*.js` está no SHELL; novos `tools/verifica-camadas.mjs` e `tools/lista-shell.mjs`; `package.json` (só `"type": "module"`).
+- **Abrir o `index.html` direto do disco (`file://`) deixa de funcionar** (limitação de módulos no navegador): use `python3 -m http.server`, como o README já pedia.
+- **Etapa 6 (comanda, fechamento, estorno, comissões e caixa):** regras migradas para `src/domain/comanda`, `src/domain/comissoes`, `src/domain/caixa` e `ClientesService.saldo/adicionarCredito`; o legado só chama os serviços.
+
 ## [0.12.1] — 2026-12-03
 
 ### Corrigido (`fix`)
@@ -48,13 +56,6 @@ Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da anál
   2. **Arquivo vCard (`.vcf` 2.1 / 3.0 / 4.0):** parser puro no domínio (`src/domain/clientes/contatos-externos.js`) com suporte a desdobramento de linhas, `ENCODING=QUOTED-PRINTABLE` UTF-8, `FN`/`N`/`ORG`, priorização de celular BR de 11 dígitos, `BDAY` e `NOTE`.
   3. **CSV do Google Contatos (PT-BR e EN):** detecção automática e conversão de colunas (`First Name`/`Last Name`/`Nome`/`Sobrenome`, `Phone N - Value`/`Telefone N - Valor`, separador ` ::: `, `Birthday`/`Aniversário`, `Notes`/`Observações`) mantendo CSVs padrão do ZION Agenda intactos.
 - **Testes unitários:** nova suíte `testes/unit/domain/clientes/contatos-externos.test.js` cobrindo vCard, Google Contatos CSV e Contact Picker API.
-
-## [0.9.0] — não publicado
-
-### Alterado (`refactor`)
-- **Arquitetura hexagonal em ES modules (ADR-002, SPEC-001):** o `app.js` deixou de existir. O ponto de entrada é `src/program.js` e o código vive em `src/domain`, `src/application`, `src/infrastructure` e `src/ui`. **Não há mudança de comportamento, de texto, de layout nem de dados**: o esquema continua v5, as chaves de `localStorage` e o formato do backup (inclusive o cifrado) são os mesmos.
-- **Etapa 1 (carregar como módulo):** o antigo `app.js` virou `src/legado/app-legado.js`, carregado por `src/program.js` como módulo; `src/compat/globais-legado.js` mantém os nomes globais que os testes e2e usam. `sw.js` passa a listar todos os arquivos de `src/` no SHELL. `tools/verifica-versao.mjs` confere a versão em `src/program.js` e que todo `src/**/*.js` está no SHELL; novos `tools/verifica-camadas.mjs` e `tools/lista-shell.mjs`; `package.json` (só `"type": "module"`).
-- **Abrir o `index.html` direto do disco (`file://`) deixa de funcionar** (limitação de módulos no navegador): use `python3 -m http.server`, como o README já pedia.
 
 ## [0.8.0] — 2026-12-02
 
