@@ -7,10 +7,14 @@ status: vigente
 
 # STATUS — ZION Agenda
 
-- **Código:** 0.8.0 (branch `feat/v0.5.0`). Produção 0.4.0; hom 0.8.0.
-- **Em desenho (03/12/2026):** refatoração hexagonal 0.9.0. ADR-002 e SPEC-001 propostos; documentação em `docs/arquitetura/`.
-- **Bloqueio:** aceite do Celso (ADR-002 §5: aceitar o ADR, SemVer 0.9.0 ou 0.8.1, versionar `docs/`).
-- **João:** começa a etapa 1 da SPEC-001 depois do aceite.
-- **Thiago:** ajustes de caminho dos e2e (SPEC-001 §8.2) na etapa 1; valida cada etapa pelo DoD (§7).
-- **Pedro:** revisa a etapa 8 (segurança) e a ponte global.
+- **Código:** 0.13.0 em andamento na branch `feat/v0.5.0` (refatoração hexagonal, etapas 1 a 9 de 12 feitas). Produção 0.4.0; hom 0.12.0 (Gemini).
+- **Refatoração hexagonal (SPEC-001):** a versão passou de 0.9.0 para **0.13.0** porque o Gemini (Antigravity) publicou a 0.10.0 a 0.12.1 no meio; o trabalho dele está em commits próprios (autor Gemini). Documentação em `docs/arquitetura/`.
+- **Bloqueio:** nenhum. Decisões do Celso de 03/12/2026 aplicadas (ADR-002 aceito, `docs/` versionado).
+- **João:** etapas 1 a 9 commitadas, e2e (t1 a t19) e 203 unitários verdes. **Faltam as etapas 10 (casos de uso e consultas), 11 (UI em módulos) e 12 (fim do legado).** Docs de arquitetura atualizadas até a etapa 9. Handoff ao Thiago e aviso ao Pedro enviados.
+- **Thiago:** adaptou o harness ao `dlgConfirmar` (0.12.0) e criou o t19; valida a entrega das etapas 6 a 9 pelo DoD (§7).
+- **Pedro:** revisar a etapa 8 (segurança: cofre, WebCrypto, backup cifrado, WebAuthn, casos de uso de PIN e biometria, incluindo a tela de PIN e o primeiro acesso da 0.12.0) e a ponte global.
 - **Também proposto:** ADR-001 (API .NET + Postgres), aguardando 4 decisões do Celso.
+
+## Log
+
+- 2026-12-03 — João: etapas 1 a 9 da SPEC-001 commitadas em `feat/v0.5.0` (sem push); commits do Gemini 0.10.0 a 0.12.0 separados; fix 0.12.1 (lembrete de backup em data local); refatoração versionada como 0.13.0; desvios registrados no CHANGELOG e no handoff ao Thiago.

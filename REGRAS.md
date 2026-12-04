@@ -175,6 +175,76 @@ Item fechado não se edita (usa-se o estorno); item cancelado também não.
 - O campo `area` **continua nos dados e no validador** (backups antigos abrem), mas **não é editado nem exibido**; profissional novo grava `area` vazia e a edição não altera a área existente. Sem migração de esquema (segue v5). O anel do avatar nunca dependeu da área no código: é o campo `anel`, que no cadastro novo recebe a cor escolhida para o avatar.
 - **Almoço do profissional:** início e fim são seleções com **os horários da grade**: do passo de Configurações (15, 30 ou 60 min), do **menor horário de entrada ao maior de fechamento dos dias abertos** do estúdio, mais **"Sem almoço"** (que vale para os dois campos). **Profissional novo** vem com o almoço do estúdio (o do primeiro dia aberto, de segunda a domingo; quando todos os dias abertos têm o mesmo, é esse), e pode ser mudado. Um almoço **salvo que já não cai na grade** (a grade mudou) continua marcado como "(fora da grade)" e é **mantido ao salvar sem mexer nele**; só um valor **novo** precisa ser múltiplo do passo (RN-34) e o fim precisa ser depois do início. A folga continua por dia da semana.
 
+
+### Regras aplicadas pelo código sem número até a 0.8.0 (RN-48 a RN-60, formalizadas com a SPEC-001)
+
+### RN-48: Cadastro de cliente  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** nome de 3 a 120 caracteres, celular no formato `(DDD) 9XXXX-XXXX` (ou fixo `(DDD) XXXX-XXXX`), observação até 5.000
+- **Exemplo:** "Ana" e (11) 91234-5678: aceito
+- **Borda:** nome "Al": recusado
+- **Onde mora no código (0.13.0):** `ClientesService.validarCadastro`
+
+### RN-49: Celular único  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** dois clientes não têm o mesmo celular (comparando só os dígitos)
+- **Borda:** editar o próprio cliente mantendo o celular é aceito
+- **Onde mora no código (0.13.0):** `ClientesService`
+
+### RN-50: Cadastro de profissional  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** nome de 2 a 120; comissão padrão de 0 a 100 com até 2 casas; profissional novo grava `area` vazia, anel = cor escolhida, fundo `#f7f7f9`, ativo
+- **Exemplo:** 40.5 (campo numérico, passo 0,01): aceito
+- **Borda:** 40.555: recusado
+- **Onde mora no código (0.13.0):** `EquipeService.salvarProfissional`
+
+### RN-51: Agendar exige  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** cliente existente, profissional ativo que atende e executa o serviço, serviço ativo, início múltiplo da grade, observação até 2.000; status inicial só manual (a tela oferece Marcado ou Confirmado)
+- **Borda:** profissional que "não atende na agenda": recusado
+- **Onde mora no código (0.13.0):** `AgendaService.criarAgendamento`
+
+### RN-52: Excluir item da comanda  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** só se ele não foi fechado (com confirmação); cancelado pode ser excluído
+- **Borda:** item pago: "Item fechado não pode ser excluído."
+- **Onde mora no código (0.13.0):** `AgendaService.excluirItem`
+
+### RN-53: Fechamento de total zero  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** não pode ficar pendente ("Com total R$ 0,00, finalize sem deixar pendente."); total máximo R$ 1.000.000.000,00; deixar pendente pede confirmação
+- **Exemplo:** desconto igual ao subtotal e "Continuar sem pagamento": recusado
+- **Onde mora no código (0.13.0):** `FechamentoService.fechar`
+
+### RN-54: Quitação de pendente  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** lança +total na conta do cliente ("Quitação do fechamento nº X") e entrada no caixa ("Quitação nº X") na data de hoje
+- **Onde mora no código (0.13.0):** `FechamentoService.receberPendente`
+
+### RN-55: Lançamento manual no caixa  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** descrição de 3 a 200, valor > 0 (até o limite), tipo entrada ou saída, forma Pix/dinheiro/crédito/débito; categoria "Entrada"/"Saída"; "Por: <quem usa>"
+- **Borda:** forma "crédito do cliente": recusado
+- **Onde mora no código (0.13.0):** `CaixaService.lancarMovimento`
+
+### RN-56: Valor inicial do caixa  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** por data, ≥ 0
+- **Borda:** a tela do caixa não navega para datas futuras
+- **Onde mora no código (0.13.0):** `CaixaService.definirValorInicial`
+
+### RN-57: Identificação  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** nome do estabelecimento com pelo menos 2 caracteres (gravado até 60), "quem usa" opcional (até 60); o "Por:" dos lançamentos é quem usa, senão o estabelecimento, senão "ZION"
+- **Onde mora no código (0.13.0):** `ConfiguracaoService.salvarIdentificacao`
+
+### RN-58: Importar clientes  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** colunas obrigatórias nome e celular; nome de 2 a 120; celular com 10 ou 11 dígitos (tira `+55`); duplicado pelo celular é contado como "já existente"; aniversário vai para o campo próprio `aniversario` (0.11.0); criado em = data da planilha se válida, senão hoje
+- **Exemplo:** "+55 11 91234-5678" vira (11) 91234-5678
+- **Borda:** linha com celular inválido é ignorada e listada como erro
+- **Onde mora no código (0.13.0):** `ImportacaoPlanilhaService.planejar`
+
+### RN-59: Importar profissionais  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** coluna nome obrigatória; duplicado pelo nome normalizado; comissão padrão 40; cor da paleta quando não informada; atende padrão sim; folgas por nome ou número do dia; almoço HH:MM com início e fim; serviços pelo nome dos ativos
+- **Exemplo:** sem comissão: 40%
+- **Borda:** almoço só com início: linha recusada
+- **Onde mora no código (0.13.0):** `ImportacaoPlanilhaService.planejar`
+
+### RN-60: Importar serviços  *(comportamento já existente; documentado em 03/12/2026)*
+**Descrição:** colunas nome, categoria, preço e duração obrigatórias; duplicado por categoria + nome; preço > 0 até R$ 1.000.000,00; duração 5 a 720 de 5 em 5; profissionais pelo nome, "todos" ou `*` = todos da agenda; linha recusada só se **nenhum** profissional citado existir
+- **Exemplo:** "todos": vincula todos os que atendem
+- **Onde mora no código (0.13.0):** `ImportacaoPlanilhaService.planejar`
+
 ---
 
 ## Caixa do dia (referência)

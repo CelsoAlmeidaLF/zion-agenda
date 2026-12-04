@@ -3,7 +3,7 @@ tipo: documentacao-arquitetura
 secao: 5 - Casos de uso
 data: 2026-12-03
 autor: Paulo (Tech Lead)
-status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da 0.9.0, A ATUALIZAR pelo João se o nome mudar
+status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da etapa 10 da SPEC-001; implementados na 0.13.0: os casos de uso de segurança (UC de PIN, biometria, Esqueci o PIN, backup com senha); os demais continuam como funções do legado até a etapa 10
 ---
 
 # 5. Casos de uso
@@ -17,7 +17,7 @@ status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da 0.9.0, A 
 
 ## 5.2 Catálogo
 
-| UC | Caso de uso | Ator | Regras | Classe (0.9.0) | Tela |
+| UC | Caso de uso | Ator | Regras | Classe (alvo; etapa 10) | Tela |
 |---|---|---|---|---|---|
 | UC-01 | Agendar atendimento (com cadastro rápido de cliente) | Gestor | RN-01, 02, 03, 11, 22, 34, 47, 48, 49, 51 | `AgendarAtendimentoUseCase` | Agenda, Comandas, Ficha do cliente |
 | UC-02 | Editar ou remarcar agendamento | Gestor | RN-19 a 22 | `EditarAgendamentoUseCase` | Comanda |

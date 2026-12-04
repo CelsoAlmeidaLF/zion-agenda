@@ -3,7 +3,7 @@ tipo: documentacao-arquitetura
 secao: 2 - Arquitetura
 data: 2026-12-03
 autor: Paulo (Tech Lead)
-status: alvo da 0.9.0 (ADR-002); 2.3 e 2.4 A ATUALIZAR pelo João ao fim da SPEC-001
+status: estrutura da 0.13.0 (ADR-002) até a etapa 9 da SPEC-001; 2.3 e 2.4 refletem o código; etapas 10 a 12 pendentes
 ---
 
 # 2. Arquitetura
@@ -65,44 +65,66 @@ flowchart LR
 
 A regra é verificada por `tools/verifica-camadas.mjs` (ADR-002 D11).
 
-## 2.3 Estrutura de arquivos — A ATUALIZAR (João, fim da SPEC-001)
+## 2.3 Estrutura de arquivos (código real, etapa 9 da SPEC-001)
 
-Estrutura **alvo** (SPEC-001 §2). Ao terminar a etapa 12, o João substitui por `find src -name '*.js' | sort` comentado.
+A refatoração sai como **0.13.0** (a 0.9.0 do ADR-002 foi renumerada porque o Gemini publicou a 0.10.0 a 0.12.1 no meio do caminho). Etapas 1 a 9 estão no código; **as etapas 10 (casos de uso e consultas), 11 (UI em módulos) e 12 (fim do legado) estão pendentes**: a tela, os controladores e o `boot` ainda vivem em `src/legado/app-legado.js`, que importa tudo o que já foi migrado. `src/legado/` é a única pasta isenta do `verifica-camadas` até a etapa 12.
 
 ```
-index.html            casca e CSP; <script type="module" src="src/program.js">
-sw.js                 service worker (raiz: escopo ./)
-app.css  manifest.webmanifest  icon*.svg  fonts/
-package.json          só "type": "module" e o script test:unit (sem dependências)
-src/program.js        composition root
-src/compat/           ponte para os testes e2e
-src/domain/           compartilhado/, catalogos.js, estado/, agenda/, clientes/, equipe/, servicos/,
-                      comanda/, comissoes/, caixa/, configuracao/, seguranca/, importacao/
-src/application/      ports/, eventos/, estado/, use-cases/<contexto>/, consultas/
-src/infrastructure/   persistencia/, seguranca/, planilhas/, navegador/, demo/
-src/ui/               shell/, views/, dialogs/, controllers/
-testes/               e2e (Python + CDP) e unit/ (node --test)
-tools/                verifica-versao.mjs, verifica-camadas.mjs
+index.html  sw.js  app.css  manifest.webmanifest  package.json
+src/program.js        composition root; APP_VERSION
+src/compat/           ponte para os testes e2e (globais-legado.js)
+src/legado/           app-legado.js (tela e controladores; sai na etapa 12)
+src/application/estado/  estado-da-aplicacao.js, unidade-de-trabalho.js
+src/application/eventos/  event-bus.js, evento-de-dominio.js, nomes-eventos.js
+src/application/ports/  biometria.port.js, cofre-bloqueio.port.js, cripto-pin.port.js, repositorio-estado.port.js
+src/application/use-cases/seguranca/  alternar-backup-senha.use-case.js, biometria.use-cases.js, conferir-pin.use-case.js, definir-pin.use-case.js, desligar-pin.use-case.js, esqueci-pin.use-case.js
+src/compat/  globais-legado.js
+src/domain/agenda/  agendamento.js, agenda.service.js, disponibilidade.js, horario-funcionamento.js, politica-de-conflito.js
+src/domain/backup/  lembrete-de-backup.js
+src/domain/caixa/  caixa.service.js
+src/domain/  catalogos.js
+src/domain/clientes/  clientes.service.js, contatos-externos.js
+src/domain/comanda/  comanda.js, estorno.service.js, fechamento.service.js
+src/domain/comissoes/  calculo-de-comissao.js, comissoes.service.js
+src/domain/compartilhado/  data-iso.js, dinheiro.js, erros.js, gerador-id.js, hora.js, percentual.js, relogio.js, telefone.js, texto.js
+src/domain/configuracao/  configuracao.service.js
+src/domain/equipe/  equipe.service.js
+src/domain/estado/  consulta-estado.js, esquema-v5.js, estado-inicial.js, migracoes.js, validadores.js, validador-estado.js
+src/domain/importacao/  celulas.js, importacao-planilha.service.js, limites-planilha.js, modelos-planilha.js
+src/domain/seguranca/  parametros-cripto.js, politica-pin.js, politica-senha-backup.js
+src/domain/servicos/  servicos.service.js
+src/infrastructure/navegador/  contatos-celular.adapter.js, gerador-id-cripto.adapter.js, relogio-sistema.adapter.js
+src/infrastructure/persistencia/  local-storage-repositorio-estado.adapter.js, sincronizacao-abas.adapter.js
+src/infrastructure/planilhas/  csv.js, leitor-planilha.js, neutralizacao.js, xlsx.js, zip.js
+src/infrastructure/seguranca/  backup-cifrado.js, cripto-pin.adapter.js, local-storage-cofre-bloqueio.adapter.js, webauthn-biometria.adapter.js, webcrypto.adapter.js
+src/legado/  app-legado.js
+src/  program.js
+tools/                verifica-versao.mjs, verifica-camadas.mjs, lista-shell.mjs
+testes/               e2e (Python + CDP, t1 a t19) e unit/ (node --test)
 ```
 
-## 2.4 Componentes do domínio — A ATUALIZAR (João, fim da SPEC-001)
+## 2.4 Componentes do domínio e da aplicação (código real)
 
-| Contexto | Classes | Regras |
+| Contexto | Classes e módulos | Regras |
 |---|---|---|
-| Compartilhado | `Dinheiro`, `DataISO`, `Hora`, `Telefone`, `Percentual`, `ErroDeDominio`, `DadosInvalidos`, `Relogio`, `GeradorDeId` | centavos inteiros, datas AAAA-MM-DD, limites de valor |
-| Estado | `ValidadorDeEstado`, `MIGRACOES`, `ESQUEMA`, `estadoVazio`, `ConsultaEstado` | esquema v5, migrações v1 → v5, integridade referencial |
-| Agenda | `HorarioFuncionamento`, `Agendamento`, `PoliticaDeConflito`, `AgendaService`, disponibilidade | RN-01 a 04, 11, 19 a 24, 34 |
-| Clientes | `ClientesService` | RN-09, RN-48 e RN-49 (propostas) |
-| Equipe | `EquipeService` | RN-30, 34, 47, RN-50 (proposta) |
+| Compartilhado | `Dinheiro`, `DataISO` (inclui `normalizarAniversario`), `Hora`, `Telefone`, `Percentual`, `ErroDeDominio`, `DadosInvalidos`, `falha()`, `Relogio`, `GeradorDeId` | centavos inteiros, datas AAAA-MM-DD, limites de valor |
+| Estado | `ValidadorDeEstado`, `MIGRACOES`, `ESQUEMA`, `estadoVazio`, `ConsultaEstado` (inclui `precisaPrimeiroAcesso`) | esquema v5, migrações v1 a v5, integridade referencial |
+| Agenda | `HorarioFuncionamento`, `Agendamento`, `PoliticaDeConflito`, `AgendaService`, `disponibilidade` | RN-01 a 04, 11, 19 a 24, 34 |
+| Clientes | `ClientesService` (saldo, crédito, validar, cadastrar, editar, `emUso`, `excluir`), `contatos-externos` (vCard, Google CSV, Contact Picker) | RN-09, 48, 49 |
+| Equipe | `EquipeService` (profissional, vínculos, inativação, `validarContato`) | RN-30, 47, 50 |
 | Serviços | `ServicosService` | RN-31 |
-| Comanda | `Comanda`, `FechamentoService`, `CalculoDeComissao`, `EstornoService` | RN-05 a 08, 10, 33, 37, RN-52 a 54 (propostas) |
+| Comanda | `Comanda`, `FechamentoService`, `CalculoDeComissao`, `EstornoService` | RN-05 a 08, 10, 33, 37, 52 a 54 |
 | Comissões | `ComissoesService` | RN-08, 32, 33, 35, 36 |
-| Caixa | `CaixaService` | caixa do dia, RN-55 e 56 (propostas) |
-| Configuração | `ConfiguracaoService`, `LembreteDeBackup` | RN-11, 36, 38, RN-57 (proposta) |
-| Segurança | `PoliticaDePin`, `validarSenhaBackup` | RN-41, 42, 46 |
-| Importação | `ImportacaoPlanilhaService`, células | RN-58 a 60 (propostas) |
+| Caixa | `CaixaService` | caixa do dia, RN-55 e 56 |
+| Configuração | `ConfiguracaoService` | RN-11, 36, 38, 57 |
+| Backup | `lembreteDeBackupVencido`, `dataLocalDoInstante` (`domain/backup`) | RN-38 (comparação em data local) |
+| Segurança | `PoliticaDePin`, `validarSenhaBackup`, `parametros-cripto` (domínio); `LocalStorageCofreBloqueio`, `CriptoPinWebCrypto`, `WebAuthnBiometria`, `backup-cifrado` (infraestrutura); `ConferirPin`, `DefinirPin`, `DesligarPin`, `AlternarBackupSenha`, `AlternarBiometria`, `DesbloquearPorBiometria`, `EsqueciPin` (casos de uso) | RN-41 a 46 |
+| Importação | `ImportacaoPlanilhaService`, `celulas`, `limites-planilha`, `modelos-planilha` (domínio); `csv`, `zip`, `xlsx`, `neutralizacao`, `leitor-planilha` (infraestrutura) | RN-58 a 60 |
+| Estado e persistência | `EstadoDaAplicacao`, `UnidadeDeTrabalho`, `EventBus`, `RepositorioEstadoPort`, `LocalStorageRepositorioEstado`, `SincronizacaoAbas` | atomicidade, conflito entre abas |
 
-## 2.5 Modelo de dados (esquema v5, inalterado na 0.9.0)
+**Ainda no legado (etapas 10 a 12):** casos de uso de backup (exportar, restaurar, começar vazio, demonstração, apagar tudo), consultas das telas, views, diálogos, controladores de formulário e o boot.
+
+## 2.5 Modelo de dados (esquema v5, inalterado na 0.13.0)
 
 Um objeto JSON único, gravado em `localStorage['zion-agenda.v1']` com um campo extra `rev` (contador de revisão, só no armazenamento; não entra no backup). O backup exportado é o mesmo objeto, sem `rev`.
 
@@ -110,9 +132,9 @@ Um objeto JSON único, gravado em `localStorage['zion-agenda.v1']` com um campo 
 |---|---|---|
 | `v`, `seq` | versão do esquema (5); contador do número de fechamento | `seq` nunca fica abaixo do maior número gravado |
 | `config` | `estabelecimento`, `usuario`, `horario {passo, dias[7] {aberto, entrada, almoco, saida}}`, `comissaoPeriodo`, `lembreteBackupDias`, `seguranca {ativo:false}` | `dias[0]` = domingo; minutos desde 00:00 |
-| `profissionais` | `id, nome, area, cor, anel, bg, comissao, atende, ativo, folgaDias, almoco` | `area` só leitura de backups antigos (RN-47) |
+| `profissionais` | `id, nome, area, cor, anel, bg, comissao, atende, ativo, folgaDias, almoco, tel, aniversario` | `area` só leitura de backups antigos (RN-47) |
 | `servicos` | `id, categoria, nome, preco, duracao, profs, ativo` | `profs` = quem executa (vínculo nos dois sentidos) |
-| `clientes` | `id, nome, tel, obs, criadoEm` | |
+| `clientes` | `id, nome, tel, obs, criadoEm, aniversario` | `aniversario` ('' ou dd/mm ou dd/mm/aaaa) desde a 0.11.0; todo registro novo nasce completo |
 | `agendamentos` | `id, data, clienteId, profId, servicoId, inicio, duracao, preco, status, obs, fechamentoId, comissaoPct` | preço e duração congelados; `comissaoPct` congelado no fechamento |
 | `bloqueios` | `id, data, profId, inicio, fim, motivo` | |
 | `fechamentos` | `id, numero, data, hora, clienteId, dataAtendimento, itens, subtotal, desconto, gorjeta, total, forma, status, estornos[]` | `estornos[]`: `id, data, hora, valor, forma, motivo, por, comissoes[{profId, valor}]` |
@@ -188,7 +210,7 @@ Ler o arquivo (até 20 MB) → se for cifrado, pedir a senha e decifrar → vali
 
 `EventBus` síncrono; eventos `{nome, dados, ocorridoEm}` congelados; emitidos **depois** da gravação (ADR-002 D6).
 
-| Evento | Quem emite | Quem escuta (0.9.0) |
+| Evento | Quem emite | Quem escuta (0.13.0) |
 |---|---|---|
 | `estado.gravado` | `UnidadeDeTrabalho` | alertas (apaga o aviso de falha) |
 | `estado.gravacao-falhou` | `UnidadeDeTrabalho` | alertas (aviso fixo) |

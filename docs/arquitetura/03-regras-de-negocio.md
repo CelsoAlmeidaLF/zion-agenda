@@ -3,7 +3,7 @@ tipo: regras-de-negocio
 secao: 3 - Regras de negócio
 data: 2026-12-03
 autor: Paulo (Tech Lead)
-status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da SPEC-001; RN-48 a RN-60 propostas, aguardam o Celso
+status: vigente (0.8.0); coluna "Dono na 0.13.0" confere com o código (etapa 9 da SPEC-001); RN-48 a RN-60 agora no REGRAS.md, aguardam o Celso
 ---
 
 # 3. Regras de negócio
@@ -12,7 +12,7 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 
 ## 3.1 Agenda
 
-| RN | Regra | Exemplo | Borda | Dono na 0.9.0 |
+| RN | Regra | Exemplo | Borda | Dono na 0.13.0 |
 |---|---|---|---|---|
 | RN-01 | Agendamento começa e termina dentro do horário do dia. Fora: "Fora do expediente (faixas)"; dia fechado: "Fechado neste dia (dia)" | 19:30 com 30 min, horário 08-20: aceito | 19:45 com 30 min: recusado (termina 20:15) | `HorarioFuncionamento.foraDoHorario`, `PoliticaDeConflito` |
 | RN-11 | Horário por dia: aberto/fechado, entrada, almoço opcional, fechamento; grade de 15, 30 ou 60 min, que vale para início de agendamento, bloqueio e almoço. Horários múltiplos da grade, entrada < almoço < fechamento ≤ 24:00 | seg 09-18 com almoço 12-13: 12:30 recusado | horário muda depois e um agendamento fica fora: continua visível e editável (a grade se estende) | `HorarioFuncionamento` |
@@ -21,7 +21,7 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 | RN-23 | Bloqueio: mesmo dia, fim > início, motivo até 60 (vazio vira "Ausência"), início múltiplo da grade | motivo vazio grava "Ausência" | editar um bloqueio mantendo um início fora da grade é aceito | `AgendaService.validarBloqueio` |
 | RN-24 | Bloquear horário com cliente marcada: avisa (lista) e deixa bloquear no segundo envio; os atendimentos continuam marcados | 2 atendimentos no intervalo: aviso com os 2 | atendimento cancelado não entra no aviso | `AgendaService.agendamentosNoBloqueio` + diálogo |
 | RN-34 | Folga (dias da semana) e almoço fixos do profissional, toda semana; impedem agendamento | folga no domingo: domingo recusado com "folga fixa" | almoço com início e fim juntos, início < fim, múltiplos da grade | `disponibilidade.js`, `PoliticaDeConflito` |
-| RN-30 | Profissional inativo some da agenda e das listas; histórico fica; antes de inativar, lista os futuros abertos | 3 atendimentos futuros: aviso com os 3 | os atendimentos continuam gravados e podem ser remarcados para outro | `EquipeService.inativar`, `futurosAbertos` |
+| RN-30 | Profissional inativo some da agenda e das listas; histórico fica; antes de inativar, lista os futuros abertos | 3 atendimentos futuros: aviso com os 3 | os atendimentos continuam gravados e podem ser remarcados para outro | `EquipeService.inativarProfissional`, `futurosAbertosDoProf` |
 | RN-31 | Serviço: 5 a 720 min, de 5 em 5; nunca usado pode ser excluído (apaga as regras de comissão dele); usado só desativa | 45 min: aceito | 47 min: recusado; serviço usado: "não pode ser excluído. Desative-o" | `ServicosService` |
 | RN-19 a 22 | Editar/remarcar item aberto: data, hora, profissional, serviço, preço. Duração e preço congelados, mudam ao trocar o serviço ou editar o preço (> 0 e até R$ 1.000.000,00). Vale conflito e grade, exceto mudar só o preço. Mudar data/hora/profissional de Confirmado volta para Marcado. Data passada com confirmação | Confirmado remarcado para outro dia: vira Marcado | item fechado ou cancelado não edita | `AgendaService.editarAgendamento` |
 | RN-04 | Status manual: Marcado, Confirmado, Em espera, Iniciado, Atrasado, Cancelado, em qualquer ordem; Pago e Fechado (pendente) só pelo fechamento | Iniciado para Marcado: aceito | item pago para Cancelado: "Item já fechado..."; Cancelado para ativo confere conflito e profissional ativo de novo | `AgendaService.mudarStatus` |
@@ -31,7 +31,7 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 
 ## 3.2 Comanda, fechamento, pagamento e comissão
 
-| RN | Regra | Exemplo | Borda | Dono na 0.9.0 |
+| RN | Regra | Exemplo | Borda | Dono na 0.13.0 |
 |---|---|---|---|---|
 | RN-05 | Comanda = agendamentos do mesmo cliente no mesmo dia. Fechamento pega os itens abertos e não cancelados, gera número sequencial de 6 dígitos | primeiro fechamento: 000001 | sem item aberto: "Não há itens em aberto nesta comanda"; item agendado depois do fechamento vai para outro fechamento | `Comanda`, `FechamentoService` |
 | RN-06 | Total = soma dos preços − desconto, em centavos; desconto entre 0 e o subtotal; sem gorjeta | 100 + 50 − 15 = **R$ 135,00** | desconto de 151 sobre 150: recusado | `FechamentoService.fechar` |
@@ -47,10 +47,10 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 
 ## 3.3 Configurações, backup e segurança
 
-| RN | Regra | Exemplo | Borda | Dono na 0.9.0 |
+| RN | Regra | Exemplo | Borda | Dono na 0.13.0 |
 |---|---|---|---|---|
-| RN-38 | Lembrete de backup quando o último tem mais de N dias (7, 15, 30 ou desligado; padrão 7); sem backup, conta do primeiro uso com dados; "Depois" adia até recarregar | N=15, último há 16 dias: aviso | base sem clientes, agendamentos nem movimentos: sem aviso | `LembreteDeBackup` |
-| RN-39 | Apagar tudo só em Privacidade, com backup exportado na janela (ou "Já tenho"), e digitando APAGAR; cópia automática antes | — | sem espaço para a cópia: só apaga com o backup exportado na hora | `ApagarTudoUseCase` |
+| RN-38 | Lembrete de backup quando o último tem mais de N dias (7, 15, 30 ou desligado; padrão 7); sem backup, conta do primeiro uso com dados; "Depois" adia até recarregar | N=15, último há 16 dias: aviso | base sem clientes, agendamentos nem movimentos: sem aviso | `lembreteDeBackupVencido` (`domain/backup`) |
+| RN-39 | Apagar tudo só em Privacidade, com backup exportado na janela (ou "Já tenho"), e digitando APAGAR; cópia automática antes | — | sem espaço para a cópia: só apaga com o backup exportado na hora | `ApagarTudoUseCase` (etapa 10, pendente; hoje `apagarTudoDoAparelho` no legado) |
 | RN-40 | Importar/exportar, instalar, sobre e privacidade ficam em Configurações | — | o aviso de falha e o lembrete continuam com "Exportar backup" no topo | UI |
 | RN-41 | PIN de 6 números liga/desliga; abre trancado; tranca após 1, 5, 15, 30 min ou nunca; em segundo plano esconde o conteúdo; **não cifra** os dados; guardado em `.seg` (PBKDF2 600.000, sal 16 B, só o hash); PIN fácil recusado | 5 min parado: pede o PIN | trocar e desligar exigem o PIN atual | `PoliticaDePin`, cofre, `SessaoDeBloqueioUseCase` |
 | RN-42 | 5ª falha seguida: espera de 30 s, depois 1, 5, 15, 30 min (teto); contador gravado antes de conferir; nunca apaga dados | 6ª falha: espera de 1 min | relógio adiantado: espera nunca passa de 30 min; durante a espera nem o PIN certo entra | `PoliticaDePin`, `ConferirPinUseCase` |
@@ -65,7 +65,7 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 
 > Lidas do `app.js` 0.8.0 (linha indicada). **Não são regras novas:** é o que o app já faz. Proponho numerá-las e levá-las ao REGRAS.md depois do aceite do Celso.
 
-| RN proposta | Regra (comportamento atual) | Exemplo | Borda | Origem no código | Dono na 0.9.0 |
+| RN proposta | Regra (comportamento atual) | Exemplo | Borda | Origem no código | Dono na 0.13.0 |
 |---|---|---|---|---|---|
 | RN-48 | **Cadastro de cliente:** nome de 3 a 120 caracteres, celular no formato `(DDD) 9XXXX-XXXX` (ou fixo `(DDD) XXXX-XXXX`), observação até 5.000 | "Ana" e (11) 91234-5678: aceito | nome "Al": recusado | submit `cliente`, 2633-2645 | `ClientesService.validarCadastro` |
 | RN-49 | **Celular único:** dois clientes não têm o mesmo celular (comparando só os dígitos) | — | editar o próprio cliente mantendo o celular é aceito | 2554, 2639 | `ClientesService` |
@@ -77,7 +77,7 @@ status: vigente (0.8.0); coluna "Dono na 0.9.0" A ATUALIZAR pelo João ao fim da
 | RN-55 | **Lançamento manual no caixa:** descrição de 3 a 200, valor > 0 (até o limite), tipo entrada ou saída, forma Pix/dinheiro/crédito/débito; categoria "Entrada"/"Saída"; "Por: <quem usa>" | — | forma "crédito do cliente": recusado | submit `mov`, 2674-2682 | `CaixaService.lancarMovimento` |
 | RN-56 | **Valor inicial do caixa** por data, ≥ 0 | — | a tela do caixa não navega para datas futuras | submit `inicial`, 2683-2688; 1617-1618 | `CaixaService.definirValorInicial` |
 | RN-57 | **Identificação:** nome do estabelecimento com pelo menos 2 caracteres (gravado até 60), "quem usa" opcional (até 60); o "Por:" dos lançamentos é quem usa, senão o estabelecimento, senão "ZION" | — | — | submit `config`, 2708-2712; 394 | `ConfiguracaoService.salvarIdentificacao` |
-| RN-58 | **Importar clientes:** colunas obrigatórias nome e celular; nome de 2 a 120; celular com 10 ou 11 dígitos (tira `+55`); duplicado pelo celular é contado como "já existente"; aniversário vai para a observação; criado em = data da planilha se válida, senão hoje | "+55 11 91234-5678" vira (11) 91234-5678 | linha com celular inválido é ignorada e listada como erro | 3030-3052 | `ImportacaoPlanilhaService.planejar` |
+| RN-58 | **Importar clientes:** colunas obrigatórias nome e celular; nome de 2 a 120; celular com 10 ou 11 dígitos (tira `+55`); duplicado pelo celular é contado como "já existente"; aniversário vai para o campo próprio `aniversario` (0.11.0); criado em = data da planilha se válida, senão hoje | "+55 11 91234-5678" vira (11) 91234-5678 | linha com celular inválido é ignorada e listada como erro | 3030-3052 | `ImportacaoPlanilhaService.planejar` |
 | RN-59 | **Importar profissionais:** coluna nome obrigatória; duplicado pelo nome normalizado; comissão padrão 40; cor da paleta quando não informada; atende padrão sim; folgas por nome ou número do dia; almoço HH:MM com início e fim; serviços pelo nome dos ativos | sem comissão: 40% | almoço só com início: linha recusada | 3053-3095 | `ImportacaoPlanilhaService.planejar` |
 | RN-60 | **Importar serviços:** colunas nome, categoria, preço e duração obrigatórias; duplicado por categoria + nome; preço > 0 até R$ 1.000.000,00; duração 5 a 720 de 5 em 5; profissionais pelo nome, "todos" ou `*` = todos da agenda; linha recusada só se **nenhum** profissional citado existir | "todos": vincula todos os que atendem | — | 3096-3131 | `ImportacaoPlanilhaService.planejar` |
 

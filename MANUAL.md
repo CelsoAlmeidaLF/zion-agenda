@@ -139,3 +139,7 @@ Tudo fica em **Configurações > Privacidade e Segurança**. Leia com calma, por
 - **Cópia automática:** antes de importar um backup (e antes de atualizar os dados para uma versão nova), o app guarda uma cópia dos dados atuais. Se ela existir, **Configurações > Backup** mostra **Baixar cópia automática**.
 
 Dúvidas: fale com o Celso.
+
+## Para quem mexe no código (não afeta o uso no celular)
+
+Na versão 0.13.0 o app passou a ser feito de módulos (ES modules). Por isso, **abrir o arquivo `index.html` direto do computador (endereço `file://`) deixa de funcionar**: o navegador bloqueia módulos nesse modo. No celular, pelo endereço do app, nada muda. No computador, para testar: `python3 -m http.server 8080` na pasta do projeto e abra `http://localhost:8080/`.
