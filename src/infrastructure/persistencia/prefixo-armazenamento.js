@@ -19,3 +19,6 @@ export function chavesDe(prefixo) {
 
 /** chaves deste ambiente, derivadas do caminho em que o app foi aberto (o program.js importa este módulo antes de tudo) */
 export const CHAVES = chavesDe(prefixoDoCaminho(globalThis.location?.pathname ?? ''));
+
+/** este é o ambiente de homologação (/hom/)? A tela marca isso no título da aba (HOM-02). */
+export const EH_HOMOLOGACAO = CHAVES.prefixo === PREFIXO_HOM;

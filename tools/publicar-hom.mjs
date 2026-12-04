@@ -2,7 +2,7 @@
 // Gera a cópia de HOMOLOGAÇÃO (/hom/) a partir do código atual e FALHA se sobrar o literal de armazenamento de produção (ZA-SEC-02).
 // Hom e produção compartilham origem e localStorage; sem isso o hom leria e gravaria os dados e o PIN de produção.
 // NÃO publica nada: só escreve a pasta de destino. Uso: node tools/publicar-hom.mjs <pasta-de-destino>
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,10 @@ export function arquivosPublicados(raiz = RAIZ) {
 /** @returns {{arquivos: string[]}} lança Error se algum arquivo gerado ainda tiver o literal de produção */
 export function gerarHom({ raiz = RAIZ, destino }) {
   if (!destino) throw new Error('Informe a pasta de destino.');
+  // HOM-03: gera num diretório temporário ao lado do destino e só move se NADA falhou; o destino nunca fica com arquivos inseguros
   const saida = resolve(destino), erros = [], arquivos = arquivosPublicados(raiz);
+  mkdirSync(dirname(saida), { recursive: true });
+  const temp = mkdtempSync(join(dirname(saida), '.hom-tmp-'));
   for (const rel of arquivos) {
     const origem = join(raiz, rel);
     if (!existsSync(origem)) { erros.push(`arquivo do SHELL não existe: ${rel}`); continue; }
@@ -45,11 +48,13 @@ export function gerarHom({ raiz = RAIZ, destino }) {
       if (PADRAO_PROIBIDO.test(t)) erros.push(`${rel}: sobrou o literal de armazenamento de produção ('zion-agenda.' ou 'studioAgenda.v1')`);
       dados = Buffer.from(t, 'utf8');
     }
-    const alvo = join(saida, rel);
+    const alvo = join(temp, rel);
     mkdirSync(dirname(alvo), { recursive: true });
     writeFileSync(alvo, dados);
   }
-  if (erros.length) throw new Error('hom NÃO gerado com segurança:\n- ' + erros.join('\n- '));
+  if (erros.length) { rmSync(temp, { recursive: true, force: true }); throw new Error('hom NÃO gerado com segurança:\n- ' + erros.join('\n- ')); }
+  rmSync(saida, { recursive: true, force: true });
+  renameSync(temp, saida);
   return { arquivos };
 }
 

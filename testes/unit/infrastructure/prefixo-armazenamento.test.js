@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -91,4 +91,26 @@ test('ZA-SEC-06/07: publicar-hom FALHA com studioAgenda.v1 plantado ou sem a lin
   assert.throws(() => gerarHom({ raiz: montar(ok, "localStorage.removeItem('studioAgenda.v1')"), destino: mkdtempSync(join(tmpdir(), 's-')) }), /src\/x\.js: sobrou o literal/);
   assert.throws(() => gerarHom({ raiz: montar(SHELL, '//'), destino: mkdtempSync(join(tmpdir(), 's-')) }), /const PREFIXO.*não encontrada/);
   assert.doesNotThrow(() => gerarHom({ raiz: montar(ok, '//'), destino: mkdtempSync(join(tmpdir(), 's-')) }));
+});
+
+test('HOM-03: publicar-hom falho NÃO deixa a pasta de destino (nem temporária); sucesso substitui o destino antigo', () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'raiz3-'));
+  mkdirSync(join(raiz, 'src/infrastructure/persistencia'), { recursive: true });
+  writeFileSync(join(raiz, 'sw.js'), "const PREFIXO = 'a';\nconst SHELL = ['./', './index.html', './src/x.js', './src/infrastructure/persistencia/prefixo-armazenamento.js'];");
+  writeFileSync(join(raiz, 'index.html'), '<title>ZION Agenda</title>');
+  cpSync(join(RAIZ, 'src/infrastructure/persistencia/prefixo-armazenamento.js'), join(raiz, 'src/infrastructure/persistencia/prefixo-armazenamento.js'));
+  const pai = mkdtempSync(join(tmpdir(), 'pai-')), destino = join(pai, 'hom');
+  writeFileSync(join(raiz, 'src/x.js'), "localStorage.getItem('studioAgenda.v1')");
+  assert.throws(() => gerarHom({ raiz, destino }), /sobrou o literal/);
+  assert.deepEqual(readdirSync(pai), [], 'nada ficou: nem hom/ nem o diretório temporário');
+  writeFileSync(join(raiz, 'src/x.js'), '//');
+  mkdirSync(destino); writeFileSync(join(destino, 'velho.txt'), 'x');
+  gerarHom({ raiz, destino });
+  assert.deepEqual(readdirSync(pai), ['hom']); assert.ok(readdirSync(destino).includes('index.html')); assert.ok(!readdirSync(destino).includes('velho.txt'));
+});
+
+test('HOM-02: EH_HOMOLOGACAO só vale para o caminho /hom/ (fora do navegador: produção)', async () => {
+  const { EH_HOMOLOGACAO, prefixoDoCaminho, PREFIXO_HOM } = await import('../../../src/infrastructure/persistencia/prefixo-armazenamento.js');
+  assert.equal(EH_HOMOLOGACAO, false);
+  assert.equal(prefixoDoCaminho('/zion-agenda/hom/index.html'), PREFIXO_HOM);
 });

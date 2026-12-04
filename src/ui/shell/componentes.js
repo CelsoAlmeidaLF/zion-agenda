@@ -1,5 +1,5 @@
 // Módulo de interface (SPEC-001, etapa 11): shell/componentes. Veja docs/arquitetura sobre o contexto da UI.
-import {$, ICON, STATUS, esc, estado, hex, initials, registrar, sessao, tela} from '../contexto.js';
+import {$, EH_HOMOLOGACAO, ICON, STATUS, esc, estado, hex, initials, registrar, sessao, tela} from '../contexto.js';
 
  // gancho: o e2e troca esta função
 
@@ -16,8 +16,11 @@ function setBar({sup = '', title = '', back = null, actions = ''}) {
   $('#back').innerHTML = back ? `<a class="ibtn" href="${esc(back)}" aria-label="Voltar">${ICON.back}</a>` : '';
   document.querySelector('.menu-btn').style.display = back && isMobile() ? 'none' : '';
   $('#acts').innerHTML = actions;
-  document.title = sessao.bloqueado ? 'ZION Agenda bloqueado' : (title ? title + ' · ' : '') + 'ZION Agenda';
+  document.title = sessao.bloqueado ? nomeApp() + ' bloqueado' : (title ? title + ' · ' : '') + nomeApp();
 }
 const profsAgenda = () => estado.db.profissionais.filter(p => p.ativo && p.atende);
 
-registrar({avatar, pill, toast: toast__impl, isWide, isMobile, hourPx, setBar, profsAgenda});
+/** nome do app na aba; a homologação marca o ambiente (HOM-02) */
+const nomeApp = () => EH_HOMOLOGACAO ? 'ZION Agenda (HOMOLOGAÇÃO)' : 'ZION Agenda';
+
+registrar({nomeApp, avatar, pill, toast: toast__impl, isWide, isMobile, hourPx, setBar, profsAgenda});

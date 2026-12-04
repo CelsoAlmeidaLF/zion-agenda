@@ -3,6 +3,13 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.13.3] — não publicado
+
+### Corrigido (`fix`)
+- **HOM-01 (média):** já resolvido pelo `OLD_KEY` por ambiente da 0.13.2: o hom lê, migra e remove só `zion-agenda-hom.antigo`; "Esqueci o PIN" e "Apagar tudo" do hom nunca tocam `studioAgenda.v1`. Coberto pelo e2e t20 S15 (antes XFAIL).
+- **HOM-03 (baixa):** `tools/publicar-hom.mjs` gera num diretório temporário ao lado do destino e só move se nada falhou; em falha, o destino não é criado nem alterado.
+- **HOM-02 (baixa):** o `document.title` da hom mantém "ZION Agenda (HOMOLOGAÇÃO)" depois de cada render e na tela de bloqueio (`EH_HOMOLOGACAO` no módulo de prefixo).
+
 ## [0.13.2] — não publicado
 
 ### Corrigido (`fix`)

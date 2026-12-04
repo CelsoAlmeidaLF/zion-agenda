@@ -2,7 +2,7 @@
 import {MINUTOS_OPCOES} from '../../domain/seguranca/politica-pin.js';
 import {validarSenhaBackup} from '../../domain/seguranca/politica-senha-backup.js';
 import {ErroBackup} from '../../domain/seguranca/erro-backup.js';
-import {$, ICON, SEG_KEY, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
+import {$, nomeApp, ICON, SEG_KEY, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
 
                // vem do src/program.js (fonte única da versão), injetado por configurar()
 
@@ -50,7 +50,7 @@ function segBloquear__impl() {
   sessao.bloqueado = true;
   closeDlg(); fecharConfirmacao(); closeMenu({devolverFoco: false}); // ZA-SEC-01: o dlgConfirm também não pode sobreviver à tranca
   document.body.classList.add('bloqueado'); $('.app').inert = true;
-  document.title = 'ZION Agenda bloqueado';
+  document.title = nomeApp() + ' bloqueado';
   segMostrarBloqueio();
 }
 function segLiberar__impl() {

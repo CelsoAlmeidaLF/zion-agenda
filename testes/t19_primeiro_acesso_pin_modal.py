@@ -329,8 +329,46 @@ async def confirm_vs_tranca():
     await p.js("Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'))")
 
 
+async def definir_pin_nao_sobrescreve():
+    """ZA-SEC-04: DefinirPin nao sobrescreve um PIN existente sem troca confirmada. Corrida real entre 2 abas: a aba A abre a tela
+    de criar PIN (sem PIN ainda); a aba B cria o PIN; a aba A envia o formulario com outro PIN. O PIN da aba B tem de continuar valendo."""
+    a = await novo(onboarding=False)
+    await a.js("(()=>{const d=emptyDb();d.config.usuario='Ana';d.clientes.push({id:'c1',nome:'Cris',tel:'',obs:'',criadoEm:today(),aniversario:''});localStorage.setItem('zion-agenda.v1',JSON.stringify(Object.assign(d,{rev:1})));localStorage.removeItem('zion-agenda.seg');return 1})()")
+    await recarrega(a)
+    await a.ir('#/pin/ativar')
+    await a.js("document.querySelectorAll('.pin-screen [name=ciente]').forEach(c=>c.click())")
+    await a.js("document.querySelector('.pin-screen form').requestSubmit()")
+    await a.esperar("location.hash==='#/pin/novo' && document.querySelector('[data-form=seg-pin-novo]')", 10)
+    b = await novo(onboarding=False)
+    await b.cmd('Page.bringToFront')
+    e = await E.criar_pin(b, PIN)
+    seg_b = await b.js("localStorage.getItem('zion-agenda.seg')")
+    T('Z04', 'ZA-SEC-04: aba B cria o PIN normalmente (a protecao nao atrapalha o caminho feliz)', e == '' and seg_b is not None, e)
+    await a.cmd('Page.bringToFront')
+    await a.preencher('#pinNovo', '735190'); await a.preencher('#pinNovo2', '735190')
+    await a.js("(()=>{const c=document.querySelector('[name=ativarBio]'); if(c) c.checked=false})()")
+    await a.js("document.querySelector('[data-form=seg-pin-novo]').requestSubmit()"); await asyncio.sleep(1.2)
+    seg_a = await a.js("localStorage.getItem('zion-agenda.seg')")
+    err = await a.js("(document.querySelector('.pin-screen .err')||{}).textContent||''")
+    T('Z05', 'ZA-SEC-04: a aba A (formulario de PIN novo, mas ja existe PIN) e recusada e o PIN da aba B nao e sobrescrito (cofre byte a byte igual)', seg_a == seg_b and ('Já existe um PIN' in err or err != ''), [err, seg_a == seg_b])
+    await a.cmd('Page.reload'); await a.esperar("document.querySelector('#lockPin')", 15)
+    e1 = await E.destravar(a, '735190')
+    T('Z06', 'ZA-SEC-04: o PIN da aba A (recusado) NAO abre o app', 'incorreto' in e1 and await a.js("!!document.querySelector('#lockScr')"), e1)
+    e2 = await E.destravar(a, PIN)
+    T('Z07', 'ZA-SEC-04: o PIN original (aba B) continua abrindo o app', e2 == '' and not await a.js("!!document.querySelector('#lockScr')"), e2)
+    # trocar PIN pela UI continua funcionando (troca: true depois de conferir o atual)
+    await a.ir('#/pin/trocar'); await a.esperar("document.querySelector('[data-form=seg-pin-trocar]')", 10)
+    await a.preencher('#pinAtual', PIN); await a.preencher('#pinNovo', '735190'); await a.preencher('#pinNovo2', '735190')
+    await a.clicar('[data-form=seg-pin-trocar] button[type=submit]'); await asyncio.sleep(1.2)
+    T('Z08', 'ZA-SEC-04: trocar o PIN pela tela (com o PIN atual) continua funcionando: volta a Configuracoes e avisa "PIN trocado"', await a.js("location.hash") == '#/config' and 'PIN trocado' in await a.js("document.querySelector('#toast').textContent"))
+    await a.js("document.querySelector('#pinBloquear').click()"); await a.esperar(LOCK, 10)
+    n1 = await E.destravar(a, PIN); n2 = await E.destravar(a, '735190')
+    T('Z09', 'ZA-SEC-04: depois da troca o PIN antigo nao abre e o novo abre', n1 != '' and n2 == '', [n1, n2])
+    T('Z10', 'ZA-SEC-04: nenhum confirm/alert/prompt nativo', await E.nativos(a) == [], await E.nativos(a))
+
+
 async def main():
-    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos), ('biometria apos o 1o desenho', bio_pos_render), ('confirmacao x tranca', confirm_vs_tranca)]:
+    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos), ('biometria apos o 1o desenho', bio_pos_render), ('confirmacao x tranca', confirm_vs_tranca), ('DefinirPin x PIN existente', definir_pin_nao_sobrescreve)]:
         print(f'--- {rotulo}', flush=True)
         await fn()
     sys.exit(1 if E.resumo() else 0)
