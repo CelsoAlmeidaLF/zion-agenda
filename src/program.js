@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.14.1';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';
@@ -84,13 +84,7 @@ import './ui/controllers/pwa.js';
 import './ui/controllers/eventos.js';
 import './ui/controllers/inicializacao.js';
 
-// Legado da migração hexagonal (SPEC-001): o antigo app.js, carregado como módulo. Será esvaziado etapa a etapa e apagado na etapa 12.
-/* =========================================================
-   ZION Agenda — MVP (HTML + PWA, sem dependências)
-   Camadas: utils → store (localStorage) → domínio (regras) → views → eventos
-   ========================================================= */
-
-/* ===== Etapa 2 da SPEC-001: value objects e catálogos vivem em src/domain; os nomes antigos continuam como atalhos até a etapa 12 ===== */
+/* ===== Value objects e catálogos de src/domain, com atalhos curtos que a UI usa pelo contexto ===== */
 
 
 
@@ -207,7 +201,7 @@ const segLer = () => cofre.ler(), segNovo = () => cofre.novo(), segGravar = est 
 const cifrarBackup = (texto, senha) => cifrarBackupDe(texto, senha, APP_VERSION);
 const segEsperaMs = est => PoliticaDePin.esperaMs(est, Date.now()), fmtEspera = ms => PoliticaDePin.formatarEspera(ms), validarPinNovo = pin => PoliticaDePin.validarNovo(pin);
 const segConferirPin = pin => conferirPin.executar(pin), bioCriar = () => biometria.criar(), bioVerificar = id => biometria.verificar(id), apagarTudoPorEsquecimento = () => esqueciPin.executar();
-/* Ponte para o e2e (t17): o fallback em memória das falhas agora é privado do cofre; zerar os três campos chega ao cofre. Pedro: preferir testar pelo cofre na etapa 12. */
+/* Zerar o fallback em memória das falhas de PIN (o e2e t17 usa `segMem`): zerar os três campos chega ao cofre. */
 const segMem = {set ativo(v) { if (v === false) cofre.zerarMemoria(); }, set falhas(v) { if (v === 0) cofre.zerarMemoria(); }, set ate(v) { if (v === 0) cofre.zerarMemoria(); }};
  // bio: null = verificando, true/false = o aparelho tem (ou não) biometria
 const sessao = new SessaoDeBloqueio({agoraMs: () => Date.now()});
@@ -226,8 +220,9 @@ const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consu
 registrarServiceWorker(window);
 
 definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
-// Gancho dos testes e2e (ZA-SEC-03): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
-// Em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
-const antesDoBoot = globalThis.__zionAntesDoBoot;
+// Gancho dos testes e2e (ZA-SEC-03 e ZA-SEC-09): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
+// Só é honrado em localhost/127.0.0.1 e é lido uma única vez; em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
+const ambienteLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
+const antesDoBoot = ambienteLocal ? globalThis.__zionAntesDoBoot : undefined;
 if (typeof antesDoBoot === 'function') Promise.resolve().then(antesDoBoot).catch((er) => console.error(er)).then(boot);
 else boot();

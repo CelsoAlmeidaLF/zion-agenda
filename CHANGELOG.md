@@ -3,6 +3,16 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.14.1] — não publicado
+
+### Corrigido (`fix`)
+- **ZA-SEC-08 (segurança, Pedro):** `tools/publicar-hom.mjs` fazia `rmSync` do destino sem guarda (`node tools/publicar-hom.mjs .` apagou a pasta atual numa cópia). Agora recusa a raiz do repositório, qualquer ancestral dela, `/`, a pasta pessoal e pastas com `.git` ou `package.json`; só sobrescreve pasta inexistente, vazia ou marcada com `.zion-hom-gerado` (gravado pelo próprio script). Teste unitário só em pastas temporárias.
+- **ZA-SEC-09 (informativo, Pedro):** o `program.js` só honra `__zionAntesDoBoot` em `localhost` e `127.0.0.1`, e lê o gancho uma única vez. O e2e continua usando o gancho (todo o harness roda em localhost).
+- **Teste t2 Z07c (Thiago):** a espera fixa depois do reload virou espera de estado (`db` definido e tela renderizada); a falha "db is not defined" sob carga era só temporização do boot com ~140 módulos.
+
+### Alterado (limpeza)
+- Comentários de migração removidos do `src/program.js` (app.js, etapa 12, ponte do t17). O sufixo `__impl` (50 ocorrências em `src/ui`) fica como dívida registrada no STATUS: é necessário enquanto o contexto expõe por nome as funções que o e2e substitui.
+
 ## [0.14.0] — não publicado
 
 ### Alterado (`refactor`, SPEC-001 etapas 10 a 12; sem mudança de comportamento, de texto, de CSS nem do formato de dados e backup)

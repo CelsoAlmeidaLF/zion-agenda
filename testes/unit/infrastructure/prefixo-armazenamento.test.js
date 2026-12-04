@@ -104,7 +104,7 @@ test('HOM-03: publicar-hom falho NÃO deixa a pasta de destino (nem temporária)
   assert.throws(() => gerarHom({ raiz, destino }), /sobrou o literal/);
   assert.deepEqual(readdirSync(pai), [], 'nada ficou: nem hom/ nem o diretório temporário');
   writeFileSync(join(raiz, 'src/x.js'), '//');
-  mkdirSync(destino); writeFileSync(join(destino, 'velho.txt'), 'x');
+  mkdirSync(destino); writeFileSync(join(destino, 'velho.txt'), 'x'); writeFileSync(join(destino, '.zion-hom-gerado'), ''); // marcador do próprio script
   gerarHom({ raiz, destino });
   assert.deepEqual(readdirSync(pai), ['hom']); assert.ok(readdirSync(destino).includes('index.html')); assert.ok(!readdirSync(destino).includes('velho.txt'));
 });
@@ -113,4 +113,29 @@ test('HOM-02: EH_HOMOLOGACAO só vale para o caminho /hom/ (fora do navegador: p
   const { EH_HOMOLOGACAO, prefixoDoCaminho, PREFIXO_HOM } = await import('../../../src/infrastructure/persistencia/prefixo-armazenamento.js');
   assert.equal(EH_HOMOLOGACAO, false);
   assert.equal(prefixoDoCaminho('/zion-agenda/hom/index.html'), PREFIXO_HOM);
+});
+
+test('ZA-SEC-08: publicar-hom recusa destino perigoso (raiz do repo, ancestral, /, HOME, projeto, pasta alheia) e só sobrescreve vazia ou gerada por ele', async () => {
+  const { validarDestino: validar } = await import('../../../tools/publicar-hom.mjs');
+  const { homedir } = await import('node:os'), { dirname } = await import('node:path'), { spawnSync } = await import('node:child_process');
+  assert.throws(() => validar(RAIZ, RAIZ), /raiz do repositório/);
+  assert.throws(() => validar(dirname(RAIZ), RAIZ), /ancestral/);
+  assert.throws(() => validar('/', RAIZ), /raiz do sistema/);
+  assert.throws(() => validar(homedir(), RAIZ), /pessoal/);
+  const t = mkdtempSync(join(tmpdir(), 'dest-'));
+  const proj = join(t, 'proj'); mkdirSync(proj); writeFileSync(join(proj, 'package.json'), '{}');
+  assert.throws(() => validar(proj, RAIZ), /package\.json/);
+  const git = join(t, 'g'); mkdirSync(join(git, '.git'), { recursive: true });
+  assert.throws(() => validar(git, RAIZ), /\.git/);
+  const alheia = join(t, 'alheia'); mkdirSync(alheia); writeFileSync(join(alheia, 'meu.txt'), 'importante');
+  assert.throws(() => validar(alheia, RAIZ), /não está vazio/);
+  assert.equal(readFileSync(join(alheia, 'meu.txt'), 'utf8'), 'importante');
+  const vazia = join(t, 'vazia'); mkdirSync(vazia);
+  assert.doesNotThrow(() => validar(vazia, RAIZ));
+  assert.doesNotThrow(() => validar(join(t, 'nova'), RAIZ));
+  const gerada = join(t, 'gerada'); mkdirSync(gerada); writeFileSync(join(gerada, '.zion-hom-gerado'), ''); writeFileSync(join(gerada, 'x.txt'), '1');
+  assert.doesNotThrow(() => validar(gerada, RAIZ));
+  // pela linha de comando: sai com 1 e não apaga nada (cwd = pasta temporária com package.json)
+  const r = spawnSync(process.execPath, [join(RAIZ, 'tools/publicar-hom.mjs'), proj], { encoding: 'utf8' });
+  assert.equal(r.status, 1); assert.match(r.stderr, /destino recusado/); assert.ok(readdirSync(proj).includes('package.json'));
 });
