@@ -80,8 +80,10 @@ function renderSafe__impl() {
   try { render(); } catch (e) { console.error(e); $('#view').innerHTML = '<div class="wrap"><div class="empty"><b>Não foi possível exibir esta tela</b>Volte para a <a href="#/agenda">agenda</a>.</div></div>'; }
 }
 function renderDetail() {
-  const el = $('#detail');
-  if (!isWide()) { el.innerHTML = ''; return; }
+  const el = $('#detail'), app = $('.app');
+  const rotaComDetalhe = tela.route.name === 'agenda' || tela.route.name === 'comandas';
+  if (app) app.classList.toggle('sem-detail', !rotaComDetalhe);
+  if (!isWide() || !rotaComDetalhe) { el.innerHTML = ''; return; }
   if (tela.detailSel && byId('clientes', tela.detailSel.c)) {
     el.innerHTML = `<div class="dlg-head" style="background:var(--surface-header)"><h2>Comanda</h2><button class="ibtn" data-act="close-detail" aria-label="Fechar painel">${ICON.close}</button></div>` + comandaHTML(tela.detailSel.c, tela.detailSel.d, true);
   } else {

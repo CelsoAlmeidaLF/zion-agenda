@@ -2,7 +2,7 @@
 @font-face{font-family:'Nunito Sans';font-style:normal;font-weight:400 900;font-stretch:100%;font-display:swap;src:url(fonts/nunito-sans-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 /* ===================== TOKENS (design-tokens.md) ===================== */
 :root{
-  --color-brand:#c2255c; --color-action:#1c6fd1; --color-action-hover:#1558a8; --color-danger:#d63b3b;
+  --color-brand:#c2255c; --color-brand-soft:#fdf2f6; --color-action:#1c6fd1; --color-action-hover:#1558a8; --color-danger:#d63b3b; --color-danger-text:#c0312f;
   --text-primary:#15171c; --text-secondary:#5a5d66; --text-muted:#646870; --text-placeholder:#6b6f78; --text-disabled:#6b6f78;
   --surface-0:#fff; --surface-1:#fafafa; --surface-2:#f3f3f5; --surface-header:#f0f0f2; --surface-hover:#f5f5f7; --surface-block:#e0e1e4; --surface-muted:#e3e4e7;
   --border-default:#dcdde1; --border-card:#d6d8dc; --border-soft:#e3e4e8; --border-block:#b5b8be; --grid-line:#c9cbd0; --badge-neutral:#6b6f78;
@@ -11,7 +11,9 @@
   --fin-positive:#2f7d2b; --fin-negative:#c0392b; --fin-income:#8a5ad6; --fin-income-icon:#7a55d6; --fin-outcome:#a63aa6; --fin-outcome-icon:#a63aa6; --fin-commission:#2e7d32;
   --font:'Nunito Sans',system-ui,sans-serif;
   --radius-xs:3px; --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-xl:16px;
-  --h-appbar:70px; --h-colhead:46px; --h-hour:72px; --h-fab:64px; --w-gutter:46px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:14px; --space-5:16px; --space-6:20px; --space-7:24px; --space-8:30px;
+  --touch-min:44px; --h-appbar:70px; --h-colhead:46px; --h-hour:72px; --h-fab:64px; --w-gutter:46px;
+  --warn-bg:#fffbea; --warn-bd:#c9a227; --warn-fg:#3d3000; --paid-bg:#f0faf3;
   --shadow-fab:0 8px 20px -6px rgba(28,111,209,.6); --shadow-drawer:6px 0 24px rgba(0,0,0,.18);
   --overlay:rgba(20,22,28,.45);
   /* RN-10: selos de estorno. Texto escuro sobre fundo claro: >= 7:1 em ambos (conferido) */
@@ -53,7 +55,7 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .side .ver{margin-top:auto;padding:12px 22px 22px;font-size:13px;color:var(--text-disabled)}
 .main{min-width:0;display:flex;flex-direction:column}
 .appbar{position:sticky;top:0;z-index:20;height:var(--h-appbar);display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--surface-header);border-bottom:1px solid var(--border-default);padding-top:env(safe-area-inset-top)}
-.ibtn{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;border-radius:50%;color:var(--text-primary);text-decoration:none;position:relative}
+.ibtn{display:grid;place-items:center;flex:none;width:var(--touch-min);height:var(--touch-min);border:0;background:none;border-radius:50%;color:var(--text-primary);text-decoration:none;position:relative}
 .ibtn:hover{background:rgba(0,0,0,.05);color:var(--text-primary)}
 .ttl{flex:1;min-width:0;text-align:center}
 .ttl .sup{font-size:13px;font-weight:800;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -71,11 +73,10 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 
-/* Mobile pequeno (< 360px) */
+/* Mobile pequeno (<= 360px): preserva alvo de toque mínimo de 44px (WCAG/DS) */
 @media (max-width:360px){
   :root{--w-gutter:38px;--h-hour:60px;--colmin:calc((100vw - 38px) / 2)}
   .appbar{padding:0 6px}
-  .ibtn{width:38px;height:38px}
   .ttl h1{font-size:16px}
   .wrap{padding:8px}
 }
@@ -100,11 +101,17 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
   .mi{justify-content:flex-start;padding:0 22px;gap:20px}
   .grid-cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 }
-/* Telas grandes: painel de detalhe */
+/* Monitores grandes (>= 1200px) */
+@media (min-width:1200px){
+  .wrap{max-width:1120px}
+}
+/* Telas largas (>= 1440px): painel de detalhe contextual (somente Agenda/Comandas) */
 @media (min-width:1440px){
   :root{--colmin:130px}
   .app{grid-template-columns:260px minmax(0,1fr) 420px}
+  .app.sem-detail{grid-template-columns:260px minmax(0,1fr)}
   .detail{display:block;position:sticky;top:0;height:100dvh;overflow-y:auto;background:var(--surface-1);border-left:1px solid var(--border-default)}
+  .app.sem-detail .detail{display:none}
   .wrap{max-width:1180px}
 }
 
@@ -151,12 +158,12 @@ button.pill{min-height:40px}
 .fab{position:fixed;right:22px;bottom:calc(26px + env(safe-area-inset-bottom));width:var(--h-fab);height:var(--h-fab);border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:var(--color-action);box-shadow:var(--shadow-fab);z-index:25}
 .fab:hover{background:var(--color-action-hover);color:#fff}
 .fab svg{width:28px;height:28px}
-@media (min-width:1440px){.fab{right:452px}}
+@media (min-width:1440px){.fab{right:452px}.app.sem-detail .fab{right:28px}}
 .tabs{display:flex;gap:18px;overflow-x:auto;border-bottom:1.5px solid var(--color-brand);background:var(--surface-0);padding:0 16px;scrollbar-width:none}
 .tab{display:flex;align-items:center;gap:6px;padding:12px 2px 11px;font-size:15.5px;font-weight:900;color:var(--text-secondary);text-decoration:none;white-space:nowrap;border-bottom:3px solid transparent}
 .tab[aria-current="page"]{color:var(--color-brand);border-bottom-color:var(--color-brand)}
 .seg{display:flex;gap:6px;padding:6px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-0)}
-.seg button{flex:1;min-height:42px;border:0;border-radius:var(--radius-sm);background:none;font-weight:900;font-size:15px;color:var(--text-muted)}
+.seg button{flex:1;min-height:var(--touch-min);border:0;border-radius:var(--radius-sm);background:none;font-weight:900;font-size:15px;color:var(--text-muted)}
 .seg button[aria-pressed="true"]{background:var(--color-brand);color:#fff}
 .list{background:var(--surface-0);border:1.5px solid var(--border-card);border-radius:var(--radius-lg);overflow:hidden}
 .li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border-default);text-decoration:none;color:var(--text-primary);background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;min-height:62px}
@@ -191,7 +198,7 @@ a.li:hover,button.li:hover{background:var(--surface-hover);color:var(--text-prim
 .form-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .form-grid>*{min-width:0}
 @media (min-width:600px){.form-grid.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-.err{color:var(--color-danger);font-weight:800;font-size:14.5px;min-height:1em}
+.err{color:var(--color-danger-text);font-weight:800;font-size:14.5px;min-height:1em}
 .dlg-body>.err{margin:0 0 10px}
 .field [aria-invalid="true"]{border-color:var(--color-danger)}
 .search{display:flex;align-items:center;gap:10px;padding:0 14px;min-height:50px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-0)}
@@ -206,7 +213,7 @@ a.li:hover,button.li:hover{background:var(--surface-hover);color:var(--text-prim
 
 /* ===================== AGENDA ===================== */
 .daybar{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--surface-header);border-bottom:1px solid var(--border-default);flex-wrap:wrap}
-.daybar .date{display:flex;align-items:center;gap:8px;font-size:19px;border:0;background:none;padding:6px 8px;border-radius:var(--radius-md);position:relative}
+.daybar .date{display:flex;align-items:center;gap:8px;min-height:var(--touch-min);font-size:19px;border:0;background:none;padding:6px 8px;border-radius:var(--radius-md);position:relative}
 .daybar .date b{font-weight:900}
 .daybar .date:focus-within{outline:3px solid var(--color-action);outline-offset:2px}
 .daybar .date input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
@@ -314,7 +321,6 @@ dialog::backdrop{background:var(--overlay)}
 /* U-29: celular deitado: barra e faixa de dia mais baixas, hora da grade menor, chips numa linha rolável */
 @media (orientation:landscape) and (max-height:520px){
   :root{--h-appbar:48px;--h-hour:56px;--h-colhead:38px}
-  .ibtn{width:40px;height:40px}
   .daybar{flex-wrap:nowrap;padding:4px 10px;overflow-x:auto}
   .daybar .date{white-space:nowrap;flex:none;font-size:17px}
   .daybar .chips{flex:1 1 auto;order:0}
@@ -325,7 +331,7 @@ dialog::backdrop{background:var(--overlay)}
 .dia-fechado{display:flex;align-items:center;gap:8px;margin:0;padding:10px 14px;background:#f3f3f5;border-bottom:1px solid var(--border-default);font-weight:800;font-size:14.5px;color:var(--text-primary)}
 .dia-fechado svg.i{width:20px;height:20px;flex:none}
 .tag-avulso{display:inline-block;padding:2px 9px;border-radius:999px;border:1.5px solid var(--text-secondary);color:var(--text-primary);font-size:13px;font-weight:800;vertical-align:middle;white-space:nowrap}
-.aviso{padding:12px 14px;border-radius:var(--radius-md);background:#fffbea;border:1.5px solid #c9a227;color:#3d3000;font-size:14.5px}
+.aviso{padding:12px 14px;border-radius:var(--radius-md);background:var(--warn-bg);border:1.5px solid var(--warn-bd);color:var(--warn-fg);font-size:14.5px}
 .aviso ul{margin:6px 0;padding-left:20px}
 .aviso p{margin:6px 0 0}
 .serv-aviso{margin:0;padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);font-size:14.5px;color:var(--text-primary)}
@@ -439,7 +445,7 @@ fieldset.ciente legend{padding:0;font-size:14.5px;font-weight:900;color:var(--te
 .serv-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;border-bottom:1px solid var(--border-soft);border-left:3px solid transparent;background:var(--surface-0);cursor:pointer;transition:background .12s,border-color .12s}
 .serv-item:last-child{border-bottom:0}
 .serv-item:hover{background:var(--surface-hover)}
-.serv-item:has(input:checked){background:#fdf2f6;border-left-color:var(--color-brand)}
+.serv-item:has(input:checked){background:var(--color-brand-soft);border-left-color:var(--color-brand)}
 .serv-item:focus-within{outline:2px solid var(--color-action);outline-offset:-2px}
 .serv-item input[type="checkbox"]{width:20px;height:20px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--color-brand);cursor:pointer}
 .serv-item-nome{flex:1;min-width:0;font-size:15.5px;font-weight:800;color:var(--text-primary);overflow-wrap:anywhere}

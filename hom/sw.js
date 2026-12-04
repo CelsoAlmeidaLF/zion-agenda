@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zionhom-'; // fixado por tools/publicar-hom.mjs (ZA-SEC-07)
-const VERSION = PREFIXO + 'v0.16.0';
+const VERSION = PREFIXO + 'v0.16.1';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',

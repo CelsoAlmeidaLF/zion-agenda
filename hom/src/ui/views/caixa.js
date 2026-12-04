@@ -12,7 +12,7 @@ VIEWS.caixa = ({q}) => {
   <div class="wrap stack">
     <div class="card summary four">
       <div><div class="k">Saldo final</div><div class="v money ${r.final >= 0 ? 'pos' : 'neg'}">${brl(r.final)}</div></div>
-      <div><div class="k">Valor inicial</div><div class="v money row" style="gap:6px">${brl(r.inicial)}<button class="ibtn" data-act="edit-inicial" data-d="${esc(d)}" aria-label="Editar valor inicial" style="width:36px;height:36px;color:var(--color-action)">${ICON.edit}</button></div></div>
+      <div><div class="k">Valor inicial</div><div class="v money row" style="gap:6px">${brl(r.inicial)}<button class="ibtn" data-act="edit-inicial" data-d="${esc(d)}" aria-label="Editar valor inicial" style="color:var(--color-action)">${ICON.edit}</button></div></div>
       <div><div class="k" style="color:var(--fin-income)">Entradas | ${r.nEnt}</div><div class="money" style="font-size:18px">${brl(r.sEnt)}</div></div>
       <div><div class="k" style="color:var(--fin-outcome)">Saídas | ${r.nSai}</div><div class="money" style="font-size:18px">${brl(r.sSai)}</div></div>
     </div>
