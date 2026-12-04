@@ -237,7 +237,7 @@ let lockTick = null;
 function segBloquear() {
   if (bloqueado) return;
   bloqueado = true;
-  closeDlg(); closeMenu({devolverFoco: false});
+  closeDlg(); fecharConfirmacao(); closeMenu({devolverFoco: false}); // ZA-SEC-01: o dlgConfirm também não pode sobreviver à tranca
   document.body.classList.add('bloqueado'); $('.app').inert = true;
   document.title = 'ZION Agenda bloqueado';
   segMostrarBloqueio();
@@ -1205,7 +1205,9 @@ const formErr = (root, m, campo) => {
 };
 const dlgErr = (m, campo) => formErr(dlg, m, campo);
 /* Modal de confirmação no Design System (v0.12.0): substitui 100% dos confirm()/alert() nativos e funciona mesmo sobre outro <dialog> aberto. */
-let confirmDlgEl = null;
+let confirmDlgEl = null, confirmEncerrar = null;
+/** fecha a confirmação aberta (se houver) resolvendo false: usada pela tranca (ZA-SEC-01) */
+function fecharConfirmacao() { if (confirmEncerrar) confirmEncerrar(false); }
 function ensureConfirmDlg() {
   if (confirmDlgEl && confirmDlgEl.isConnected) return confirmDlgEl;
   confirmDlgEl = document.createElement('dialog');
@@ -1217,15 +1219,18 @@ function ensureConfirmDlg() {
 }
 function dlgConfirmar({titulo = 'Confirmar ação', mensagem = '', confirmar = 'Confirmar', cancelar = 'Cancelar', perigo = false} = {}) {
   return new Promise(resolve => {
+    if (bloqueado) { resolve(false); return; } // ZA-SEC-01: com o app trancado nenhuma confirmação abre
     const cd = ensureConfirmDlg();
     let resolvido = false;
     const encerrar = val => {
       if (resolvido) return;
       resolvido = true;
+      if (confirmEncerrar === encerrar) confirmEncerrar = null;
       if (cd.open) cd.close();
       cd.innerHTML = '';
-      resolve(val);
+      resolve(val && !bloqueado); // rechecar: um "sim" depois da tranca vale não
     };
+    confirmEncerrar = encerrar;
     cd.innerHTML = `<div class="dlg-head"><h2 id="dlgConfirmTitle" tabindex="-1">${esc(titulo)}</h2><button type="button" class="ibtn" data-confirm-act="cancel" aria-label="Fechar">${ICON.close}</button></div>
       <div class="dlg-body"><p class="dlg-confirm-msg">${esc(mensagem)}</p></div>
       <div class="dlg-foot"><button type="button" class="btn ghost" data-confirm-act="cancel">${esc(cancelar)}</button><button type="button" class="btn ${perigo ? 'danger solid' : 'primary'}" data-confirm-act="ok">${esc(confirmar)}</button></div>`;
@@ -2298,7 +2303,7 @@ async function carregarDemo() {
 /* ---------- Bloqueio do app: eventos e formulários (v0.5.0 parte 2) ---------- */
 ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, () => { if (!bloqueado) ultimaAtividade = Date.now(); }, {capture: true, passive: true}));
 document.addEventListener('visibilitychange', () => { // em segundo plano o conteúdo some (seletor de apps) e o tempo continua contando
-  if (document.hidden) { if (segurancaAtiva()) document.body.classList.add('oculto'); }
+  if (document.hidden) { if (segurancaAtiva()) { fecharConfirmacao(); document.body.classList.add('oculto'); } }
   else { document.body.classList.remove('oculto'); segChecar(); }
 });
 addEventListener('pageshow', e => { if (e.persisted) segChecar(); });

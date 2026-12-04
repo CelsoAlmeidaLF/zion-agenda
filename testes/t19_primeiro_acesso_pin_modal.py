@@ -294,8 +294,43 @@ async def bio_pos_render():
     T('B01', 'F5 direto em #/pin/novo com biometria disponivel: o suporte e descoberto depois do 1o desenho e a caixa "Ativar biometria" aparece sozinha', r['bio'] is True and r['hash'] == '#/pin/novo' and r['cb'], r)
 
 
+async def confirm_vs_tranca():
+    """ZA-SEC-01 (Pedro): o #dlgConfirm nao pode sobreviver a tranca por inatividade nem ficar clicavel com o app trancado."""
+    p = await novo(onboarding=False)
+    await p.js("(()=>{const d=emptyDb();d.config.usuario='Ana';d.config.estabelecimento='Studio';d.clientes.push({id:'c1',nome:'Cris Segredo',tel:'',obs:'',criadoEm:today(),aniversario:''});localStorage.setItem('zion-agenda.v1',JSON.stringify(Object.assign(d,{rev:1})))})()")
+    await recarrega(p)
+    await p.ir('#/config')
+    await p.js("document.querySelector('[data-act=seguranca-config]').click()")
+    await p.esperar("location.hash==='#/pin/ativar' && document.querySelector('.pin-screen [data-form=seg-ciente]')", 10)
+    await p.js("document.querySelectorAll('.pin-screen [name=ciente]').forEach(c=>c.click())")
+    await p.js("document.querySelector('.pin-screen form').requestSubmit()"); await asyncio.sleep(0.3)
+    await p.preencher('#pinNovo', PIN); await p.preencher('#pinNovo2', PIN)
+    await p.js("(()=>{const c=document.querySelector('[name=ativarBio]'); if(c) c.checked=false})()")
+    await p.clicar('[data-form=seg-pin-novo] button[type=submit]'); await asyncio.sleep(0.8)
+    await p.ir('#/clientes'); await p.js("window.__confAuto=false")
+
+    async def abrir_confirmacao():
+        await p.js("dlgCliente('c1')"); await p.esperar("document.querySelector('#dlg').open", 10)
+        await p.js("document.querySelector('#dlg [data-act=del-cli]').click()")
+        await p.esperar("document.getElementById('dlgConfirm') && document.getElementById('dlgConfirm').open", 10)
+
+    await abrir_confirmacao()
+    await p.js("ultimaAtividade=Date.now()-6*60000;segChecar()"); await asyncio.sleep(0.5)
+    r = await p.js("({bloq:bloqueado,conf:document.getElementById('dlgConfirm').open,dlg:document.querySelector('#dlg').open,lock:!!document.querySelector('#lockPin'),foco:document.activeElement&&document.activeElement.id,n:db.clientes.length})")
+    T('Z01', 'ZA-SEC-01: com a confirmacao aberta, a tranca por inatividade fecha o #dlgConfirm, mostra o PIN com foco e nada e excluido', r['bloq'] and not r['conf'] and not r['dlg'] and r['lock'] and r['foco'] == 'lockPin' and r['n'] == 1, r)
+    r = await p.js("""(()=>{const i=document.querySelector('#lockPin').getBoundingClientRect();const e=document.elementFromPoint(i.x+i.width/2,i.y+i.height/2);return {topo:!!e&&!!e.closest('#lockScr'),conf:document.getElementById('dlgConfirm').matches(':modal')}})()""")
+    T('Z02', 'ZA-SEC-01: o campo do PIN esta por cima (nenhum modal de confirmacao em top layer)', r['topo'] and not r['conf'], r)
+    # destrava, abre de novo e testa o caminho "segundo plano" (visibilitychange)
+    await E.destravar(p, PIN); await asyncio.sleep(0.5)
+    await p.ir('#/clientes'); await abrir_confirmacao()
+    await p.js("Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))"); await asyncio.sleep(0.3)
+    r = await p.js("({conf:document.getElementById('dlgConfirm').open,n:db.clientes.length})")
+    T('Z03', 'ZA-SEC-01: app em segundo plano com PIN ligado fecha a confirmacao aberta (resolve false: nada excluido)', not r['conf'] and r['n'] == 1, r)
+    await p.js("Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'))")
+
+
 async def main():
-    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos), ('biometria apos o 1o desenho', bio_pos_render)]:
+    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos), ('biometria apos o 1o desenho', bio_pos_render), ('confirmacao x tranca', confirm_vs_tranca)]:
         print(f'--- {rotulo}', flush=True)
         await fn()
     sys.exit(1 if E.resumo() else 0)
