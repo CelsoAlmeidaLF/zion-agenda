@@ -3,6 +3,11 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.12.1] — 2026-12-03
+
+### Corrigido (`fix`)
+- **Lembrete de backup errava 1 dia entre 21h e 24h (Brasília):** o `lastBackup` é gravado em UTC e era comparado, fatiado como texto, com a data local. Agora o instante é convertido para a data local antes da conta (`src/domain/backup/lembrete-de-backup.js`, com testes).
+
 ## [0.12.0] — 2026-12-03
 
 ### Adicionado (`feat`)

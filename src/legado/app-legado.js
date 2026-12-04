@@ -79,6 +79,8 @@ const salvarBloqueio = (dados, id = null) => agenda.salvarBloqueio(dados, id), r
 import {ClientesService} from '../domain/clientes/clientes.service.js';
 const clientes = new ClientesService({estado, consulta});
 
+import {lembreteDeBackupVencido} from '../domain/backup/lembrete-de-backup.js';
+
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -3005,10 +3007,8 @@ function exportarBackupAutomatico() {
 function lembreteBackup() {
   if (estado.locked || estado.lembreteAdiado || !estado.db.config.lembreteBackupDias) return false;
   if (!(estado.db.clientes.length || estado.db.agendamentos.length || estado.db.movimentos.length)) return false;
-  const m = lerMeta(), ref = m.lastBackup ? m.lastBackup.slice(0, 10) : m.since;
-  if (!isDate(ref)) return false;
-  const [y1, m1, d1] = ref.split('-').map(Number), [y2, m2, d2] = today().split('-').map(Number);
-  return (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5 > estado.db.config.lembreteBackupDias;
+  const m = lerMeta();
+  return lembreteDeBackupVencido({ultimoBackup: m.lastBackup, desde: m.since, hoje: today(), dias: estado.db.config.lembreteBackupDias});
 }
 function renderAlertas() {
   const el = $('#alertas'); if (!el) return;

@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = 'zion-agenda-';
-const VERSION = PREFIXO + 'v0.12.0';
+const VERSION = PREFIXO + 'v0.12.1';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
@@ -16,6 +16,7 @@ const SHELL = [
   './src/application/ports/repositorio-estado.port.js',
   './src/compat/globais-legado.js',
   './src/domain/agenda/agenda.service.js', './src/domain/agenda/agendamento.js', './src/domain/agenda/disponibilidade.js', './src/domain/agenda/horario-funcionamento.js', './src/domain/agenda/politica-de-conflito.js',
+  './src/domain/backup/lembrete-de-backup.js',
   './src/domain/catalogos.js',
   './src/domain/clientes/clientes.service.js', './src/domain/clientes/contatos-externos.js',
   './src/domain/compartilhado/data-iso.js', './src/domain/compartilhado/dinheiro.js', './src/domain/compartilhado/erros.js', './src/domain/compartilhado/gerador-id.js', './src/domain/compartilhado/hora.js', './src/domain/compartilhado/percentual.js', './src/domain/compartilhado/relogio.js', './src/domain/compartilhado/telefone.js', './src/domain/compartilhado/texto.js',
