@@ -1,10 +1,11 @@
 import { RepositorioEstadoPort } from '../../application/ports/repositorio-estado.port.js';
+import { CHAVES } from './prefixo-armazenamento.js';
 
-export const KEY = 'zion-agenda-hom.v1';       // chave de dados (T-04); o esquema real fica em db.v
-export const OLD_KEY = 'zion-agenda-hom.antigo';  // chave antiga: migrada automaticamente e só então removida
-export const BAK_KEY = 'zion-agenda-hom.bak';  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
-export const META_KEY = 'zion-agenda-hom.meta';
-export const RESCUE_PREFIX = 'zion-agenda-hom.corrompido.';
+export const KEY = CHAVES.KEY;       // chave de dados (T-04); o esquema real fica em db.v
+export const OLD_KEY = CHAVES.OLD_KEY;  // chave antiga (por ambiente, ZA-SEC-06): migrada automaticamente e só então removida
+export const BAK_KEY = CHAVES.BAK_KEY;  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
+export const META_KEY = CHAVES.META_KEY;
+export const RESCUE_PREFIX = CHAVES.RESCUE_PREFIX;
 
 /** Adaptador da porta de persistência sobre o localStorage. O formato guardado é idêntico ao da 0.8.0. */
 export class LocalStorageRepositorioEstado extends RepositorioEstadoPort {
@@ -63,7 +64,7 @@ export class LocalStorageRepositorioEstado extends RepositorioEstadoPort {
   /* "Esqueci o PIN": apaga TUDO deste aparelho (inclusive cópia automática e resgates: senão seriam uma porta dos fundos). */
   apagarTudoDoApp() {
     const ls = this.#ls, ks = [];
-    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && (k.startsWith('zion-agenda-hom.') || k === OLD_KEY)) ks.push(k); }
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && (k.startsWith(CHAVES.prefixo) || k === OLD_KEY)) ks.push(k); }
     ks.forEach((k) => ls.removeItem(k));
   }
 }
