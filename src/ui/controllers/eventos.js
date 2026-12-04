@@ -1,6 +1,6 @@
 // Módulo de interface (SPEC-001, etapa 11): controllers/eventos. Veja docs/arquitetura sobre o contexto da UI.
 import {DataISO} from '../../domain/compartilhado/data-iso.js';
-import {$, SEG_FORMS, STATUS, abrirImportarPlanilha, abrirImportarVCard, act, addCreditoCliente, agenda, agendamentosNoBloqueio, alternarSenha, apagarTudoDoAparelho, ativarServico, baixarModeloCsv, baixarModeloExcel, brl, byId, caixa, cleanDate, clientes, closeDlg, comecarVazio, configuracao, confirmarImportacaoPlanilha, criarAgendamento, dlg, dlgAgendamento, dlgApagarTudo, dlgBloqueio, dlgCliente, dlgConfig, dlgConfirmar, dlgEditarAgendamento, dlgErr, dlgEsqueciPin, dlgEstorno, dlgHorario, dlgInativar, dlgLicencaFonte, dlgMenuImportarClientes, dlgMov, dlgNovidades, dlgPagarComissao, dlgPeriodoComissao, dlgProf, dlgRegra, dlgServ, dlgStatus, dlgTrocarPin, dlgValor, editarAgendamento, entregarBackup, equipe, esc, escolherForma, estCalc, estComAvisos, estPasso, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, fecharPrimeiroAcesso, foraDoHorario, fromC, hex, hhmm, hourPx, hzRender, importarContatosDoCelular, inativarProfissional, instalarApp, isDate, isMobile, lembreteNome, limparAviso, listaAgs, listaClientes, maskTel, minutosNome, moedaCampo, mostrarAviso, mostrarPrimeiroAcesso, mudarStatus, nomeDe, nowMin, opcoesBloqueio, openComanda, optionsHoras, optionsServ, pagarComissoes, parseMoney, parsePct, passoGrade, pcCalc, pedirPersistencia, planejarEstorno, profServContar, profServFiltrar, profServToggle, reativarProfissional, recalcFech, receberPendente, registrar, removerBloqueio, removerRegraComissao, render, renderAlertas, renderDetail, renderSafe, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarPeriodoComissao, salvarRegraComissao, salvarServico, segBackupSenhaAlternar, segBioAlternar, segBioLock, segBloquear, segGravar, segLer, segurancaConfigurar, segurancaDesativar, servProfContar, servProfFiltrar, servProfToggle, sessao, tela, toMin, toast, today, tx, validarBloqueio} from '../contexto.js';
+import {$, SEG_FORMS, recAgir, STATUS, abrirImportarPlanilha, abrirImportarVCard, act, addCreditoCliente, agenda, agendamentosNoBloqueio, alternarSenha, apagarTudoDoAparelho, ativarServico, baixarModeloCsv, baixarModeloExcel, brl, byId, caixa, cleanDate, clientes, closeDlg, comecarVazio, configuracao, confirmarImportacaoPlanilha, criarAgendamento, dlg, dlgAgendamento, dlgApagarTudo, dlgBloqueio, dlgCliente, dlgConfig, dlgConfirmar, dlgEditarAgendamento, dlgErr, dlgEsqueciPin, dlgEstorno, dlgHorario, dlgInativar, dlgLicencaFonte, dlgMenuImportarClientes, dlgMov, dlgNovidades, dlgPagarComissao, dlgPeriodoComissao, dlgProf, dlgRegra, dlgServ, dlgStatus, dlgTrocarPin, dlgValor, editarAgendamento, entregarBackup, equipe, esc, escolherForma, estCalc, estComAvisos, estPasso, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, fecharPrimeiroAcesso, foraDoHorario, fromC, hex, hhmm, hourPx, hzRender, importarContatosDoCelular, inativarProfissional, instalarApp, isDate, isMobile, lembreteNome, limparAviso, listaAgs, listaClientes, maskTel, minutosNome, moedaCampo, mostrarAviso, mostrarPrimeiroAcesso, mudarStatus, nomeDe, nowMin, opcoesBloqueio, openComanda, optionsHoras, optionsServ, pagarComissoes, parseMoney, parsePct, passoGrade, pcCalc, pedirPersistencia, planejarEstorno, profServContar, profServFiltrar, profServToggle, reativarProfissional, recalcFech, receberPendente, registrar, removerBloqueio, removerRegraComissao, render, renderAlertas, renderDetail, renderSafe, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarPeriodoComissao, salvarRegraComissao, salvarServico, segBackupSenhaAlternar, segBioAlternar, segBioLock, segBloquear, segGravar, segLer, segurancaConfigurar, segurancaDesativar, servProfContar, servProfFiltrar, servProfToggle, sessao, tela, toMin, toast, today, tx, validarBloqueio} from '../contexto.js';
 
 /* ---------- Eventos (delegação) ---------- */
 function act__impl(fn) { try { tx(fn); render(); return true; } catch (e) { toast(e.message); dlgErr(e.message); return false; } }
@@ -19,12 +19,12 @@ const closeMenu = ({devolverFoco = true} = {}) => {
   if (estavaAberto && devolverFoco) (tela.menuOrigem?.isConnected ? tela.menuOrigem : $('.menu-btn')).focus();
 };
 function goDay(d) { const q = new URLSearchParams(tela.route.q); q.set('d', d); location.hash = `#/${tela.route.name}?${q}`; }
-const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']);
+const SEG_LOCK_ACTS = new Set(['seg-bio-lock', 'seg-esqueci', 'ver-senha', 'close-dlg']); // + rec-*: recAgir (SPEC-002) só deixa passar a recuperação em curso
 document.addEventListener('click', async e => {
   if (dlg.open && !e.target.closest('.serv-combo')) { profServToggle(false); servProfToggle(false); }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
-  if (sessao.bloqueado && !SEG_LOCK_ACTS.has(a)) return;
+  if (sessao.bloqueado && !SEG_LOCK_ACTS.has(a) && !a.startsWith('rec-')) return;
   switch (a) {
     case 'menu': openMenu(); break;
     case 'close-menu': closeMenu(); break;
@@ -132,6 +132,7 @@ document.addEventListener('click', async e => {
     case 'seguranca-backup-senha': segBackupSenhaAlternar(); break;
     case 'seg-bio-lock': segBioLock(); break;
     case 'seg-esqueci': dlgEsqueciPin(); break;
+    case 'rec-codigo-abrir': case 'rec-bio-usar': case 'rec-cancelar': case 'rec-adiar': case 'rec-rever': case 'rec-conferir': case 'rec-depois': case 'rec-gerar': case 'rec-bio-config': case 'rec-vista': recAgir(a); break;
     case 'onb-voltar': mostrarPrimeiroAcesso(1); break;
     case 'onb-pular': fecharPrimeiroAcesso(true); toast('Você pode configurar o PIN depois em Configurações'); break;
     case 'ver-senha': alternarSenha(el); break;

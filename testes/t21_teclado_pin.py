@@ -88,7 +88,8 @@ async def fluxo():
     s2 = await estado(p, '#pinNovo2')
     T('K09', 'teclado fisico: digitos entram no campo com foco', s2['v'] == '482916' and s2['dots'] == 6, s2)
     await p.js("document.querySelector('[data-form=seg-pin-novo] [name=ativarBio]') && (document.querySelector('[data-form=seg-pin-novo] [name=ativarBio]').checked=false)")
-    await p.clicar('[data-form=seg-pin-novo] button[type=submit]'); await asyncio.sleep(0.7)
+    await p.clicar('[data-form=seg-pin-novo] button[type=submit]')
+    await E.concluir_codigo_rec(p, conferir=True); await asyncio.sleep(0.4)
     T('K10', 'PIN criado pelo teclado da tela: a validacao e a gravacao seguem as mesmas (PIN ativo)', await p.js("segurancaAtiva()") is True)
     # ---- tela de bloqueio
     await recarrega(p); await p.esperar(LOCK, 10)

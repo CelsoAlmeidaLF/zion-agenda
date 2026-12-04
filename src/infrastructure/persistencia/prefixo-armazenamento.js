@@ -12,9 +12,9 @@ export const OLD_KEY_PRODUCAO = 'studioAgenda.v1';
 /** @param {string} [caminho] location.pathname */
 export function prefixoDoCaminho(caminho = '') { return /(^|\/)hom(\/|$)/.test(caminho) ? PREFIXO_HOM : PREFIXO_PRODUCAO; }
 
-/** @returns {{prefixo: string, KEY: string, OLD_KEY: string, BAK_KEY: string, META_KEY: string, RESCUE_PREFIX: string, SEG_KEY: string}} */
+/** @returns {{prefixo: string, KEY: string, OLD_KEY: string, BAK_KEY: string, META_KEY: string, RESCUE_PREFIX: string, SEG_KEY: string, SEG_REC_KEY: string}} */
 export function chavesDe(prefixo) {
-  return Object.freeze({ prefixo, KEY: `${prefixo}v1`, OLD_KEY: prefixo === PREFIXO_HOM ? `${PREFIXO_HOM}antigo` : OLD_KEY_PRODUCAO, BAK_KEY: `${prefixo}bak`, META_KEY: `${prefixo}meta`, RESCUE_PREFIX: `${prefixo}corrompido.`, SEG_KEY: `${prefixo}seg` });
+  return Object.freeze({ prefixo, KEY: `${prefixo}v1`, OLD_KEY: prefixo === PREFIXO_HOM ? `${PREFIXO_HOM}antigo` : OLD_KEY_PRODUCAO, BAK_KEY: `${prefixo}bak`, META_KEY: `${prefixo}meta`, RESCUE_PREFIX: `${prefixo}corrompido.`, SEG_KEY: `${prefixo}seg`, SEG_REC_KEY: `${prefixo}seg.rec` });
 }
 
 /** chaves deste ambiente, derivadas do caminho em que o app foi aberto (o program.js importa este módulo antes de tudo) */

@@ -1,7 +1,7 @@
 // Módulo de interface (SPEC-001, etapa 11): controllers/backup. Veja docs/arquitetura sobre o contexto da UI.
 import {SENHA_BACKUP_MIN} from '../../domain/seguranca/politica-senha-backup.js';
 import {ErroBackup} from '../../domain/seguranca/erro-backup.js';
-import {$, ICON, abrirBackup, baixar, campoSenhaHTML, carregarDemoCaso, comecarVazioCaso, consultasSistema, dlg, dlgConfirmar, estado, exportar, exportarBackup, exportarCopiaAutomatica, openDlg, registrar, registrarBackupExportado, render, renderAlertas, renderSafe, restaurar, restaurarBackup, senhaBackupLigada, sessao, tela, textoDoBackup, toast} from '../contexto.js';
+import {$, ICON, recFaixaHTML, abrirBackup, baixar, campoSenhaHTML, carregarDemoCaso, comecarVazioCaso, consultasSistema, dlg, dlgConfirmar, estado, exportar, exportarBackup, exportarCopiaAutomatica, openDlg, registrar, registrarBackupExportado, render, renderAlertas, renderSafe, restaurar, restaurarBackup, senhaBackupLigada, sessao, tela, textoDoBackup, toast} from '../contexto.js';
 
 function dlgSenhaExportar(texto, nome, depois) {
   return new Promise(res => {
@@ -52,7 +52,7 @@ function renderAlertas__impl() {
   let html = '';
   if (estado.saveFailed && !estado.locked) html = `<div class="alerta erro" role="alert"><span class="grow"><b>Não foi possível salvar no aparelho.</b> As últimas alterações podem se perder ao recarregar. Exporte um backup agora.</span><button class="btn ghost" data-act="export">Exportar backup</button></div>`;
   else if (lembreteBackup()) html = `<div class="alerta" role="status"><span class="grow">Faz mais de ${estado.db.config.lembreteBackupDias} dias desde o último backup.</span><button class="link" data-act="export">Exportar backup</button><button class="link muted" data-act="dismiss-lembrete">Depois</button></div>`;
-  el.innerHTML = html;
+  el.innerHTML = html + recFaixaHTML();
 }
 /* S-04/B-04: valida o backup INTEIRO, guarda cópia da base atual, só então troca; reverte se a tela não renderizar. */
 async function restaurar__impl(file) {

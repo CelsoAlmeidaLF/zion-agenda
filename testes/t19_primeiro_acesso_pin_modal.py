@@ -113,16 +113,17 @@ async def pin_tela_fluxo():
     # ---- criar
     await p.js("document.querySelector('[data-act=seguranca-config]').click()")
     await p.esperar("location.hash==='#/pin/ativar' && document.querySelector('.pin-screen [data-form=seg-ciente]')", 10)
-    T('P01', 'Ativar PIN leva a rota #/pin/ativar (tela, nao dialogo) com as 3 caixas de ciencia desmarcadas', await p.js("document.querySelectorAll('.pin-screen [name=ciente]').length===3&&![...document.querySelectorAll('.pin-screen [name=ciente]')].some(c=>c.checked)&&!document.querySelector('dialog[open]')"))
+    T('P01', 'Ativar PIN leva a rota #/pin/ativar (tela, nao dialogo) com as 4 caixas de ciencia desmarcadas', await p.js("document.querySelectorAll('.pin-screen [name=ciente]').length===4&&![...document.querySelectorAll('.pin-screen [name=ciente]')].some(c=>c.checked)&&!document.querySelector('dialog[open]')"))
     await p.js("document.querySelectorAll('.pin-screen [name=ciente]')[0].click()")
     await p.js("document.querySelector('.pin-screen form').requestSubmit()"); await asyncio.sleep(0.3)
-    T('P02', 'com so uma das 3 caixas marcada nao avanca ("Marque as tres caixas") e o PIN nao e criado', 'três caixas' in await p.js("document.querySelector('.pin-screen .err').textContent") and await p.js("location.hash")=='#/pin/ativar' and not await p.js("segurancaAtiva()"))
+    T('P02', 'com so uma das 4 caixas marcada nao avanca ("Marque as quatro caixas") e o PIN nao e criado', 'quatro caixas' in await p.js("document.querySelector('.pin-screen .err').textContent") and await p.js("location.hash")=='#/pin/ativar' and not await p.js("segurancaAtiva()"))
     # repeticao diferente
     e = await E.criar_pin(p, PIN, pin2='482918')
     T('P03', 'criar PIN com repeticao diferente: "nao sao iguais", continua em #/pin/novo, nada gravado', 'não são iguais' in e and await p.js("location.hash")=='#/pin/novo' and await p.js("localStorage.getItem('zion-agenda.seg')") is None, e)
     await p.preencher('#pinNovo', PIN); await p.preencher('#pinNovo2', PIN)
     await p.js("(()=>{const c=document.querySelector('[name=ativarBio]'); if(c) c.checked=false})()")
-    await p.clicar('[data-form=seg-pin-novo] button[type=submit]'); await asyncio.sleep(0.8)
+    await p.clicar('[data-form=seg-pin-novo] button[type=submit]')
+    await E.concluir_codigo_rec(p, conferir=True); await asyncio.sleep(0.5)
     r = await p.js("({hash:location.hash,ativa:segurancaAtiva(),toast:document.querySelector('#toast').textContent,tela:!!document.querySelector('.pin-screen'),bloq:bloqueado})")
     T('P04', 'PIN valido: ativa, volta para Configuracoes, avisa "PIN ativado" e o app segue aberto', r['ativa'] and r['hash'] == '#/config' and not r['tela'] and 'PIN ativado' in r['toast'] and not r['bloq'], r)
     # ---- errar e desbloquear
@@ -306,7 +307,8 @@ async def confirm_vs_tranca():
     await p.js("document.querySelector('.pin-screen form').requestSubmit()"); await asyncio.sleep(0.3)
     await p.preencher('#pinNovo', PIN); await p.preencher('#pinNovo2', PIN)
     await p.js("(()=>{const c=document.querySelector('[name=ativarBio]'); if(c) c.checked=false})()")
-    await p.clicar('[data-form=seg-pin-novo] button[type=submit]'); await asyncio.sleep(0.8)
+    await p.clicar('[data-form=seg-pin-novo] button[type=submit]')
+    await E.concluir_codigo_rec(p, conferir=True); await asyncio.sleep(0.5)
     await p.ir('#/clientes'); await p.js("window.__confAuto=false")
 
     async def abrir_confirmacao():

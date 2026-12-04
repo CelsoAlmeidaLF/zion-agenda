@@ -134,6 +134,29 @@ async def nativos(p):
     return await p.js("window.__nativos || []")
 
 
+async def concluir_codigo_rec(p, conferir=True):
+    """SPEC-002: apos submeter PIN novo, conclui a tela do codigo de 8 palavras (#recScr). Devolve as 8 palavras."""
+    await p.esperar("document.querySelector('#recScr .rec-palavras')", 10)
+    palavras = await p.js("[...document.querySelectorAll('#recScr .rec-palavras li')].map(l=>l.textContent.trim())")
+    if not conferir:
+        await p.clicar('#recScr [data-act=rec-depois]')
+        await p.esperar("!document.querySelector('#recScr')", 15)
+        return palavras
+    await p.clicar('#recScr [data-act=rec-conferir]')
+    await p.esperar("document.querySelector('#recScr [data-form=rec-conferir]')", 10)
+    await p.js(f"""(()=>{{
+      const ps={json.dumps(palavras)};
+      document.querySelectorAll('#recScr [data-form=rec-conferir] .field').forEach((f)=>{{
+        const m=f.querySelector('label').textContent.match(/(\\d+)/);
+        const inp=f.querySelector('input');
+        if(m&&inp) inp.value=ps[parseInt(m[1],10)-1];
+      }});
+    }})()""")
+    await p.clicar('#recScr [data-form=rec-conferir] button[type=submit]')
+    await p.esperar("!document.querySelector('#recScr')", 20)
+    return palavras
+
+
 async def primeiro_acesso(p, estabelecimento='Studio Teste', usuario='Fabiane', pin=None, pular_pin=False):
     """Percorre o primeiro acesso guiado ja aberto (#onbScr). pin='123456' cria PIN; pular_pin=True usa 'Configurar depois'."""
     await p.esperar("document.querySelector('#onbScr [data-form=onb-usuario]')", 15)
@@ -146,12 +169,13 @@ async def primeiro_acesso(p, estabelecimento='Studio Teste', usuario='Fabiane', 
         await p.preencher('#onbPin2', pin)
         await p.js("(()=>{const c=document.querySelector('#onbScr [name=ativarBio]'); if(c) c.checked=false})()")
         await p.clicar('#onbScr [data-form=onb-pin] button[type=submit]')
+        await concluir_codigo_rec(p, conferir=True)
     elif pular_pin:
         await p.clicar('#onbScr [data-act=onb-pular]')
 
 
-async def criar_pin(p, pin='123456', pin2=None, bio=False):
-    """Pela tela dedicada: #/pin/ativar (3 caixas) -> #/pin/novo (PIN e repeticao). Devolve o texto do erro (vazio = ok)."""
+async def criar_pin(p, pin='123456', pin2=None, bio=False, conferir=True):
+    """Pela tela dedicada: #/pin/ativar (4 caixas) -> #/pin/novo (PIN e repeticao) -> codigo de 8 palavras. Devolve o texto do erro (vazio = ok)."""
     await p.ir('#/pin/ativar')
     await p.esperar("document.querySelector('[data-form=seg-ciente]')", 10)
     await p.js("document.querySelectorAll('[data-form=seg-ciente] [name=ciente]').forEach(c=>c.checked=true)")
@@ -161,8 +185,13 @@ async def criar_pin(p, pin='123456', pin2=None, bio=False):
     await p.preencher('#pinNovo2', pin if pin2 is None else pin2)
     await p.js(f"(()=>{{const c=document.querySelector('[data-form=seg-pin-novo] [name=ativarBio]'); if(c) c.checked={'true' if bio else 'false'}}})()")
     await p.clicar('[data-form=seg-pin-novo] button[type=submit]')
-    await asyncio.sleep(0.6)
-    return await p.js("(document.querySelector('[data-form=seg-pin-novo] .err')||{}).textContent||''")
+    await asyncio.sleep(0.5)
+    err = await p.js("(document.querySelector('[data-form=seg-pin-novo] .err')||{}).textContent||''")
+    if err:
+        return err
+    await concluir_codigo_rec(p, conferir=conferir)
+    await asyncio.sleep(0.3)
+    return ''
 
 
 async def destravar(p, pin):

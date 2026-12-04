@@ -3,9 +3,13 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
-## [0.15.0] — não publicado
+## [0.15.0] — 2026-12-04
 
 ### Adicionado (`feat`)
+- **Recuperação do PIN por código de 8 palavras e biometria assinada (SPEC-002):**
+  - Ao criar o PIN (`#/pin/novo` ou primeiro acesso), o app gera um código de recuperação de 8 palavras em português (lista BIP-39 PT-BR, 2048 palavras, 88 bits de entropia, verificador PBKDF2-SHA256 600.000 iterações salvo isoladamente em `<prefixo>seg.rec`, nunca no backup), com conferência de 3 posições ou opção "Fazer depois".
+  - "Esqueci o PIN" agora oferece 3 saídas em ordem: (1) usar o código de recuperação (rotaciona o código ao concluir), (2) usar a biometria do aparelho com validação criptográfica da assinatura WebAuthn (ES256/RS256, opt-in explícito, sem rotacionar o código e com marcação `viaBio`), e (3) último recurso destrutivo (apagar tudo e importar backup).
+  - Tela "Antes de ativar o PIN" revisada com as 4 proteções, 4 caixas de ciência e restauração dos avisos de segurança; faixa de aviso "Foi você?" após cada redefinição de PIN e migração guiada para usuárias que já tinham PIN.
 - **Teclado de PIN na tela (pedido do Celso):** o PIN agora é digitado num teclado numérico desenhado pelo app (grade 3x4: 1 a 9, 0, apagar e, na tela de bloqueio, a biometria), com 6 indicadores de dígito e o botão de olho para mostrar os dígitos. O teclado do celular nunca abre: o campo continua com o mesmo `id`, `name` e `data-form`, mas é `readonly` com `inputmode="none"`. No computador, dígitos e Backspace do teclado físico funcionam, e Enter envia. Teclas de 56 px (mínimo 48 px), foco visível, `aria-label` em cada tecla e uma região `aria-live` que diz só "N de 6 dígitos", sem ler o PIN.
 - Componente único em `src/ui/shell/teclado-pin.js` (lógica pura em `teclado-pin-logica.js`), usado na tela de bloqueio, nas rotas `#/pin/ativar|novo|trocar|desligar` e no passo do PIN do primeiro acesso, inclusive no "repita o PIN". Vários campos na mesma tela dividem um só teclado; ao completar um campo o próximo fica ativo.
 - Ícone `ICON.backspace` (Lucide, SVG).

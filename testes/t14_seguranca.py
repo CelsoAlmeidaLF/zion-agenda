@@ -108,15 +108,15 @@ async def bloco_ui(w, R):
     r = await p.js("""(()=>{const d=document.querySelector('.pin-screen'),t=d.textContent;return {pin:t.includes('PIN (6 números)'),bak:t.includes('Senha do backup'),
       esq:/Se você esquecer/.test(t)&&/sem ela o arquivo de backup não abre/.test(t),  /* 0.12.0: a tela tem 1 "Se você esquecer" (PIN); o risco da senha do backup passou para a 3a caixa */
       naofaz:t.includes('NÃO faz')&&t.includes('não embaralha os dados'),outra:t.includes('É outra senha'),
-      cb:d.querySelectorAll('input[type=checkbox][name=ciente]').length===3,cbMarcada:d.querySelector('input[name=ciente]').checked,ok:!!d.querySelector('button[type=submit]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(t),
+      cb:d.querySelectorAll('input[type=checkbox][name=ciente]').length===4,cbMarcada:d.querySelector('input[name=ciente]').checked,ok:!!d.querySelector('button[type=submit]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(t),
       svg:d.querySelectorAll('svg.i[aria-hidden]').length}})()""")
     T(f'{R}-U03', 'tela explicativa: diferenca PIN x senha do backup, o que acontece se esquecer cada um, o que o PIN NAO faz, caixa de confirmacao desmarcada, sem emoji',
       r['pin'] and r['bak'] and r['esq'] and r['naofaz'] and r['outra'] and r['cb'] and not r['cbMarcada'] and r['ok'] and not r['emoji'] and r['svg'] >= 3, r)
     pal = await p.js("[...document.querySelectorAll('.pin-screen label.check span')].map(s=>s.textContent.trim().split(/\\s+/).length)")
-    T(f'{R}-U03b', 'as 3 caixas de ciencia sao curtas (ate 20 palavras cada), em linguagem simples', len(pal) == 3 and max(pal) <= 20, pal)
+    T(f'{R}-U03b', 'as 4 caixas de ciencia sao curtas (ate 20 palavras cada), em linguagem simples', len(pal) == 4 and max(pal) <= 20, pal)
     await submete_tela(p)
     r = await p.js("({t:document.querySelector('.pin-screen h2').textContent,err:document.querySelector('.pin-screen .err').textContent,inv:document.querySelector('.pin-screen input[name=ciente]').getAttribute('aria-invalid'),ativa:segurancaAtiva()})")
-    T(f'{R}-U04', 'sem marcar a caixa nao avanca: "Marque a caixa..." e o PIN nao e criado (so um OK nao basta)', 'Antes de ativar' in r['t'] and 'Marque as três caixas' in r['err'] and r['inv'] == 'true' and not r['ativa'], r)
+    T(f'{R}-U04', 'sem marcar a caixa nao avanca: "Marque a caixa..." e o PIN nao e criado (so um OK nao basta)', 'Antes de ativar' in r['t'] and 'Marque as quatro caixas' in r['err'] and r['inv'] == 'true' and not r['ativa'], r)
     ruins = await p.js(f"({CONTRASTE})('.pin-screen')")
     T(f'{R}-U05', 'tela explicativa: contraste AA (4,5:1) em todos os textos', not ruins, ruins)
     ov = await p.js("document.querySelector('.pin-screen').scrollWidth<=document.querySelector('.pin-screen').clientWidth && document.documentElement.scrollWidth<=innerWidth")
@@ -146,6 +146,7 @@ async def bloco_ui(w, R):
     # ativar
     await p.js("(()=>{const a=document.querySelector('.pin-screen input[name=pin]'),b=document.querySelector('.pin-screen input[name=pin2]');a.value=%s;b.value=%s})()" % (json.dumps(PIN), json.dumps(PIN)))
     await submete_tela(p)
+    await E.concluir_codigo_rec(p, conferir=True)
     await p.esperar("!document.querySelector('.pin-screen')", 30)
     r = await p.js("""(()=>{const s=JSON.parse(localStorage.getItem('zion-agenda.seg')),todos=Object.keys(localStorage).map(k=>localStorage.getItem(k)).join('\\n');
       return {ativa:segurancaAtiva(),iter:s.pin.iter,sal:atob(s.pin.salt).length,hash:atob(s.pin.hash).length,min:s.minutos,pinEmClaro:todos.includes(%s)||JSON.stringify(s).includes(%s),
@@ -357,7 +358,7 @@ async def esqueci_demo_abas():
     await p.js("document.querySelector('[data-act=seg-esqueci]').click()")
     await espera_dlg(p, 'Esqueci o PIN')
     t = await p.js("document.querySelector('dialog[open]').textContent")
-    T(f'{R}-F01', 'Esqueci o PIN explica: nao ha recuperacao do PIN, apaga tudo do aparelho, so um backup traz os dados', 'Não existe como recuperar o PIN' in t and 'importar um backup' in t and 'Sem um arquivo de backup' in t, t[:200])
+    T(f'{R}-F01', 'Esqueci o PIN explica: codigo de recuperacao primeiro, e ultimo recurso apaga tudo do aparelho (so um backup traz os dados)', 'Usar meu código de recuperação' in t and 'Último recurso' in t and 'importar o backup' in t and 'Sem um arquivo de backup' in t, t[:200])
     await submete(p)
     e1 = await erro_dlg(p)
     await p.js("document.querySelector('dialog input[name=ciente]').click()"); await submete(p)

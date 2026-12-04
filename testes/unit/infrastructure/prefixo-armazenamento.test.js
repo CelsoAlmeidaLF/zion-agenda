@@ -20,7 +20,7 @@ test('ZA-SEC-02: prefixo pelo caminho: /hom/ usa o de homologação; produção 
 });
 
 test('ZA-SEC-02: chavesDe monta todas as chaves do mesmo prefixo (dados, cópia, meta, resgate, PIN)', () => {
-  assert.deepEqual({ ...chavesDe(PREFIXO_PRODUCAO) }, { prefixo: 'zion-agenda.', KEY: 'zion-agenda.v1', OLD_KEY: 'studioAgenda.v1', BAK_KEY: 'zion-agenda.bak', META_KEY: 'zion-agenda.meta', RESCUE_PREFIX: 'zion-agenda.corrompido.', SEG_KEY: 'zion-agenda.seg' });
+  assert.deepEqual({ ...chavesDe(PREFIXO_PRODUCAO) }, { prefixo: 'zion-agenda.', KEY: 'zion-agenda.v1', OLD_KEY: 'studioAgenda.v1', BAK_KEY: 'zion-agenda.bak', META_KEY: 'zion-agenda.meta', RESCUE_PREFIX: 'zion-agenda.corrompido.', SEG_KEY: 'zion-agenda.seg', SEG_REC_KEY: 'zion-agenda.seg.rec' });
   const h = chavesDe(PREFIXO_HOM);
   assert.equal(h.KEY, 'zion-agenda-hom.v1'); assert.equal(h.SEG_KEY, 'zion-agenda-hom.seg'); assert.equal(h.RESCUE_PREFIX, 'zion-agenda-hom.corrompido.');
   assert.throws(() => { h.KEY = 'x'; }, TypeError); // congelado

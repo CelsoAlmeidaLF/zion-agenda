@@ -36,6 +36,11 @@ import {DesligarPinUseCase} from './application/use-cases/seguranca/desligar-pin
 import {AlternarBackupSenhaUseCase} from './application/use-cases/seguranca/alternar-backup-senha.use-case.js';
 import {AlternarBiometriaUseCase} from './application/use-cases/seguranca/biometria.use-cases.js';
 import {EsqueciPinUseCase} from './application/use-cases/seguranca/esqueci-pin.use-case.js';
+import {ConferirCodigoRecuperacaoUseCase} from './application/use-cases/seguranca/conferir-codigo-recuperacao.use-case.js';
+import {GerarCodigoRecuperacaoUseCase, AtivarPinComCodigoUseCase, CadastrarCodigoRecuperacaoUseCase, RecuperarPinPorCodigoUseCase, RecuperarPinPorBiometriaUseCase, ConcluirRecuperacaoUseCase, RecuperacaoPorBiometriaConfigUseCase, ConsultarRecuperacaoUseCase} from './application/use-cases/seguranca/recuperacao-pin.use-cases.js';
+import {EmissorDeTicket} from './application/estado/ticket-recuperacao.js';
+import {LocalStorageCofreRecuperacao} from './infrastructure/seguranca/local-storage-cofre-recuperacao.adapter.js';
+import {aleatorio as aleatorioCripto, b64e as b64eCripto} from './infrastructure/seguranca/webcrypto.adapter.js';
 import {cifrarBackup as cifrarBackupDe} from './infrastructure/seguranca/backup-cifrado.js';
 import {PoliticaDePin} from './domain/seguranca/politica-pin.js';
 import {SessaoDeBloqueio} from './application/estado/sessao-de-bloqueio.js';
@@ -57,6 +62,7 @@ import {LerPlanilhaUseCase, PlanejarImportacaoPlanilhaUseCase, AplicarImportacao
 import {ConsultasSistema} from './application/consultas/consultas-sistema.js';
 import {registrarServiceWorker} from './infrastructure/navegador/service-worker.registro.js';
 import {SEG_KEY} from './infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js';
+import {SEG_REC_KEY} from './infrastructure/seguranca/local-storage-cofre-recuperacao.adapter.js';
 import {EH_HOMOLOGACAO} from './infrastructure/persistencia/prefixo-armazenamento.js';
 import {definirContexto, $, baixar, boot, renderAlertas, renderSafe, toast} from './ui/contexto.js';
 import './ui/shell/atalhos.js';
@@ -78,6 +84,7 @@ import './ui/dialogs/horario.js';
 import './ui/dialogs/cadastros.js';
 import './ui/dialogs/estorno.js';
 import './ui/controllers/bloqueio.js';
+import './ui/controllers/recuperacao.js';
 import './ui/controllers/primeiro-acesso.js';
 import './ui/controllers/backup.js';
 import './ui/controllers/importacao.js';
@@ -198,6 +205,19 @@ const salvarHorario = h => configuracao.salvarHorario(h), salvarPeriodoComissao 
 const cofre = new LocalStorageCofreBloqueio({storage: () => globalThis.localStorage}), cripto = new CriptoPinWebCrypto(), biometria = new WebAuthnBiometria({janela: window});
 const conferirPin = new ConferirPinUseCase({cofre, cripto, agoraMs: () => Date.now()}), definirPin = new DefinirPinUseCase({cofre, cripto}), desligarPin = new DesligarPinUseCase({cofre});
 const backupSenha = new AlternarBackupSenhaUseCase({cofre}), biometriaAlternar = new AlternarBiometriaUseCase({cofre, biometria}), esqueciPin = new EsqueciPinUseCase({repositorio, cofre});
+/* SPEC-002: recuperação do PIN por código (8 palavras) e biometria assinada. O cofre da recuperação fica em chave própria (seg.rec), fora do backup. */
+const cofreRec = new LocalStorageCofreRecuperacao({storage: () => globalThis.localStorage}), emissorTicket = new EmissorDeTicket({agoraMs: () => Date.now(), token: () => b64eCripto(aleatorioCripto(18))});
+const gerarCodigo = new GerarCodigoRecuperacaoUseCase({cripto, aleatorio: aleatorioCripto}), conferirCodigo = new ConferirCodigoRecuperacaoUseCase({cofreRec, cripto, agoraMs: () => Date.now()});
+const recuperacao = Object.freeze({
+  gerar: gerarCodigo, conferirCodigo, emissor: emissorTicket, cofre: cofreRec,
+  ativarComCodigo: new AtivarPinComCodigoUseCase({cofreRec, definirPin, gerar: gerarCodigo, agoraMs: () => Date.now()}),
+  cadastrar: new CadastrarCodigoRecuperacaoUseCase({cofre, cofreRec, conferirPin, conferirCodigo, gerar: gerarCodigo, agoraMs: () => Date.now()}),
+  porCodigo: new RecuperarPinPorCodigoUseCase({conferirCodigo, emissor: emissorTicket}),
+  porBio: new RecuperarPinPorBiometriaUseCase({cofre, cofreRec, biometria, emissor: emissorTicket, agoraMs: () => Date.now()}),
+  concluir: new ConcluirRecuperacaoUseCase({cofre, cofreRec, cripto, gerar: gerarCodigo, emissor: emissorTicket, agoraMs: () => Date.now()}),
+  bioConfig: new RecuperacaoPorBiometriaConfigUseCase({cofre, cofreRec, biometria, conferirPin}),
+  consulta: new ConsultarRecuperacaoUseCase({cofre, cofreRec, agoraMs: () => Date.now()})
+});
 const segLer = () => cofre.ler(), segNovo = () => cofre.novo(), segGravar = est => cofre.gravar(est);
 const cifrarBackup = (texto, senha) => cifrarBackupDe(texto, senha, APP_VERSION);
 const segEsperaMs = est => PoliticaDePin.esperaMs(est, Date.now()), fmtEspera = ms => PoliticaDePin.formatarEspera(ms), validarPinNovo = pin => PoliticaDePin.validarNovo(pin);
@@ -220,7 +240,7 @@ const aplicarImportacao = new AplicarImportacaoPlanilhaUseCase({...casosBase, im
 const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consulta, relogio});
 registrarServiceWorker(window);
 
-definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
+definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, recuperacao, SEG_REC_KEY, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
 // Gancho dos testes e2e (ZA-SEC-03 e ZA-SEC-09): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
 // Só é honrado em localhost/127.0.0.1 e é lido uma única vez; em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
 const ambienteLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);

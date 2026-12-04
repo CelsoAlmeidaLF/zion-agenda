@@ -2,7 +2,7 @@
 import {MINUTOS_OPCOES} from '../../domain/seguranca/politica-pin.js';
 import {validarSenhaBackup} from '../../domain/seguranca/politica-senha-backup.js';
 import {ErroBackup} from '../../domain/seguranca/erro-backup.js';
-import {$, pinAtualizar, pinCamposHTML, pinTravar, nomeApp, ICON, SEG_KEY, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
+import {$, pinAtualizar, pinCamposHTML, pinTravar, nomeApp, ICON, SEG_KEY, SEG_REC_KEY, recuperacao, recLimpar, recIniciarCriacao, recMigracaoAoLiberar, recAbrirEsqueci, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
 
                // vem do src/program.js (fonte única da versão), injetado por configurar()
 
@@ -49,6 +49,7 @@ function segBloquear__impl() {
   if (sessao.bloqueado) return;
   sessao.bloqueado = true;
   closeDlg(); fecharConfirmacao(); closeMenu({devolverFoco: false}); // ZA-SEC-01: o dlgConfirm também não pode sobreviver à tranca
+  recLimpar(); // SPEC-002: telas, código em memória e ticket da recuperação também não (um fluxo de recuperação nasce DEPOIS da tranca)
   document.body.classList.add('bloqueado'); $('.app').inert = true;
   document.title = nomeApp() + ' bloqueado';
   segMostrarBloqueio();
@@ -60,6 +61,7 @@ function segLiberar__impl() {
   $('#lockScr')?.remove();
   renderSafe();
   $('#view')?.focus();
+  recMigracaoAoLiberar(); // SPEC-002: quem já tinha PIN é convidada a gerar o código (com "Lembrar depois")
 }
 function segMostrarBloqueio(msg = '') {
   let el = $('#lockScr');
@@ -138,9 +140,14 @@ function blocoBloqueioHTML__impl() {
   const pill = (on, t1) => `<span class="pill" style="color:${on ? 'var(--fin-positive)' : 'var(--text-muted)'}">${on ? ICON.check : ''} ${t1}</span>`;
   const bioLinha = ativo && SEGURANCA.bio === true ? `<div class="field"><span class="lbl">Biometria</span>
       <div class="row">${est.bio ? `${pill(true, 'Ligada')}<button class="btn ghost" data-act="seguranca-bio" id="bioBtn">Desligar biometria</button>` : `<button class="btn ghost" data-act="seguranca-bio" id="bioBtn">${ICON.fingerprint} Ativar biometria</button>`}</div></div>` : '';
+  const rc = recuperacao.consulta.estado();
+  const recLinha = ativo ? `<div class="field"><span class="lbl">Código de recuperação</span><div class="row">${rc.temCodigo ? pill(true, 'Gerado') : `<span class="pill" style="color:var(--text-muted)">Não gerado</span>`}<button class="btn ghost" data-act="rec-gerar" id="recGerar">${ICON.shield} ${rc.temCodigo ? 'Gerar novo código' : 'Gerar código'}</button></div></div>
+      ${SEGURANCA.bio === true ? `<div class="field"><span class="lbl">Recuperar o PIN com a biometria</span><div class="row">${rc.bioRecuperacao ? pill(true, 'Ligada') : `<span class="pill" style="color:var(--text-muted)">Desligada</span>`}<button class="btn ghost" data-act="rec-bio-config" id="recBioBtn">${rc.bioRecuperacao ? 'Desligar' : `${ICON.fingerprint} Ligar`}</button></div>
+        <span class="hint">Ligada, qualquer digital cadastrada neste celular pode criar um PIN novo.</span></div>` : ''}` : '';
   const pinParte = !ativo ? `<button class="btn primary" data-act="seguranca-config" id="pinAtivar">${ICON.lock} Ativar PIN</button>`
     : `<div class="field"><label for="segMin">Bloquear sozinho depois de</label><select id="segMin" data-act-change="seg-minutos">${MINUTOS_OPCOES.map(m => `<option value="${m}" ${m === est.minutos ? 'selected' : ''}>${minutosNome(m)}</option>`).join('')}</select></div>
       ${bioLinha}
+      ${recLinha}
       <div class="cfg-acoes" style="margin-top:12px"><button class="btn ghost" data-act="seguranca-bloquear" id="pinBloquear">${ICON.lock} Bloquear agora</button><button class="btn ghost" data-act="seguranca-trocar" id="pinTrocar">Trocar PIN</button><button class="btn danger" data-act="seguranca-desligar" id="pinDesligar">Desligar o PIN</button></div>`;
   return `<div id="blocoBloqueio" role="group" aria-labelledby="bloqTit"><h3 class="sub" id="bloqTit">Bloqueio do app com PIN ${ativo ? pill(true, 'Ligado') : `<span class="pill" style="color:var(--text-muted)">Desligado</span>`}</h3>${pinParte}
     <h3 class="sub" id="bakSenhaTit">Backup com senha ${est.backupSenha ? pill(true, 'Ligado') : `<span class="pill" style="color:var(--text-muted)">Desligado</span>`}</h3>
@@ -165,13 +172,7 @@ function segurancaDesativar__impl() {
   closeDlg();
   location.hash = '#/pin/desligar';
 }
-function dlgEsqueciPin() {
-  openDlg('Esqueci o PIN', `<div class="form-grid"><p style="margin:0">Não existe como recuperar o PIN. Para voltar a usar o app neste celular, é preciso <b>apagar todos os dados deste aparelho</b> (clientes, agendamentos, caixa, comissões, configurações e a cópia automática) e depois <b>importar um backup</b>.</p>
-    <p class="aviso" style="margin:0"><b>Sem um arquivo de backup, os dados não voltam.</b> Se você acha que lembra do PIN, cancele e tente de novo: nada é apagado sem a sua confirmação.</p>
-    <label class="check"><input type="checkbox" name="ciente"> <span>Entendi que isto apaga tudo deste celular e que só um backup traz os dados de volta.</span></label>
-    <div class="field"><label for="esqTxt">Digite APAGAR para confirmar</label><input id="esqTxt" name="confirma" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-  </div><p class="err" role="alert"></p>`, `<button type="button" class="btn ghost" data-act="close-dlg">Cancelar</button><button class="btn danger solid" type="submit">${ICON.trash} Apagar tudo e recomeçar</button>`, 'data-form="seg-esqueci"');
-}
+function dlgEsqueciPin() { recAbrirEsqueci(); } // as três saídas (SPEC-002): código, biometria e, por último, apagar tudo
 function dlgBackupSenhaCiente() {
   openDlg('Ligar o backup com senha', `<div class="form-grid"><p style="margin:0">Com isto ligado, cada backup exportado sai <b>embaralhado</b> e só abre com uma senha que você escolhe na hora de exportar.</p>
     <ul class="lista-simples"><li><b>Se você esquecer a senha</b>, aquele arquivo de backup nunca mais abre, para ninguém, nem para a Systekna.</li><li>A senha <b>não é o PIN</b>. São duas coisas separadas.</li><li>Importar um backup com senha pede a senha. Backups antigos, sem senha, continuam abrindo.</li></ul>
@@ -186,6 +187,7 @@ document.addEventListener('visibilitychange', () => { // em segundo plano o cont
 });
 addEventListener('pageshow', e => { if (e.persisted) segChecar(); });
 addEventListener('storage', e => { // outra aba mudou o bloqueio: esta aba não corrompe nada, só acompanha
+  if (e.storageArea === localStorage && e.key === SEG_REC_KEY) { recuperacao.emissor.invalidar(); if (!sessao.bloqueado && tela.route?.name === 'config' && !dlg.open && !estado.locked) renderSafe(); return; } // SPEC-002: o código mudou em outra aba: o ticket não vale mais
   if (e.storageArea !== localStorage || e.key !== SEG_KEY) return;
   if (sessao.bloqueado && !segurancaAtiva()) segLiberar();
   else if (!sessao.bloqueado && tela.route?.name === 'config' && !dlg.open && !estado.locked) renderSafe();
@@ -207,28 +209,42 @@ function alternarSenha(btn) {
 const segTrava = (f, on) => f.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = on; });
 const segStatus = t => { const s = $('#segStatus'); if (s) s.textContent = t; };
 const gravarPinNovo = (pin, opcoes) => definirPin.executar(pin, opcoes);
+/** Grava o PIN (com o código, se a pessoa conferiu; sem, se escolheu "Fazer depois") e a biometria. SPEC-002: a biometria como recuperação usa credencial COM chave pública. */
+async function concluirCriacaoPin({pin, palavras, bio, bioRec, ok, okBio, falhaBio}) {
+  if (palavras) await recuperacao.ativarComCodigo.executar({pin, palavras}); else await gravarPinNovo(pin);
+  sessao.ultimaAtividade = Date.now();
+  if (!bio) return ok;
+  try {
+    if (bioRec) {
+      const cred = await biometria.criarComChave();
+      if (!(await biometria.verificarAssinado(cred.id, cred))) return falhaBio;
+      return recuperacao.bioConfig.registrar(cred).ok ? okBio + ' A biometria também recupera o PIN.' : falhaBio;
+    }
+    const id = await bioCriar();
+    if (await bioVerificar(id)) {
+      const atual = segLer();
+      if (atual?.pin && !atual.corrompido) { segGravar({...atual, bio: {id}}); return okBio; }
+    }
+    return falhaBio;
+  } catch { return falhaBio; }
+}
+/* Formulários que rodam com o app trancado: o PIN, o "Esqueci" e os passos da recuperação (cada um exige o fluxo e o ticket: recuperacao.js). */
+const SEG_FORMS_TRANCADO = new Set(['seg-lock', 'seg-esqueci', 'rec-codigo', 'rec-pin', 'rec-conferir']);
 const SEG_FORMS = {
   async 'seg-ciente'(f, fd) {
-    if (fd.getAll('ciente').length < 3) throw falha('Marque as três caixas para confirmar que você entendeu.', 'ciente');
+    if (fd.getAll('ciente').length < 4) throw falha('Marque as quatro caixas para confirmar que você entendeu.', 'ciente');
     dlgPinNovo();
   },
   async 'seg-pin-novo'(f, fd) {
+    if (segurancaAtiva()) throw falha('Já existe um PIN neste aparelho. Para mudar, use "Trocar PIN" nas Configurações.');
     const pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
-    await gravarPinNovo(pin);
-    sessao.ultimaAtividade = Date.now();
-    let msgFinal = 'PIN ativado. O app vai pedir o PIN ao abrir.';
-    if (fd.get('ativarBio') && SEGURANCA.bio === true) {
-      try {
-        const id = await bioCriar();
-        if (await bioVerificar(id)) {
-          const atual = segLer();
-          if (atual?.pin && !atual.corrompido) { segGravar({...atual, bio: {id}}); msgFinal = 'PIN e biometria ativados.'; }
-        }
-      } catch { msgFinal = 'PIN ativado. A biometria não foi confirmada e pode ser ligada em Configurações.'; }
-    }
-    closeDlg(); location.hash = '#/config'; renderSafe(); toast(msgFinal);
+    const bio = !!fd.get('ativarBio') && SEGURANCA.bio === true, bioRec = bio && !!fd.get('recuperarBio');
+    recIniciarCriacao({pin, aoConcluir: async palavras => {
+      const msg = await concluirCriacaoPin({pin, palavras, bio, bioRec, ok: 'PIN ativado. O app vai pedir o PIN ao abrir.', okBio: 'PIN e biometria ativados.', falhaBio: 'PIN ativado. A biometria não foi confirmada e pode ser ligada em Configurações.'});
+      closeDlg(); location.hash = '#/config'; renderSafe(); toast(msg);
+    }});
   },
   async 'seg-pin-trocar'(f, fd) {
     const r = await segConferirPin(String(fd.get('atual') || '')); if (!r.ok) throw falha(r.msg, 'atual');
@@ -253,23 +269,16 @@ const SEG_FORMS = {
     mostrarPrimeiroAcesso(2);
   },
   async 'onb-pin'(f, fd) {
+    if (segurancaAtiva()) throw falha('Já existe um PIN neste aparelho. Para mudar, use "Trocar PIN" nas Configurações.');
     const pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
-    await gravarPinNovo(pin);
-    sessao.ultimaAtividade = Date.now();
-    let msgFinal = 'Tudo pronto! PIN ativado.';
-    if (fd.get('ativarBio') && SEGURANCA.bio === true) {
-      try {
-        const id = await bioCriar();
-        if (await bioVerificar(id)) {
-          const atual = segLer();
-          if (atual?.pin && !atual.corrompido) { segGravar({...atual, bio: {id}}); msgFinal = 'Tudo pronto! PIN e biometria ativados.'; }
-        }
-      } catch { msgFinal = 'PIN ativado. Você pode ativar a biometria depois em Configurações.'; }
-    }
-    fecharPrimeiroAcesso(true);
-    toast(msgFinal);
+    const bio = !!fd.get('ativarBio') && SEGURANCA.bio === true, bioRec = bio && !!fd.get('recuperarBio');
+    recIniciarCriacao({pin, aoConcluir: async palavras => {
+      const msg = await concluirCriacaoPin({pin, palavras, bio, bioRec, ok: 'Tudo pronto! PIN ativado.', okBio: 'Tudo pronto! PIN e biometria ativados.', falhaBio: 'PIN ativado. Você pode ativar a biometria depois em Configurações.'});
+      fecharPrimeiroAcesso(true);
+      toast(msg);
+    }});
   },
   async 'seg-backup-ciente'(f, fd) {
     if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
@@ -304,7 +313,7 @@ document.addEventListener('submit', async e => {
   const f = e.target, kind = f.dataset?.form; if (!kind || !Object.hasOwn(SEG_FORMS, kind)) return;
   e.preventDefault();
   if (f.dataset.enviando) return; f.dataset.enviando = '1'; segTrava(f, true);
-  try { if (sessao.bloqueado && kind !== 'seg-lock' && kind !== 'seg-esqueci') throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
+  try { if (sessao.bloqueado && !SEG_FORMS_TRANCADO.has(kind)) throw new Error('O app está trancado. Digite o PIN primeiro.'); await SEG_FORMS[kind](f, new FormData(f)); }
   catch (er) { if (kind === 'seg-lock') { const x = $('#lockErr'); if (x) x.textContent = er.message; } else formErr(f, er.message, er.campo); }
   finally { delete f.dataset.enviando; segTrava(f, false); if (kind === 'seg-lock') segAtualizarEspera(); }
 });

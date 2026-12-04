@@ -4,7 +4,8 @@ import {$, ICON, SEGURANCA, pinCamposHTML, closeDlg, closeMenu, esc, estado, gra
 function onbBioHTML() {
   if (!SEGURANCA.disponivel) return '';
   if (SEGURANCA.bio === true) {
-    return `<div class="onb-bio-box"><label class="check" style="padding-top:0"><input type="checkbox" name="ativarBio" checked> <span><b>Ativar biometria do aparelho</b> (digital ou rosto) como atalho junto com o PIN.</span></label></div>`;
+    return `<div class="onb-bio-box"><label class="check" style="padding-top:0"><input type="checkbox" name="ativarBio" checked> <span><b>Ativar biometria do aparelho</b> (digital ou rosto) como atalho junto com o PIN.</span></label>
+      <label class="check"><input type="checkbox" name="recuperarBio"> <span><b>Usar a biometria também para recuperar o PIN</b> (qualquer digital cadastrada neste celular poderá criar um PIN novo).</span></label></div>`;
   }
   if (SEGURANCA.bio === false) {
     return `<p class="hint" style="margin:0">Biometria indisponível neste aparelho/navegador. O desbloqueio será feito pelo PIN de 6 números.</p>`;
