@@ -107,6 +107,31 @@ const futurosAbertosDoProf = pid => equipe.futurosAbertosDoProf(pid), inativarPr
 const servicoUsado = id => servicos.servicoUsado(id), validarServico = dados => servicos.validar(dados), salvarServico = (dados, id) => servicos.salvar(dados, id), excluirServico = id => servicos.excluir(id), ativarServico = (id, ativo) => servicos.ativar(id, ativo);
 const salvarHorario = h => configuracao.salvarHorario(h), salvarPeriodoComissao = tipo => configuracao.salvarPeriodoComissao(tipo), salvarLembreteBackup = dias => configuracao.salvarLembreteBackup(dias);
 
+/* ===== Etapa 8 da SPEC-001: segurança (políticas no domínio; cripto, cofre e WebAuthn na infraestrutura). REVISÃO DO PEDRO: algoritmos, parâmetros e ordem das operações são os da 0.8.0 ===== */
+import {PoliticaDePin, MINUTOS_OPCOES, MINUTOS_PADRAO, TENTATIVAS_LIVRES, ESPERAS_S, PIN_FRACO} from '../domain/seguranca/politica-pin.js';
+import {validarSenhaBackup, SENHA_BACKUP_MIN} from '../domain/seguranca/politica-senha-backup.js';
+import {SEG_PIN_ITER, BACKUP_ITER, BACKUP_ITER_MIN, BACKUP_ITER_MAX, BACKUP_FORMATO} from '../domain/seguranca/parametros-cripto.js';
+import {enc, dec, b64e, b64d, b64url, aleatorio, iguais, normSenha, baseKdf, derivarBits, derivarChaveAes} from '../infrastructure/seguranca/webcrypto.adapter.js';
+import {ErroBackup, aadBackup, cifrarBackup as cifrarBackupDe, envelopeDe, validarEnvelope, decifrarBackup} from '../infrastructure/seguranca/backup-cifrado.js';
+import {LocalStorageCofreBloqueio, SEG_KEY} from '../infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js';
+import {CriptoPinWebCrypto} from '../infrastructure/seguranca/cripto-pin.adapter.js';
+import {WebAuthnBiometria} from '../infrastructure/seguranca/webauthn-biometria.adapter.js';
+import {ConferirPinUseCase} from '../application/use-cases/seguranca/conferir-pin.use-case.js';
+import {DefinirPinUseCase} from '../application/use-cases/seguranca/definir-pin.use-case.js';
+import {DesligarPinUseCase} from '../application/use-cases/seguranca/desligar-pin.use-case.js';
+import {AlternarBackupSenhaUseCase} from '../application/use-cases/seguranca/alternar-backup-senha.use-case.js';
+import {AlternarBiometriaUseCase, DesbloquearPorBiometriaUseCase} from '../application/use-cases/seguranca/biometria.use-cases.js';
+import {EsqueciPinUseCase} from '../application/use-cases/seguranca/esqueci-pin.use-case.js';
+const cofre = new LocalStorageCofreBloqueio({storage: () => globalThis.localStorage}), cripto = new CriptoPinWebCrypto(), biometria = new WebAuthnBiometria({janela: window});
+const conferirPin = new ConferirPinUseCase({cofre, cripto, agoraMs: () => Date.now()}), definirPin = new DefinirPinUseCase({cofre, cripto}), desligarPin = new DesligarPinUseCase({cofre});
+const backupSenha = new AlternarBackupSenhaUseCase({cofre}), biometriaAlternar = new AlternarBiometriaUseCase({cofre, biometria}), esqueciPin = new EsqueciPinUseCase({repositorio, cofre});
+const segLer = () => cofre.ler(), segNovo = () => cofre.novo(), segGravar = est => cofre.gravar(est);
+const cifrarBackup = (texto, senha) => cifrarBackupDe(texto, senha, APP_VERSION);
+const segEsperaMs = est => PoliticaDePin.esperaMs(est, Date.now()), fmtEspera = ms => PoliticaDePin.formatarEspera(ms), validarPinNovo = pin => PoliticaDePin.validarNovo(pin);
+const segConferirPin = pin => conferirPin.executar(pin), bioCriar = () => biometria.criar(), bioVerificar = id => biometria.verificar(id), apagarTudoPorEsquecimento = () => esqueciPin.executar();
+/* Ponte para o e2e (t17): o fallback em memória das falhas agora é privado do cofre; zerar os três campos chega ao cofre. Pedro: preferir testar pelo cofre na etapa 12. */
+const segMem = {set ativo(v) { if (v === false) cofre.zerarMemoria(); }, set falhas(v) { if (v === 0) cofre.zerarMemoria(); }, set ate(v) { if (v === 0) cofre.zerarMemoria(); }};
+
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -183,153 +208,16 @@ let APP_VERSION = '';               // vem do src/program.js (fonte única da ve
    - Esqueci o PIN: sem porta dos fundos. O único caminho é apagar TUDO deste aparelho (inclusive cópia automática e resgates) e importar um backup.
    - Biometria: WebAuthn, autenticador da plataforma, userVerification "required". É atalho da tranca (o celular diz sim ou não); não cifra nada.
    - Backup cifrado: PBKDF2-SHA256 1.000.000 iterações, AES-256-GCM, sal 16 B, IV 12 B, cabeçalho autenticado (AAD), formato versionado. */
-const SEG_KEY = 'zion-agenda.seg';
-const SEG_PIN_ITER = 600000;
-const BACKUP_ITER = 1000000, BACKUP_ITER_MIN = 100000, BACKUP_ITER_MAX = 3000000;
-const BACKUP_FORMATO = 'zion-agenda-backup-cifrado';
-const MINUTOS_OPCOES = [1, 5, 15, 30, 0];   // 0 = nunca (só pede o PIN quando o app é aberto)
-const MINUTOS_PADRAO = 5;
-const TENTATIVAS_LIVRES = 5, ESPERAS_S = [30, 60, 300, 900, 1800];
-const SENHA_BACKUP_MIN = 10;
 const SEGURANCA = {disponivel: !!(globalThis.crypto?.subtle), bio: null}; // bio: null = verificando, true/false = o aparelho tem (ou não) biometria
 let bloqueado = false, ultimaAtividade = Date.now(), pinEmConferencia = false, pinDerivando = false, bioEmCurso = false;
-const segMem = {ativo: false, falhas: 0, ate: 0}; // fallback em memória para impedir bypass do lockout quando localStorage está cheio
 
-/* ---- cripto (WebCrypto, sem dependência externa) ---- */
-const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal: true});
-const b64e = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
-const b64d = s => { if (typeof s !== 'string' || s.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new Error('base64 inválido'); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
-const b64url = u8 => b64e(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const aleatorio = n => crypto.getRandomValues(new Uint8Array(n));
-const iguais = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; };
-const normSenha = t => String(t).normalize('NFKC');
-async function baseKdf(texto) { return crypto.subtle.importKey('raw', enc.encode(normSenha(texto)), 'PBKDF2', false, ['deriveBits', 'deriveKey']); }
-async function derivarBits(texto, sal, iter) { return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter}, await baseKdf(texto), 256)); }
-async function derivarChaveAes(senha, sal, iter) { return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter}, await baseKdf(senha), {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']); }
 
-/* ---- backup cifrado (formato v1) ---- */
-class ErroBackup extends Error { constructor(msg, extra = {}) { super(msg); Object.assign(this, extra); } }
-const aadBackup = iter => enc.encode(`${BACKUP_FORMATO}|1|PBKDF2-SHA256|${iter}|AES-256-GCM`);
-async function cifrarBackup(texto, senha) {
-  const sal = aleatorio(16), iv = aleatorio(12), iter = BACKUP_ITER, additionalData = aadBackup(iter);
-  const chave = await derivarChaveAes(senha, sal, iter);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData, tagLength: 128}, chave, enc.encode(texto)));
-  const volta = dec.decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData, tagLength: 128}, chave, ct)); // confere a ida e volta antes de entregar o arquivo
-  if (volta !== texto) throw new ErroBackup('A conferência do backup cifrado falhou. Nada foi baixado.');
-  return JSON.stringify({formato: BACKUP_FORMATO, versao: 1, app: APP_VERSION, kdf: {alg: 'PBKDF2-SHA256', iteracoes: iter, sal: b64e(sal)}, cifra: {alg: 'AES-256-GCM', iv: b64e(iv)}, dados: b64e(ct)}, null, 2);
-}
-function envelopeDe(texto) { // null quando o arquivo não é um backup cifrado (backup antigo, em claro)
-  let o; try { o = JSON.parse(texto); } catch { return null; }
-  return o && typeof o === 'object' && !Array.isArray(o) && o.formato === BACKUP_FORMATO ? o : null;
-}
-function validarEnvelope(o) {
-  const ruim = () => new ErroBackup('O arquivo de backup cifrado está corrompido ou usa parâmetros não aceitos. Nada foi alterado.');
-  if (temChaveProibida(o)) throw ruim();
-  if (!Number.isInteger(o.versao) || o.versao < 1) throw ruim();
-  if (o.versao > 1) throw new ErroBackup('Este backup cifrado foi criado por uma versão mais nova do ZION Agenda. Atualize o app para abri-lo. Nada foi alterado.');
-  try {
-    const it = o.kdf?.iteracoes;
-    if (o.kdf?.alg !== 'PBKDF2-SHA256' || o.cifra?.alg !== 'AES-256-GCM' || !Number.isInteger(it) || it < BACKUP_ITER_MIN || it > BACKUP_ITER_MAX) throw 0;
-    if (b64d(o.kdf.sal).length !== 16 || b64d(o.cifra.iv).length !== 12 || b64d(o.dados).length < 17) throw 0;
-  } catch { throw ruim(); }
-}
-async function decifrarBackup(o, senha) {
-  const iter = o.kdf.iteracoes;
-  try {
-    const chave = await derivarChaveAes(senha, b64d(o.kdf.sal), iter);
-    const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(o.cifra.iv), additionalData: aadBackup(iter), tagLength: 128}, chave, b64d(o.dados));
-    return dec.decode(pt);
-  } catch { throw new ErroBackup('Senha incorreta, ou o arquivo foi alterado.', {senhaErrada: true}); } // GCM não distingue as duas coisas, e não deve
-}
-function validarSenhaBackup(s) {
-  if (s.length < SENHA_BACKUP_MIN) return `A senha precisa ter pelo menos ${SENHA_BACKUP_MIN} caracteres. Uma frase curta funciona bem.`;
-  if (s.length > 200) return 'A senha é longa demais (máximo de 200 caracteres).';
-  if (/^(.)\1*$/su.test(s)) return 'Essa senha é fácil de adivinhar (o mesmo caractere repetido). Escolha outra.';
-  if (/^\d+$/.test(s)) return 'Use também letras na senha (por exemplo, uma frase). Só números é fácil de adivinhar.';
-  return '';
-}
-
-/* ---- estado do bloqueio (por aparelho) ---- */
-function segLer() {
-  let raw; try { raw = localStorage.getItem(SEG_KEY); } catch { return null; }
-  if (raw === null) return null;
-  try {
-    const o = JSON.parse(raw);
-    if (!o || typeof o !== 'object' || Array.isArray(o) || o.v !== 1) throw 0;
-    let pin = null, bio = null;
-    if (o.pin != null) { const p = o.pin; if (!p || !Number.isInteger(p.iter) || p.iter < BACKUP_ITER_MIN || p.iter > BACKUP_ITER_MAX || b64d(p.salt).length !== 16 || b64d(p.hash).length !== 32) throw 0; pin = {iter: p.iter, salt: p.salt, hash: p.hash}; }
-    if (o.bio != null) { if (typeof o.bio.id !== 'string' || !b64d(o.bio.id).length) throw 0; bio = {id: o.bio.id}; }
-    const falhas = Number.isInteger(o.falhas) && o.falhas >= 0 ? Math.min(o.falhas, 1000) : 0;
-    const ate = Number.isFinite(o.ate) ? o.ate : 0;
-    return {v: 1, pin, bio, minutos: MINUTOS_OPCOES.includes(o.minutos) ? o.minutos : MINUTOS_PADRAO, backupSenha: o.backupSenha === true,
-      falhas: segMem.ativo ? Math.max(falhas, segMem.falhas) : falhas, ate: segMem.ativo ? Math.max(ate, segMem.ate) : ate};
-  } catch { return {v: 1, corrompido: true, pin: null, bio: null, minutos: MINUTOS_PADRAO, backupSenha: false, falhas: 0, ate: 0}; } // ilegível: continua trancado (fail-closed); o caminho é "Esqueci o PIN"
-}
-const segNovo = () => ({v: 1, pin: null, bio: null, minutos: MINUTOS_PADRAO, backupSenha: false, falhas: 0, ate: 0});
-function segGravar(est) {
-  const {corrompido, ...limpo} = est;
-  localStorage.setItem(SEG_KEY, JSON.stringify({v: 1, pin: limpo.pin, bio: limpo.bio, minutos: limpo.minutos, backupSenha: limpo.backupSenha, falhas: limpo.falhas, ate: limpo.ate}));
-  segMem.ativo = false; segMem.falhas = limpo.falhas; segMem.ate = limpo.ate;
-}
 const segurancaAtiva = () => { const e = segLer(); return !!(e && (e.pin || e.corrompido)); };
 const senhaBackupLigada = () => segLer()?.backupSenha === true;
-const segEsperaMs = est => (est.falhas >= TENTATIVAS_LIVRES ? Math.max(0, Math.min(est.ate - Date.now(), ESPERAS_S[ESPERAS_S.length - 1] * 1000)) : 0); // limite: relógio adiantado nunca trava para sempre
-const fmtEspera = ms => { const s = Math.ceil(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`; };
-const PIN_FRACO = /^(\d)\1{5}$|^(?:012345|123456|234567|345678|456789|567890|098765|987654|876543|765432|654321|543210)$|^(\d\d)\2\2$|^(\d\d\d)\3$/;
-function validarPinNovo(pin) {
-  if (!/^\d{6}$/.test(pin)) return 'O PIN tem exatamente 6 números.';
-  if (PIN_FRACO.test(pin)) return 'Esse PIN é fácil de adivinhar (como 123456 ou 111111). Escolha outro.';
-  return '';
-}
-/* Confere o PIN contando a tentativa. {ok} ou {ok:false, msg}. Compartilhado pela tela de bloqueio, trocar e desligar. */
-async function segConferirPin(pin) {
-  if (pinDerivando) return {ok: false, msg: 'Aguarde a conferência em andamento.'};
-  const est = segLer();
-  if (!est) return {ok: true};
-  if (est.corrompido) return {ok: false, msg: 'A configuração do bloqueio está ilegível neste aparelho. Use "Esqueci o PIN".'};
-  if (!est.pin) return {ok: true};
-  const espera = segEsperaMs(est);
-  if (espera > 0) return {ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${fmtEspera(espera)} para tentar de novo.`, curto: 'Muitas tentativas erradas.'};
-  if (!/^\d{6}$/.test(pin)) return {ok: false, msg: 'Digite os 6 números do PIN.'};
-  pinDerivando = true;
-  try {
-    est.falhas += 1;
-    if (est.falhas >= TENTATIVAS_LIVRES) est.ate = Date.now() + ESPERAS_S[Math.min(est.falhas - TENTATIVAS_LIVRES, ESPERAS_S.length - 1)] * 1000;
-    try { segGravar(est); } catch { segMem.ativo = true; segMem.falhas = Math.max(segMem.falhas, est.falhas); segMem.ate = Math.max(segMem.ate, est.ate); }
-    const h = await derivarBits(pin, b64d(est.pin.salt), est.pin.iter);
-    if (iguais(h, b64d(est.pin.hash))) { segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0; try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* idem */ } return {ok: true}; }
-    if (est.falhas < TENTATIVAS_LIVRES) return {ok: false, msg: `PIN incorreto. Mais ${TENTATIVAS_LIVRES - est.falhas} tentativa${TENTATIVAS_LIVRES - est.falhas > 1 ? 's' : ''} antes de uma espera.`};
-    const espera2 = segEsperaMs(est);
-    return {ok: false, espera: espera2, msg: `PIN incorreto. Aguarde ${fmtEspera(espera2)} para tentar de novo.`, curto: 'PIN incorreto.'};
-  } finally { pinDerivando = false; }
-}
 
 /* ---- biometria (WebAuthn, só atalho da tranca) ---- */
 function lerBiometria() {
-  try {
-    if (!isSecureContext || !window.PublicKeyCredential || !navigator.credentials) { SEGURANCA.bio = false; return; }
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v => { SEGURANCA.bio = !!v; }).catch(() => { SEGURANCA.bio = false; }).then(() => {
-      if (typeof reRenderConfig === 'function') reRenderConfig();
-      if (typeof onbAtualizarBio === 'function') onbAtualizarBio();
-      if (route?.name === 'pin' && route.params[0] === 'novo' && !estado.locked) renderSafe();
-    });
-  } catch { SEGURANCA.bio = false; }
-}
-async function bioCriar() {
-  const cred = await navigator.credentials.create({publicKey: {
-    rp: {name: 'ZION Agenda'}, user: {id: aleatorio(16), name: 'zion-agenda', displayName: 'ZION Agenda'}, challenge: aleatorio(32),
-    pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}],
-    authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged'}, attestation: 'none', timeout: 60000}});
-  if (!cred?.rawId) throw new Error('sem credencial');
-  return b64e(new Uint8Array(cred.rawId));
-}
-async function bioVerificar(id) {
-  const challenge = aleatorio(32), credId = b64d(id);
-  const a = await navigator.credentials.get({publicKey: {challenge, allowCredentials: [{type: 'public-key', id: credId, transports: ['internal']}], userVerification: 'required', timeout: 60000}});
-  const cd = JSON.parse(dec.decode(a.response.clientDataJSON)), ad = new Uint8Array(a.response.authenticatorData);
-  if (ad.length < 37 || !a.rawId || !iguais(new Uint8Array(a.rawId), credId)) return false;
-  const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(location.hostname)));
-  return cd.type === 'webauthn.get' && cd.origin === location.origin && cd.crossOrigin !== true && cd.challenge === b64url(challenge) && iguais(ad.subarray(0, 32), rpHash) && (ad[32] & 0x05) === 0x05; // RP + UP + UV
+  biometria.disponivel().then(v => { SEGURANCA.bio = v; }).then(() => { if (typeof reRenderConfig === 'function') reRenderConfig(); });
 }
 
 /* ---- tela de bloqueio ---- */
@@ -396,8 +284,7 @@ async function segBioLock() {
   const erro = m => { const e = $('#lockErr'); if (e) e.textContent = m; };
   try {
     if (await bioVerificar(est.bio.id)) {
-      segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0;
-      try { segGravar({...(segLer() || est), falhas: 0, ate: 0}); } catch { /* ignora */ }
+      cofre.registrarAcerto(est);
       segLiberar(); return;
     }
     erro('A biometria não foi confirmada. Use o PIN.');
@@ -414,13 +301,6 @@ function segurancaAoAbrir() { // chamada no boot, antes do primeiro render: com 
   lerBiometria();
   if (segurancaAtiva()) segBloquear();
   setInterval(segChecar, 5000);
-}
-/* "Esqueci o PIN": não existe recuperação do PIN. Apaga TUDO deste aparelho (inclusive cópia automática e resgates: senão seriam uma porta dos fundos). */
-function apagarTudoPorEsquecimento() {
-  segMem.ativo = false; segMem.falhas = 0; segMem.ate = 0;
-  const ks = [];
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k.startsWith('zion-agenda.') || k === OLD_KEY)) ks.push(k); }
-  ks.forEach(k => localStorage.removeItem(k));
 }
 
 /* ---- campos e telas de configuração ---- */
@@ -2822,12 +2702,7 @@ function alternarSenha(btn) {
 }
 const segTrava = (f, on) => f.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = on; });
 const segStatus = t => { const s = $('#segStatus'); if (s) s.textContent = t; };
-async function gravarPinNovo(pin) {
-  const sal = aleatorio(16), hash = await derivarBits(pin, sal, SEG_PIN_ITER);
-  const ant = segLer(), base = ant && !ant.corrompido ? ant : segNovo();
-  try { segGravar({...base, pin: {iter: SEG_PIN_ITER, salt: b64e(sal), hash: b64e(hash)}, falhas: 0, ate: 0}); }
-  catch { throw new Error('Não foi possível guardar o PIN neste aparelho (falta de espaço?). O bloqueio NÃO foi ativado.'); }
-}
+const gravarPinNovo = pin => definirPin.executar(pin);
 const SEG_FORMS = {
   async 'seg-ciente'(f, fd) {
     if (fd.getAll('ciente').length < 3) throw falha('Marque as três caixas para confirmar que você entendeu.', 'ciente');
@@ -2861,8 +2736,7 @@ const SEG_FORMS = {
   },
   async 'seg-pin-desligar'(f, fd) {
     const r = await segConferirPin(String(fd.get('atual') || '')); if (!r.ok) throw falha(r.msg, 'atual');
-    const est = segLer() || segNovo();
-    try { segGravar({...est, pin: null, bio: null, falhas: 0, ate: 0}); } catch { throw new Error('Não foi possível gravar a alteração. O PIN continua ligado.'); }
+    desligarPin.executar();
     closeDlg(); location.hash = '#/config'; renderSafe(); toast('PIN desligado');
   },
   async 'onb-usuario'(f, fd) {
@@ -2895,9 +2769,7 @@ const SEG_FORMS = {
   },
   async 'seg-backup-ciente'(f, fd) {
     if (!fd.get('ciente')) throw falha('Marque a caixa para confirmar que você entendeu.', 'ciente');
-    const atual = segLer();
-    if (atual?.corrompido) throw new Error('A configuração do bloqueio está ilegível neste aparelho. Use "Esqueci o PIN".');
-    try { segGravar({...(atual || segNovo()), backupSenha: true}); } catch { throw new Error('Não foi possível gravar a alteração.'); }
+    backupSenha.ligar();
     closeDlg(); renderSafe(); toast('Backup com senha ligado');
   },
   async 'seg-exportar'(f, fd) {
@@ -2944,16 +2816,13 @@ dlg.addEventListener('close', () => { // fechar o diálogo de senha sem concluir
 });
 function segBioAlternar() {
   if (bioEmCurso) return;
-  const est = segLer(); if (!est?.pin || est.corrompido) return;
-  if (est.bio) { try { segGravar({...est, bio: null}); } catch { toast('Não foi possível gravar a alteração.'); return; } renderSafe(); toast('Biometria desligada'); return; }
+  const situacao = biometriaAlternar.estadoAtual(); if (situacao === 'sem-pin') return;
+  if (situacao === 'ligada') { if (!biometriaAlternar.desligar()) { toast('Não foi possível gravar a alteração.'); return; } renderSafe(); toast('Biometria desligada'); return; }
   bioEmCurso = true;
   (async () => {
     try {
-      const id = await bioCriar();
-      if (!(await bioVerificar(id))) throw new Error('não confirmada');
-      const atual = segLer();
-      if (!atual?.pin || atual.corrompido) { toast('O PIN não está mais ativo. Nada foi alterado.'); return; }
-      segGravar({...atual, bio: {id}}); renderSafe(); toast('Biometria ativada. O PIN continua valendo.');
+      if (await biometriaAlternar.ativar() === 'pin-inativo') { toast('O PIN não está mais ativo. Nada foi alterado.'); return; }
+      renderSafe(); toast('Biometria ativada. O PIN continua valendo.');
     } catch (er) { toast(er?.name === 'NotAllowedError' ? 'Biometria cancelada. Nada foi alterado.' : 'Não foi possível ativar a biometria neste aparelho. Continue usando o PIN.'); }
     finally { bioEmCurso = false; }
   })();
@@ -2962,7 +2831,7 @@ async function segBackupSenhaAlternar() {
   const est = segLer();
   if (est?.backupSenha) {
     if (!(await dlgConfirmar({titulo: 'Desligar backup com senha', mensagem: 'Desligar o backup com senha? Os próximos backups saem sem senha. Backups antigos com senha continuam pedindo a senha para abrir.', confirmar: 'Desligar', perigo: true}))) return;
-    try { segGravar({...est, backupSenha: false}); } catch { toast('Não foi possível gravar a alteração.'); return; }
+    if (!backupSenha.desligar()) { toast('Não foi possível gravar a alteração.'); return; }
     renderSafe(); toast('Backup com senha desligado'); return;
   }
   if (!SEGURANCA.disponivel) { toast('Este navegador não permite o backup com senha.'); return; }
@@ -3041,8 +2910,8 @@ export const PONTE = {
   b64e: [() => b64e],
   backupAutomatico: [() => backupAutomatico],
   baixar: [() => baixar, v => { baixar = v; }],
-  bioCriar: [() => bioCriar, v => { bioCriar = v; }],
-  bioVerificar: [() => bioVerificar, v => { bioVerificar = v; }],
+  bioCriar: [() => bioCriar],
+  bioVerificar: [() => bioVerificar],
   blocoBloqueioHTML: [() => blocoBloqueioHTML, v => { blocoBloqueioHTML = v; }],
   bloqueado: [() => bloqueado, v => { bloqueado = v; }],
   bloquear: [() => bloquear],
@@ -3059,7 +2928,7 @@ export const PONTE = {
   dayLabel: [() => dayLabel, v => { dayLabel = v; }],
   db: [() => estado.db, v => { estado.db = v; }],
   deferredPrompt: [() => deferredPrompt, v => { deferredPrompt = v; }],
-  derivarBits: [() => derivarBits, v => { derivarBits = v; }],
+  derivarBits: [() => derivarBits],
   dlg: [() => dlg],
   dlgAgendamento: [() => dlgAgendamento, v => { dlgAgendamento = v; }],
   dlgCliente: [() => dlgCliente, v => { dlgCliente = v; }],
@@ -3143,10 +3012,10 @@ export const PONTE = {
   segBioLock: [() => segBioLock, v => { segBioLock = v; }],
   segBloquear: [() => segBloquear, v => { segBloquear = v; }],
   segChecar: [() => segChecar, v => { segChecar = v; }],
-  segConferirPin: [() => segConferirPin, v => { segConferirPin = v; }],
+  segConferirPin: [() => segConferirPin],
   segEsperaMs: [() => segEsperaMs],
-  segGravar: [() => segGravar, v => { segGravar = v; }],
-  segLer: [() => segLer, v => { segLer = v; }],
+  segGravar: [() => segGravar],
+  segLer: [() => segLer],
   segLiberar: [() => segLiberar, v => { segLiberar = v; }],
   segMem: [() => segMem],
   segNovo: [() => segNovo],
@@ -3169,5 +3038,5 @@ export const PONTE = {
   validarBloqueio: [() => validarBloqueio],
   validarDb: [() => validarDb],
   validarDisponibilidade: [() => validarDisponibilidade],
-  validarEnvelope: [() => validarEnvelope, v => { validarEnvelope = v; }],
+  validarEnvelope: [() => validarEnvelope],
 };

@@ -10,6 +10,8 @@ Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da anál
 - **Etapa 1 (carregar como módulo):** o antigo `app.js` virou `src/legado/app-legado.js`, carregado por `src/program.js` como módulo; `src/compat/globais-legado.js` mantém os nomes globais que os testes e2e usam. `sw.js` passa a listar todos os arquivos de `src/` no SHELL. `tools/verifica-versao.mjs` confere a versão em `src/program.js` e que todo `src/**/*.js` está no SHELL; novos `tools/verifica-camadas.mjs` e `tools/lista-shell.mjs`; `package.json` (só `"type": "module"`).
 - **Abrir o `index.html` direto do disco (`file://`) deixa de funcionar** (limitação de módulos no navegador): use `python3 -m http.server`, como o README já pedia.
 - **Etapa 6 (comanda, fechamento, estorno, comissões e caixa):** regras migradas para `src/domain/comanda`, `src/domain/comissoes`, `src/domain/caixa` e `ClientesService.saldo/adicionarCredito`; o legado só chama os serviços.
+- **Etapa 7 (cadastros e configuração):** `ClientesService`, `EquipeService`, `ServicosService` e `ConfiguracaoService` em `src/domain`; o formulário só lê os campos e chama o serviço (inclui aniversário e celular da 0.11.0).
+- **Etapa 8 (segurança, para revisão do Pedro):** políticas de PIN e de senha do backup em `src/domain/seguranca`; cofre do bloqueio, WebCrypto, backup cifrado e WebAuthn em `src/infrastructure/seguranca`; casos de uso de PIN, biometria e "Esqueci o PIN" em `src/application/use-cases/seguranca`. Algoritmos, parâmetros e ordem das operações são os da 0.8.0; a tela de PIN e o primeiro acesso da 0.12.0 continuam no legado e usam esses casos de uso por atalhos.
 
 ## [0.12.1] — 2026-12-03
 

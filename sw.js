@@ -13,7 +13,8 @@ const SHELL = [
   './fonts/nunito-sans-latin.woff2',
   './src/application/estado/estado-da-aplicacao.js', './src/application/estado/unidade-de-trabalho.js',
   './src/application/eventos/event-bus.js', './src/application/eventos/evento-de-dominio.js', './src/application/eventos/nomes-eventos.js',
-  './src/application/ports/repositorio-estado.port.js',
+  './src/application/ports/biometria.port.js', './src/application/ports/cofre-bloqueio.port.js', './src/application/ports/cripto-pin.port.js', './src/application/ports/repositorio-estado.port.js',
+  './src/application/use-cases/seguranca/alternar-backup-senha.use-case.js', './src/application/use-cases/seguranca/biometria.use-cases.js', './src/application/use-cases/seguranca/conferir-pin.use-case.js', './src/application/use-cases/seguranca/definir-pin.use-case.js', './src/application/use-cases/seguranca/desligar-pin.use-case.js', './src/application/use-cases/seguranca/esqueci-pin.use-case.js',
   './src/compat/globais-legado.js',
   './src/domain/agenda/agenda.service.js', './src/domain/agenda/agendamento.js', './src/domain/agenda/disponibilidade.js', './src/domain/agenda/horario-funcionamento.js', './src/domain/agenda/politica-de-conflito.js',
   './src/domain/backup/lembrete-de-backup.js',
@@ -26,9 +27,11 @@ const SHELL = [
   './src/domain/configuracao/configuracao.service.js',
   './src/domain/equipe/equipe.service.js',
   './src/domain/estado/consulta-estado.js', './src/domain/estado/esquema-v5.js', './src/domain/estado/estado-inicial.js', './src/domain/estado/migracoes.js', './src/domain/estado/validador-estado.js', './src/domain/estado/validadores.js',
+  './src/domain/seguranca/parametros-cripto.js', './src/domain/seguranca/politica-pin.js', './src/domain/seguranca/politica-senha-backup.js',
   './src/domain/servicos/servicos.service.js',
   './src/infrastructure/navegador/contatos-celular.adapter.js', './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js',
   './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
+  './src/infrastructure/seguranca/backup-cifrado.js', './src/infrastructure/seguranca/cripto-pin.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js', './src/infrastructure/seguranca/webauthn-biometria.adapter.js', './src/infrastructure/seguranca/webcrypto.adapter.js',
   './src/legado/app-legado.js',
   './src/program.js'
 ];
