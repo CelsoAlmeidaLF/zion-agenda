@@ -27,10 +27,12 @@ const SHELL = [
   './src/domain/configuracao/configuracao.service.js',
   './src/domain/equipe/equipe.service.js',
   './src/domain/estado/consulta-estado.js', './src/domain/estado/esquema-v5.js', './src/domain/estado/estado-inicial.js', './src/domain/estado/migracoes.js', './src/domain/estado/validador-estado.js', './src/domain/estado/validadores.js',
+  './src/domain/importacao/celulas.js', './src/domain/importacao/importacao-planilha.service.js', './src/domain/importacao/limites-planilha.js', './src/domain/importacao/modelos-planilha.js',
   './src/domain/seguranca/parametros-cripto.js', './src/domain/seguranca/politica-pin.js', './src/domain/seguranca/politica-senha-backup.js',
   './src/domain/servicos/servicos.service.js',
   './src/infrastructure/navegador/contatos-celular.adapter.js', './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js',
   './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
+  './src/infrastructure/planilhas/csv.js', './src/infrastructure/planilhas/leitor-planilha.js', './src/infrastructure/planilhas/neutralizacao.js', './src/infrastructure/planilhas/xlsx.js', './src/infrastructure/planilhas/zip.js',
   './src/infrastructure/seguranca/backup-cifrado.js', './src/infrastructure/seguranca/cripto-pin.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js', './src/infrastructure/seguranca/webauthn-biometria.adapter.js', './src/infrastructure/seguranca/webcrypto.adapter.js',
   './src/legado/app-legado.js',
   './src/program.js'

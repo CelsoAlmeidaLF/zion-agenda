@@ -12,6 +12,7 @@ Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da anál
 - **Etapa 6 (comanda, fechamento, estorno, comissões e caixa):** regras migradas para `src/domain/comanda`, `src/domain/comissoes`, `src/domain/caixa` e `ClientesService.saldo/adicionarCredito`; o legado só chama os serviços.
 - **Etapa 7 (cadastros e configuração):** `ClientesService`, `EquipeService`, `ServicosService` e `ConfiguracaoService` em `src/domain`; o formulário só lê os campos e chama o serviço (inclui aniversário e celular da 0.11.0).
 - **Etapa 8 (segurança, para revisão do Pedro):** políticas de PIN e de senha do backup em `src/domain/seguranca`; cofre do bloqueio, WebCrypto, backup cifrado e WebAuthn em `src/infrastructure/seguranca`; casos de uso de PIN, biometria e "Esqueci o PIN" em `src/application/use-cases/seguranca`. Algoritmos, parâmetros e ordem das operações são os da 0.8.0; a tela de PIN e o primeiro acesso da 0.12.0 continuam no legado e usam esses casos de uso por atalhos.
+- **Etapa 9 (planilhas):** CSV, ZIP, XLSX e neutralização de fórmulas em `src/infrastructure/planilhas`; limites, modelos, células e `ImportacaoPlanilhaService` (planejar e aplicar) em `src/domain/importacao`. Mesmos limites anti zip-bomb.
 
 ## [0.12.1] — 2026-12-03
 
