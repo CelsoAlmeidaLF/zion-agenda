@@ -96,7 +96,7 @@ async def main():
           E.CACHE_ATUAL in ks and 'zion-agenda-v0.2.0' not in ks and 'studio-agenda-completo-v1.6.2' in ks and 'outro-app-v1' in ks and 'zion-agenda' in ks, ks)
         arqs = await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});return (await c.keys()).map(r=>new URL(r.url).pathname)}})()")
         T('M2b', f'cache v{E.VERSAO} tem o shell completo (todos os arquivos do SHELL do sw.js) e a ponte do cache e a nova (contem planejarEstorno)',
-          len(arqs) >= len(re.findall(r"'\./([^']*)'", (E.APP / 'sw.js').read_text(encoding='utf-8').split('const SHELL')[1].split('];')[0])) and await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./src/legado/app-legado.js');return (await r.text()).includes('planejarEstorno')}})()"), arqs)
+          len(arqs) >= len(re.findall(r"'\./([^']*)'", (E.APP / 'sw.js').read_text(encoding='utf-8').split('const SHELL')[1].split('];')[0])) and await p.js(f"(async()=>{{const c=await caches.open({json.dumps(E.CACHE_ATUAL)});const r=await c.match('./src/ui/controllers/eventos.js');return (await r.text()).includes('planejarEstorno')}})()"), arqs)
         raw_meio = await p.js("localStorage.getItem('zion-agenda.v1')")
         T('M3', 'a troca do SW nao grava nada nos dados (texto bruto identico, ainda esquema v2)', raw_meio == antes_raw, 'mudou')
         aberturas = 0

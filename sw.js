@@ -27,7 +27,7 @@ const SHELL = [
   './src/application/use-cases/importacao/importacao.use-cases.js',
   './src/application/use-cases/seguranca/alternar-backup-senha.use-case.js', './src/application/use-cases/seguranca/biometria.use-cases.js', './src/application/use-cases/seguranca/conferir-pin.use-case.js', './src/application/use-cases/seguranca/definir-minutos-bloqueio.use-case.js', './src/application/use-cases/seguranca/definir-pin.use-case.js', './src/application/use-cases/seguranca/desligar-pin.use-case.js', './src/application/use-cases/seguranca/esqueci-pin.use-case.js',
   './src/application/use-cases/servicos/servicos.use-cases.js',
-  './src/compat/globais-legado.js',
+  './src/compat/ponte-e2e.js',
   './src/domain/agenda/agenda.service.js', './src/domain/agenda/agendamento.js', './src/domain/agenda/disponibilidade.js', './src/domain/agenda/horario-funcionamento.js', './src/domain/agenda/politica-de-conflito.js',
   './src/domain/backup/lembrete-de-backup.js',
   './src/domain/caixa/caixa.service.js',
@@ -47,8 +47,13 @@ const SHELL = [
   './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/prefixo-armazenamento.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
   './src/infrastructure/planilhas/csv.js', './src/infrastructure/planilhas/leitor-planilha.js', './src/infrastructure/planilhas/neutralizacao.js', './src/infrastructure/planilhas/planilhas.adapter.js', './src/infrastructure/planilhas/xlsx.js', './src/infrastructure/planilhas/zip.js',
   './src/infrastructure/seguranca/backup-cifrado.js', './src/infrastructure/seguranca/cifra-backup.adapter.js', './src/infrastructure/seguranca/cripto-pin.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js', './src/infrastructure/seguranca/webauthn-biometria.adapter.js', './src/infrastructure/seguranca/webcrypto.adapter.js',
-  './src/legado/app-legado.js',
-  './src/program.js'
+  './src/program.js',
+  './src/ui/contexto.js',
+  './src/ui/controllers/backup.js', './src/ui/controllers/bloqueio.js', './src/ui/controllers/eventos.js', './src/ui/controllers/importacao.js', './src/ui/controllers/inicializacao.js', './src/ui/controllers/primeiro-acesso.js', './src/ui/controllers/pwa.js',
+  './src/ui/dialogs/agenda.js', './src/ui/dialogs/base.js', './src/ui/dialogs/cadastros.js', './src/ui/dialogs/estorno.js', './src/ui/dialogs/horario.js',
+  './src/ui/estado-da-tela.js',
+  './src/ui/shell/atalhos.js', './src/ui/shell/componentes.js', './src/ui/shell/formatadores.js', './src/ui/shell/icones.js', './src/ui/shell/roteador.js',
+  './src/ui/views/agenda.js', './src/ui/views/caixa.js', './src/ui/views/clientes.js', './src/ui/views/comanda.js', './src/ui/views/config.js', './src/ui/views/equipe.js', './src/ui/views/pin.js'
 ];
 
 self.addEventListener('install', (e) => {
