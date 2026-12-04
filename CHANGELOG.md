@@ -3,6 +3,15 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.16.1] — 2026-12-04
+
+### Corrigido (`fix`)
+- **Design System Tokens & Contraste AA:** adicionados tokens canônicos `--color-danger-text` (`#c0312f`, 5,6:1 AA em `.err`), `--color-brand-soft`, `--warn-bg/bd/fg`, `--paid-bg`, `--space-1..8` e `--touch-min: 44px` em `app.css` e sincronizado `design-tokens.md`.
+- **Responsividade multi-tela (Mobile pequeno, Tablet, Notebook e Monitor Grande):**
+  - Preservado alvo de toque mínimo `44×44 px` em `.ibtn` (inclusive em telas `<= 360 px`, modo paisagem e botão de valor inicial em Caixa) e em `.daybar .date`.
+  - Adicionado breakpoint intermediário `>= 1200 px` (`.wrap` `1120 px`) para monitores grandes `1200–1439 px`.
+  - Painel lateral direito de `420 px` (`>= 1440 px`) tornado contextual via `.app.sem-detail`: exibido somente em **Agenda** e **Comandas**, liberando largura total (`.wrap` `1180 px`) em Configurações, Equipe, Serviços, Clientes e Caixa.
+
 ## [0.16.0] — 2026-12-04
 
 ### Adicionado (`feat`)

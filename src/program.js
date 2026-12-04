@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.16.0';
+export const APP_VERSION = '0.16.1';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';

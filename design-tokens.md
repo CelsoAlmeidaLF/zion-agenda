@@ -31,7 +31,9 @@ Tokens escurecidos para passar 4,5:1 sobre branco: texto muted #646870, placehol
 | `--color-action` | `#1c6fd1` | Links, FAB, botões de ação, ícones de editar |
 | `--color-action-hover` | `#1558a8` | Hover/pressed de link e botão de ação |
 | `--color-action-shadow` | `rgba(28,111,209,.6)` | Sombra colorida do FAB |
-| `--color-danger` | `#d63b3b` | Encerrar sessão, ações destrutivas |
+| `--color-danger` | `#d63b3b` | Encerrar sessão, ações destrutivas, borda de erro |
+| `--color-danger-text` | `#c0312f` | Texto de erro sobre `#ffffff`/`#fafafa` (contraste 5,6:1 WCAG AA) |
+| `--color-brand-soft` | `#fdf2f6` | Fundo suave de item selecionado no combo box |
 
 ### 2.2 Neutros (texto)
 
@@ -237,10 +239,11 @@ Traço (`stroke`) de **2–2.4 px**, `stroke-linecap: round`, `stroke-linejoin: 
 
 | Token | Faixa | Layout |
 |---|---|---|
-| `--bp-mobile` | 0–599px | 1 coluna; app bar + drawer; 3 profissionais por vez na agenda (rolagem horizontal) |
-| `--bp-tablet` | 600–1023px | Trilho lateral de ícones (72px); agenda com até 5 colunas |
-| `--bp-notebook` | 1024–1439px | Menu lateral fixo (240px) com rótulos; todas as colunas |
-| `--bp-wide` | ≥1440px | Menu lateral + conteúdo + painel de detalhe à direita (400px); conteúdo máx. 1680px |
+| `--bp-mobile` | 0–599px | 1 coluna; app bar + drawer; 2–3 profissionais na agenda; alvos de toque sempre `>= 44px` |
+| `--bp-tablet` | 600–1023px | Trilho lateral de ícones (`76px`); `form-grid.two` em 2 colunas; agenda rolável |
+| `--bp-notebook` | 1024–1199px | Menu lateral fixo (`248px`) com rótulos; `wrap` `960px`; todas as colunas |
+| `--bp-large` | 1200–1439px | Menu lateral fixo (`248px`); `wrap` expandido para `1120px` |
+| `--bp-wide` | ≥1440px | Menu lateral (`260px`) + conteúdo (`wrap` `1180px`) + painel de detalhe contextual (`420px`) apenas em Agenda/Comandas |
 
 ---
 
