@@ -130,7 +130,9 @@ async def main():
     r = await importa({'v':1,'agendamentos':[]}); T('Z07b','backup parcial ({v:1,agendamentos:[]}) deve ser recusado', 'recusado' in r['toast'].lower() or 'inválido' in r['toast'].lower(), r)
     # recuperacao: o que ficou persistido
     ls = await p.js("localStorage.getItem('zion-agenda.v1').slice(0,80)")
-    await p.cmd('Page.reload'); await asyncio.sleep(3)
+    await p.cmd('Page.reload')
+    try: await p.esperar("typeof db!=='undefined' && Array.isArray(db.profissionais) && document.querySelector('#view').innerHTML.length>10", 20)  # espera de estado (nao de tempo): o boot carrega ~140 modulos
+    except Exception: pass  # se nao abrir, a asserção abaixo registra a falha
     st = await p.js("(()=>{try{return {v:document.querySelector('#view').innerHTML.length, dbp:typeof db, prof:Array.isArray(db&&db.profissionais)}}catch(e){return 'erro '+e.message}})()")
     T('Z07c','apos backup parcial o app ainda abre depois de F5', isinstance(st,dict) and st.get('prof') is True, st)
     # restaura base boa via localStorage p/ proximos testes
