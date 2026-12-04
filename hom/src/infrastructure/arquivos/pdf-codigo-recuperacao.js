@@ -1,7 +1,9 @@
 /**
  * Gerador PDF 1.4 puro (100% offline, zero dependências) para o comprovante do Código de Recuperação do PIN.
- * Inclui as 8 palavras numeradas + o hash criptográfico SHA-256 da chave canônica + fingerprint + avisos de segurança.
+ * Inclui as 8 palavras numeradas + QR Code vetorial + o hash criptográfico SHA-256 da chave canônica + fingerprint + avisos.
  */
+import { CodigoDeRecuperacao } from '../../domain/seguranca/codigo-recuperacao.js';
+import { gerarMatrizQr } from './qrcode-matriz.js';
 
 const PDF_W = 595; // A4 largura em pontos
 const PDF_H = 842; // A4 altura em pontos
@@ -92,18 +94,42 @@ export function gerarPdfCodigoRecuperacao({ estabelecimento = 'ZION Agenda', usu
     texto('F4', 14, bx + 42, by + 10, palavras[i], '0.08 0.09 0.11');
   }
 
-  // Cartão 2: Hash SHA-256 da chave
-  const card2Y = PDF_H - 538;
-  retangulo(44, card2Y, PDF_W - 88, 146, '0.96 0.97 0.99', '0.68 0.74 0.84', 1.2);
-  texto('F2', 13, 62, card2Y + 118, '2. HASH CRIPTOGRAFICO DA CHAVE (SHA-256)', '0.08 0.09 0.11');
-  texto('F1', 9.5, 62, card2Y + 100, `Identificador curto (Fingerprint): ${fp}`, '0.22 0.28 0.38');
-  retangulo(62, card2Y + 34, PDF_W - 124, 56, '1 1 1', '0.78 0.82 0.88', 1);
-  texto('F4', 10.5, 76, card2Y + 68, hLinha1, '0.08 0.09 0.11');
-  texto('F4', 10.5, 76, card2Y + 48, hLinha2, '0.08 0.09 0.11');
-  texto('F1', 8.5, 62, card2Y + 16, 'SHA-256 calculado sobre as 8 palavras canonicas (minusculas, separadas por 1 espaco).', '0.35 0.38 0.42');
+  // Cartão 2: Hash SHA-256 da chave + QR Code vetorial escaneável
+  const card2Y = PDF_H - 556;
+  retangulo(44, card2Y, PDF_W - 88, 168, '0.96 0.97 0.99', '0.68 0.74 0.84', 1.2);
+  texto('F2', 13, 62, card2Y + 142, '2. HASH SHA-256 E QR CODE DE RECUPERACAO', '0.08 0.09 0.11');
+  texto('F1', 9.5, 62, card2Y + 122, `Identificador curto (Fingerprint): ${fp}`, '0.22 0.28 0.38');
+  retangulo(62, card2Y + 46, 336, 64, '1 1 1', '0.78 0.82 0.88', 1);
+  texto('F4', 9.5, 72, card2Y + 84, hLinha1, '0.08 0.09 0.11');
+  texto('F4', 9.5, 72, card2Y + 62, hLinha2, '0.08 0.09 0.11');
+  texto('F1', 8.3, 62, card2Y + 26, 'Voce pode recuperar o acesso pelas 8 palavras, pelo Hash SHA-256, pelo QR Code', '0.35 0.38 0.42');
+  texto('F1', 8.3, 62, card2Y + 13, 'ao lado ou importando diretamente este arquivo PDF na tela de recuperacao.', '0.35 0.38 0.42');
+
+  // QR Code vetorial à direita dentro do Cartão 2
+  const qrMat = gerarMatrizQr(CodigoDeRecuperacao.payloadQr(palavras));
+  const qrN = qrMat.length;
+  const qrBoxSize = 118;
+  const qrX = PDF_W - 62 - qrBoxSize;
+  const qrY = card2Y + 34;
+  retangulo(qrX, qrY, qrBoxSize, qrBoxSize, '1 1 1', '0.78 0.82 0.88', 1);
+  const padQr = 8;
+  const cell = (qrBoxSize - padQr * 2) / qrN;
+  const qrOps = ['q 0.07 0.08 0.10 rg'];
+  for (let r = 0; r < qrN; r++) {
+    for (let c = 0; c < qrN; c++) {
+      if (qrMat[r][c]) {
+        const rx = (qrX + padQr + c * cell).toFixed(2);
+        const ry = (qrY + qrBoxSize - padQr - (r + 1) * cell).toFixed(2);
+        const rw = (cell + 0.08).toFixed(2);
+        qrOps.push(`${rx} ${ry} ${rw} ${rw} re f`);
+      }
+    }
+  }
+  qrOps.push('Q');
+  ops.push(qrOps.join(' '));
 
   // Cartão 3: Avisos de segurança
-  const card3Y = PDF_H - 728;
+  const card3Y = PDF_H - 742;
   retangulo(44, card3Y, PDF_W - 88, 166, '1 0.984 0.918', '0.788 0.635 0.153', 1.2);
   texto('F2', 12, 62, card3Y + 138, '3. AVISOS IMPORTANTES DE SEGURANCA', '0.24 0.19 0');
   const avisos = [

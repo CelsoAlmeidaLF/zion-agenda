@@ -1,14 +1,15 @@
 // Módulo de interface (SPEC-001, etapa 11): views/clientes. Veja docs/arquitetura sobre o contexto da UI.
 import {Telefone} from '../../domain/compartilhado/telefone.js';
-import {ICON, STATUS, VIEWS, acoesFech, avatar, brl, byId, dayText, dlgCliente, esc, estado, formaNome, hhmm, initials, pill, registrar, saldoCliente, setBar, today} from '../contexto.js';
+import {ICON, STATUS, VIEWS, acoesFech, avatar, brl, byId, dayText, dlgCliente, esc, estado, formaNome, hhmm, initials, pill, registrar, saldoCliente, setBar, tela, today} from '../contexto.js';
 
 /* ---------- VIEW: Clientes ---------- */
 VIEWS.clientes = ({q}) => {
   setBar({title: 'Clientes', actions: `<button class="btn ghost" style="min-height:40px;padding:0 12px" data-act="imp-contatos-menu" aria-label="Importar contatos">${ICON.up} Importar</button>`});
   if (q.novo) setTimeout(() => { history.replaceState(null, '', '#/clientes'); dlgCliente(); });
+  const termo = tela.cliBusca || '';
   return `<div class="wrap stack">
-    <label class="search">${ICON.search}<span class="sr">Buscar cliente</span><input type="search" id="cliBusca" placeholder="Buscar por nome ou telefone" data-act-input="busca-cli" autocomplete="off"></label>
-    <div id="cliLista">${listaClientes('')}</div></div>
+    <label class="search">${ICON.search}<span class="sr">Buscar cliente</span><input type="search" id="cliBusca" placeholder="Buscar por nome ou telefone" value="${esc(termo)}" data-act-input="busca-cli" autocomplete="off"></label>
+    <div id="cliLista">${listaClientes(termo)}</div></div>
   <button class="fab" data-act="new-cli" aria-label="Novo cliente">${ICON.plus}</button>`;
 };
 function listaClientes(term) {

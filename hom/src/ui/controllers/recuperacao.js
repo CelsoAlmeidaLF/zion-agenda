@@ -1,10 +1,18 @@
-// Módulo de interface (SPEC-002): controllers/recuperacao. Recuperação do PIN por código de 8 palavras e por biometria assinada.
+// Módulo de interface (SPEC-002): controllers/recuperacao. Recuperação do PIN por 8 palavras, Hash SHA-256, QR Code, PDF gerado e biometria assinada.
 // Tudo que mostra ou digita segredo vive no overlay #recScr, SEM rota (nada de segredo em location.hash) e é apagado ao bloquear (ZA-SEC-01).
 import {CodigoDeRecuperacao} from '../../domain/seguranca/codigo-recuperacao.js';
 import {$, ICON, SEG_FORMS, SEGURANCA, baixar, closeDlg, dlg, esc, estado, falha, openDlg, pinCamposHTML, recuperacao, registrar, renderAlertas, renderSafe, segConferirPin, segLiberar, sessao, toast, today, validarPinNovo} from '../contexto.js';
 
 /** Estado do fluxo em andamento. Só na memória; vira null ao concluir, cancelar, bloquear ou sair do app. */
 let fluxo = null;
+let pararCamAtiva = null;
+
+function encerrarCamera() {
+  if (typeof pararCamAtiva === 'function') {
+    try { pararCamAtiva(); } catch {}
+    pararCamAtiva = null;
+  }
+}
 
 function cartao(html, rotuloFoco) {
   let el = $('#recScr');
@@ -19,8 +27,9 @@ function cartao(html, rotuloFoco) {
 }
 const cabeca = (icone, titulo, sub = '') => `<span class="lock-ic">${icone}</span><h1 id="recTit">${esc(titulo)}</h1>${sub ? `<p class="muted" style="margin:0">${sub}</p>` : ''}`;
 
-/** Apaga as telas, o ticket e tudo o que estava na memória (inclusive o código). Chamado ao bloquear, ao sair do app e ao concluir. */
+/** Apaga as telas, o ticket e tudo o que estava na memória (inclusive o código e a câmera). Chamado ao bloquear, ao sair do app e ao concluir. */
 function recLimpar() {
+  encerrarCamera();
   fluxo = null; recuperacao.emissor.invalidar();
   const el = $('#recScr'); if (!el) return;
   el.remove();
@@ -35,7 +44,7 @@ function recAbrirEsqueci() {
   const bio = recuperacao.porBio.disponivel() && SEGURANCA.bio !== false;
   openDlg('Esqueci o PIN', `<div class="form-grid"><p style="margin:0">Escolha como voltar a usar o app neste celular. Os dados só são apagados na última opção.</p>
     <div class="rec-saida"><button type="button" class="btn primary block" data-act="rec-codigo-abrir"${est.temCodigo ? '' : ' disabled'}>${ICON.shield} Usar meu código de recuperação</button>
-      ${est.temCodigo ? '<span class="hint">Recomendado. Você precisa do papel com as 8 palavras.</span>' : '<span class="hint">Você ainda não gerou um código neste celular.</span>'}</div>
+      ${est.temCodigo ? '<span class="hint">Aceita as 8 palavras, o Hash SHA-256, o QR Code ou o PDF gerado.</span>' : '<span class="hint">Você ainda não gerou um código neste celular.</span>'}</div>
     ${bio ? `<div class="rec-saida"><button type="button" class="btn ghost block" data-act="rec-bio-usar">${ICON.fingerprint} Usar a biometria do celular</button>
       <span class="hint">Qualquer digital cadastrada neste celular poderá criar um PIN novo. Se outras pessoas têm digital aqui, use o código.</span></div>` : ''}
     <section class="rec-ultimo"><h3 style="margin:8px 0 0">Último recurso: apagar tudo e importar o backup</h3>
@@ -47,10 +56,21 @@ function recAbrirEsqueci() {
 }
 
 function telaCodigoEntrada() {
-  cartao(`${cabeca(ICON.shield, 'Código de recuperação', 'Digite as 8 palavras do seu papel, na ordem.')}
+  encerrarCamera();
+  const temCam = !!recuperacao.leitor?.suportaCameraQr?.();
+  cartao(`${cabeca(ICON.shield, 'Recuperar acesso', 'Informe as 8 palavras ou o Hash SHA-256, leia o QR Code ou importe o PDF gerado.')}
     <form data-form="rec-codigo" novalidate class="stack" style="text-align:left">
-      <div class="field"><label for="recCodigo">As 8 palavras</label><textarea id="recCodigo" name="codigo" rows="3" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></textarea>
-        <span class="hint">Separe por espaço. Pode digitar só as 4 primeiras letras de cada palavra.</span></div>
+      <div class="field"><label for="recCodigo">8 palavras ou Hash SHA-256</label><textarea id="recCodigo" name="codigo" rows="3" placeholder="Digite as 8 palavras na ordem ou cole o Hash SHA-256 (64 caracteres)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></textarea>
+        <span class="hint">Nas 8 palavras, pode digitar só as 4 primeiras letras de cada uma. No Hash, espaços e quebras são ignorados.</span></div>
+      <div class="rec-import-bar">
+        <button type="button" class="btn ghost" data-act="rec-pdf-abrir">${ICON.file} Importar PDF gerado</button>
+        <button type="button" class="btn ghost" data-act="rec-qr-arquivo">${ICON.qr} Ler QR Code (arquivo)</button>
+        ${temCam ? `<button type="button" class="btn ghost" data-act="rec-qr-cam">${ICON.qr} Escanear QR na câmera</button>` : ''}
+      </div>
+      <div id="recCamBox" class="rec-cam-box" hidden>
+        <video id="recCamVid" playsinline muted></video>
+        <button type="button" class="btn ghost block" data-act="rec-qr-parar">Fechar câmera</button>
+      </div>
       <p class="err" role="alert"></p>
       <div class="pin-screen-actions"><button type="button" class="btn ghost" data-act="rec-cancelar">Cancelar</button><button class="btn primary" type="submit">Continuar</button></div></form>`);
 }
@@ -66,12 +86,31 @@ function telaPinNovo() {
 function telaCodigoMostrar() {
   const f = fluxo;
   const aviso = f.tipo === 'recuperacao' ? '<p class="aviso" style="margin:0">O código anterior <b>deixou de valer</b>. Anote este agora.</p>' : '';
-  cartao(`${cabeca(ICON.shield, 'Seu código de recuperação', 'Anote as 8 palavras no papel, nesta ordem, e guarde longe do celular.')}
+  const qrSvg = typeof recuperacao.svgQrDe === 'function' ? recuperacao.svgQrDe(f.palavras) : '';
+  cartao(`${cabeca(ICON.shield, 'Seu código de recuperação', 'Guarde fora do celular: você recupera pelas 8 palavras, Hash SHA-256, QR Code ou PDF.')}
     ${aviso}<ol class="rec-palavras" aria-label="Código de recuperação">${f.palavras.map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-    <button type="button" class="btn ghost block" data-act="rec-pdf">${ICON.down} Baixar PDF (chaves + hash SHA-256)</button>
-    <p class="hint" style="margin:0">Quem tiver este papel ou PDF pode trocar o seu PIN: trate como uma chave. Imprima e apague o arquivo do celular. Ninguém, nem a Systekna, consegue mostrar o código de novo.</p>
-    <div class="pin-screen-actions"><button type="button" class="btn ghost" data-act="rec-cancelar">Cancelar</button>${f.podeAdiar ? '<button type="button" class="btn ghost" data-act="rec-depois">Fazer depois</button>' : ''}<button type="button" class="btn primary" data-act="rec-conferir">Anotei, conferir</button></div>
+    <div class="rec-meios-box">
+      <div class="rec-qr-frame" id="recQrBox">${qrSvg}</div>
+      <div class="rec-hash-meta">
+        <span class="rec-hash-lbl">Hash SHA-256 das 8 palavras</span>
+        <p class="rec-hash-val" id="recHashVal">Calculando hash...</p>
+      </div>
+    </div>
+    <div class="rec-downloads">
+      <button type="button" class="btn ghost block" data-act="rec-pdf">${ICON.down} Baixar PDF completo</button>
+      <button type="button" class="btn ghost block" data-act="rec-qr">${ICON.qr} Baixar QR Code (.svg)</button>
+    </div>
+    <p class="hint" style="margin:0">Quem tiver estas 8 palavras, o Hash, o QR Code ou o PDF pode trocar o seu PIN: trate como uma chave. Imprima e apague o arquivo do celular. Ninguém, nem a Systekna, consegue mostrar o código de novo.</p>
+    <div class="pin-screen-actions"><button type="button" class="btn ghost" data-act="rec-cancelar">Cancelar</button>${f.podeAdiar ? '<button type="button" class="btn ghost" data-act="rec-depois">Fazer depois</button>' : ''}<button class="btn primary" data-act="rec-conferir">Anotei, conferir</button></div>
     ${f.podeAdiar ? '<p class="hint" style="margin:0">Sem o código, se você esquecer o PIN será preciso apagar os dados do celular e importar um backup.</p>' : ''}`, 'button.primary');
+  if (typeof recuperacao.hashDe === 'function') {
+    const palavrasRef = f.palavras;
+    recuperacao.hashDe(palavrasRef).then(h => {
+      if (fluxo?.palavras !== palavrasRef) return;
+      const el = $('#recHashVal');
+      if (el) el.textContent = h;
+    }).catch(() => {});
+  }
 }
 
 function telaConferencia(erro = '') {
@@ -87,7 +126,7 @@ function telaConferencia(erro = '') {
 function telaPinAtual(titulo, sub, {podeAdiar, exigeCodigo}) {
   cartao(`${cabeca(ICON.shield, titulo, sub)}
     <form data-form="rec-migrar" novalidate class="stack" style="text-align:left">${pinCamposHTML({campos: [{id: 'recPinAtual', name: 'atual', rotulo: 'PIN atual'}]})}
-      ${exigeCodigo ? `<div class="field"><label for="recCodAtual">Código de recuperação atual (8 palavras)</label><textarea id="recCodAtual" name="codigoAtual" rows="2" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></textarea>
+      ${exigeCodigo ? `<div class="field"><label for="recCodAtual">Chave de recuperação atual (8 palavras ou Hash SHA-256)</label><textarea id="recCodAtual" name="codigoAtual" rows="2" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></textarea>
         <span class="hint">A última recuperação foi por biometria. Para trocar o código, é preciso o código atual.</span></div>` : ''}
       <p class="err" role="alert"></p>
       <div class="pin-screen-actions">${podeAdiar ? '<button type="button" class="btn ghost" data-act="rec-adiar">Lembrar depois</button>' : '<button type="button" class="btn ghost" data-act="rec-cancelar">Cancelar</button>'}<button class="btn primary" type="submit">Gerar o código</button></div></form>`, '#recPinAtual');
@@ -210,7 +249,56 @@ const Acoes = {
     const usr = estado.db?.config?.usuario || '';
     const {bytes} = await recuperacao.gerarPdf({palavras: fluxo.palavras, estabelecimento: est, usuario: usr, emitidoEm: new Date()});
     baixar(bytes, `zion-agenda-codigo-recuperacao-${today()}.pdf`, 'application/pdf');
-    toast('PDF com as chaves e o hash SHA-256 baixado.');
+    toast('PDF com 8 palavras, Hash SHA-256 e QR Code baixado.');
+  },
+  'rec-qr'() {
+    if (!fluxo?.palavras || typeof recuperacao.svgQrDe !== 'function') return;
+    const svg = recuperacao.svgQrDe(fluxo.palavras, {incluirMetadado: true});
+    baixar(svg, `zion-agenda-qrcode-recuperacao-${today()}.svg`, 'image/svg+xml;charset=utf-8');
+    toast('QR Code de recuperação baixado.');
+  },
+  'rec-pdf-abrir'() {
+    if (!emRecuperacao()) return;
+    const inp = $('#recFileIn');
+    if (!inp) return;
+    inp.accept = '.pdf,application/pdf';
+    inp.value = '';
+    inp.click();
+  },
+  'rec-qr-arquivo'() {
+    if (!emRecuperacao()) return;
+    const inp = $('#recFileIn');
+    if (!inp) return;
+    inp.accept = '.svg,image/svg+xml,image/*';
+    inp.value = '';
+    inp.click();
+  },
+  async 'rec-qr-cam'() {
+    if (!emRecuperacao() || !recuperacao.leitor?.suportaCameraQr?.()) return;
+    encerrarCamera();
+    const box = $('#recCamBox'), vid = $('#recCamVid'), err = $('#recScr .err');
+    if (!box || !vid) return;
+    if (err) err.textContent = '';
+    box.hidden = false;
+    try {
+      pararCamAtiva = await recuperacao.leitor.iniciarCameraQr(vid, valor => {
+        pararCamAtiva = null;
+        box.hidden = true;
+        const campo = $('#recCodigo');
+        if (campo) {
+          campo.value = valor;
+          campo.form?.requestSubmit();
+        }
+      });
+    } catch (er) {
+      box.hidden = true;
+      if (err) err.textContent = er?.message || 'Não foi possível acessar a câmera.';
+    }
+  },
+  'rec-qr-parar'() {
+    encerrarCamera();
+    const box = $('#recCamBox');
+    if (box) box.hidden = true;
   },
   'rec-conferir'() { if (fluxo?.palavras) telaConferencia(); },
   async 'rec-depois'() { // "Fazer depois": só na criação do PIN (sem código); na migração é "Lembrar depois" (rec-adiar)
@@ -242,6 +330,30 @@ function recFaixaHTML() {
 
 // Formulários: os da recuperação em curso podem rodar com o app trancado (bloqueio.js decide); o ticket e o fluxo são conferidos em cada passo.
 Object.assign(SEG_FORMS, Forms);
+
+// Leitura de arquivo PDF ou QR Code na tela de recuperação
+document.addEventListener('change', async e => {
+  if (e.target?.id !== 'recFileIn') return;
+  const arq = e.target.files?.[0];
+  e.target.value = '';
+  if (!arq || !emRecuperacao() || !recuperacao.leitor) return;
+  const err = $('#recScr .err');
+  if (err) err.textContent = '';
+  try {
+    const r = await recuperacao.leitor.lerArquivo(arq);
+    if (!r.ok) {
+      if (err) err.textContent = r.msg;
+      return;
+    }
+    const campo = $('#recCodigo');
+    if (campo) {
+      campo.value = r.entrada;
+      campo.form?.requestSubmit();
+    }
+  } catch (er) {
+    if (err) err.textContent = er?.message || 'Não foi possível ler o arquivo selecionado.';
+  }
+});
 
 // Visibilidade (ZA-SEC-01): ao sair do app o código some da tela e da memória; nada foi gravado, é só recomeçar.
 document.addEventListener('visibilitychange', () => { if (document.hidden && fluxo) { recLimpar(); } });

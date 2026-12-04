@@ -1,6 +1,6 @@
 // Módulo de interface (SPEC-001, etapa 11): controllers/eventos. Veja docs/arquitetura sobre o contexto da UI.
 import {DataISO} from '../../domain/compartilhado/data-iso.js';
-import {$, SEG_FORMS, recAgir, STATUS, abrirImportarPlanilha, abrirImportarVCard, act, addCreditoCliente, agenda, agendamentosNoBloqueio, alternarSenha, apagarTudoDoAparelho, ativarServico, baixarModeloCsv, baixarModeloExcel, brl, byId, caixa, cleanDate, clientes, closeDlg, comecarVazio, configuracao, confirmarImportacaoPlanilha, criarAgendamento, dlg, dlgAgendamento, dlgApagarTudo, dlgBloqueio, dlgCliente, dlgConfig, dlgConfirmar, dlgEditarAgendamento, dlgErr, dlgEsqueciPin, dlgEstorno, dlgHorario, dlgInativar, dlgLicencaFonte, dlgMenuImportarClientes, dlgMov, dlgNovidades, dlgPagarComissao, dlgPeriodoComissao, dlgProf, dlgRegra, dlgServ, dlgStatus, dlgTrocarPin, dlgValor, editarAgendamento, entregarBackup, equipe, esc, escolherForma, estCalc, estComAvisos, estPasso, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, fecharPrimeiroAcesso, foraDoHorario, fromC, hex, hhmm, hourPx, hzRender, importarContatosDoCelular, inativarProfissional, instalarApp, isDate, isMobile, lembreteNome, limparAviso, listaAgs, listaClientes, maskTel, minutosNome, moedaCampo, mostrarAviso, mostrarPrimeiroAcesso, mudarStatus, nomeDe, nowMin, opcoesBloqueio, openComanda, optionsHoras, optionsServ, pagarComissoes, parseMoney, parsePct, passoGrade, pcCalc, pedirPersistencia, planejarEstorno, profServContar, profServFiltrar, profServToggle, reativarProfissional, recalcFech, receberPendente, registrar, removerBloqueio, removerRegraComissao, render, renderAlertas, renderDetail, renderSafe, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarPeriodoComissao, salvarRegraComissao, salvarServico, segBackupSenhaAlternar, segBioAlternar, segBioLock, segBloquear, segGravar, segLer, segurancaConfigurar, segurancaDesativar, servProfContar, servProfFiltrar, servProfToggle, sessao, tela, toMin, toast, today, tx, validarBloqueio} from '../contexto.js';
+import {$, SEG_FORMS, recAgir, STATUS, abrirImportarPlanilha, abrirImportarVCard, act, addCreditoCliente, agenda, agendamentosNoBloqueio, alternarSenha, apagarTudoDoAparelho, ativarServico, baixarModeloCsv, baixarModeloExcel, brl, byId, caixa, cleanDate, clientes, closeDlg, comecarVazio, configuracao, confirmarImportacaoPlanilha, criarAgendamento, dlg, dlgAgendamento, dlgApagarTudo, dlgBloqueio, dlgCliente, dlgConfig, dlgConfirmar, dlgEditarAgendamento, dlgErr, dlgEsqueciPin, dlgEstorno, dlgHorario, dlgInativar, dlgLicencaFonte, dlgMenuImportarClientes, dlgMov, dlgNovidades, dlgPagarComissao, dlgPeriodoComissao, dlgProf, dlgRegra, dlgServ, dlgStatus, dlgTrocarPin, dlgValor, editarAgendamento, entregarBackup, equipe, esc, escolherForma, estCalc, estComAvisos, estPasso, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, fecharPrimeiroAcesso, foraDoHorario, fromC, hex, hhmm, hourPx, hzRender, importarContatosDoCelular, inativarProfissional, instalarApp, isDate, isMobile, lembreteNome, limparAviso, listaAgs, listaClientes, maskTel, minutosNome, moedaCampo, mostrarAviso, mostrarPrimeiroAcesso, mudarStatus, nomeDe, nowMin, opcoesBloqueio, openComanda, optionsHoras, optionsServ, pagarComissoes, parseMoney, parsePct, passoGrade, pcCalc, pedirPersistencia, planejarEstorno, profServContar, profServFiltrar, profServToggle, reativarProfissional, recalcFech, receberPendente, registrar, removerBloqueio, removerRegraComissao, render, renderAlertas, renderDetail, renderSafe, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarPeriodoComissao, salvarRegraComissao, salvarServico, segBackupSenhaAlternar, segBioAlternar, segBioLock, segBloquear, segGravar, segLer, segurancaConfigurar, segurancaDesativar, servProfContar, servProfFiltrar, servProfToggle, sessao, sessaoUi, tela, toMin, toast, today, tx, validarBloqueio} from '../contexto.js';
 
 /* ---------- Eventos (delegação) ---------- */
 function act__impl(fn) { try { tx(fn); render(); return true; } catch (e) { toast(e.message); dlgErr(e.message); return false; } }
@@ -29,9 +29,9 @@ document.addEventListener('click', async e => {
     case 'menu': openMenu(); break;
     case 'close-menu': closeMenu(); break;
     case 'close-dlg': closeDlg(); break;
-    case 'close-detail': tela.detailSel = null; renderDetail(); break;
+    case 'close-detail': tela.detailSel = null; sessaoUi?.gravar({detailSel: null}); renderDetail(); break;
     case 'day': goDay(ds.d); break;
-    case 'toggle-prof': tela.filtroProfs.has(ds.id) ? tela.filtroProfs.delete(ds.id) : tela.filtroProfs.add(ds.id); render(); break;
+    case 'toggle-prof': tela.filtroProfs.has(ds.id) ? tela.filtroProfs.delete(ds.id) : tela.filtroProfs.add(ds.id); sessaoUi?.gravar({filtroProfs: [...tela.filtroProfs]}); render(); break;
     case 'open-comanda': e.stopPropagation(); openComanda(ds.c, ds.d); break;
     case 'open-comanda-route': location.hash = `#/comanda/${ds.c}/${ds.d}`; break;
     case 'slot': {
@@ -65,7 +65,7 @@ document.addEventListener('click', async e => {
       try { const f = tx(() => fechar({clienteId: ds.c, data: ds.d, desconto: desc, pagarAgora: false})); toast(`Fechamento nº ${f.numero} pendente`); location.hash = `#/cliente/${ds.c}?tab=fechamentos`; } catch (er) { $('#fErr').textContent = er.message; }
       break;
     }
-    case 'caixa-filtro': tela.caixaFiltro = ds.k; render(); break;
+    case 'caixa-filtro': tela.caixaFiltro = ds.k; sessaoUi?.gravar({caixaFiltro: tela.caixaFiltro}); render(); break;
     case 'edit-inicial': dlgValor('Valor inicial do caixa', 'Valor em caixa na abertura (R$)', 'inicial', `data-d="${esc(ds.d)}"`, false, String(estado.db.caixaInicial[ds.d] || '').replace('.', ',')); break;
     case 'new-mov': dlgMov(ds.d); break;
     case 'new-cli': dlgCliente(); break;
@@ -132,7 +132,7 @@ document.addEventListener('click', async e => {
     case 'seguranca-backup-senha': segBackupSenhaAlternar(); break;
     case 'seg-bio-lock': segBioLock(); break;
     case 'seg-esqueci': dlgEsqueciPin(); break;
-    case 'rec-codigo-abrir': case 'rec-bio-usar': case 'rec-cancelar': case 'rec-adiar': case 'rec-rever': case 'rec-pdf': case 'rec-conferir': case 'rec-depois': case 'rec-gerar': case 'rec-bio-config': case 'rec-vista': recAgir(a); break;
+    case 'rec-codigo-abrir': case 'rec-bio-usar': case 'rec-cancelar': case 'rec-adiar': case 'rec-rever': case 'rec-pdf': case 'rec-qr': case 'rec-pdf-abrir': case 'rec-qr-arquivo': case 'rec-qr-cam': case 'rec-qr-parar': case 'rec-conferir': case 'rec-depois': case 'rec-gerar': case 'rec-bio-config': case 'rec-vista': recAgir(a); break;
     case 'onb-voltar': mostrarPrimeiroAcesso(1); break;
     case 'onb-pular': fecharPrimeiroAcesso(true); toast('Você pode configurar o PIN depois em Configurações'); break;
     case 'ver-senha': alternarSenha(el); break;
@@ -169,7 +169,7 @@ document.addEventListener('input', e => {
   if (a === 'est-mot') dlg.querySelector('#eMotCont').textContent = e.target.value.length;
   if (a === 'mask-tel') e.target.value = maskTel(e.target.value);
   if (a === 'mask-aniv') e.target.value = DataISO.mascararAniversario(e.target.value);
-  if (a === 'busca-cli') $('#cliLista').innerHTML = listaClientes(e.target.value);
+  if (a === 'busca-cli') { tela.cliBusca = e.target.value; sessaoUi?.gravar({cliBusca: tela.cliBusca}); $('#cliLista').innerHTML = listaClientes(e.target.value); }
   if (a === 'prof-serv-filtro') profServFiltrar(e.target.value);
   if (a === 'serv-prof-filtro') servProfFiltrar(e.target.value);
 });

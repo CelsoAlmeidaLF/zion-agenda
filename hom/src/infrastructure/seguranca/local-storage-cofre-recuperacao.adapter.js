@@ -28,7 +28,13 @@ export class LocalStorageCofreRecuperacao extends CofreRecuperacaoPort {
       if (o.rec != null) {
         const r = o.rec;
         if (!Number.isInteger(r.iter) || r.iter < BACKUP_ITER_MIN || r.iter > BACKUP_ITER_MAX || b64d(r.salt).length !== 16 || b64d(r.hash).length !== 32) throw 0;
-        rec = { iter: r.iter, salt: r.salt, hash: r.hash, falhas: Math.floor(num(r.falhas, 1000)), ate: num(r.ate, 8.64e15), criadoEm: String(r.criadoEm || '').slice(0, 40), viaBio: r.viaBio === true };
+        let verifHash = null;
+        if (r.verifHash != null) {
+          const vh = r.verifHash;
+          if (!Number.isInteger(vh.iter) || vh.iter < BACKUP_ITER_MIN || vh.iter > BACKUP_ITER_MAX || b64d(vh.salt).length !== 16 || b64d(vh.hash).length !== 32) throw 0;
+          verifHash = { iter: vh.iter, salt: vh.salt, hash: vh.hash };
+        }
+        rec = { iter: r.iter, salt: r.salt, hash: r.hash, verifHash, falhas: Math.floor(num(r.falhas, 1000)), ate: num(r.ate, 8.64e15), criadoEm: String(r.criadoEm || '').slice(0, 40), viaBio: r.viaBio === true };
         const m = this.#mem.rec; if (m && m.hash === rec.hash) { rec.falhas = Math.max(rec.falhas, m.falhas); rec.ate = Math.max(rec.ate, m.ate); }
       }
       if (o.bioPk != null) {

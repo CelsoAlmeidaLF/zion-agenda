@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.16.1';
+export const APP_VERSION = '0.17.0';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';
@@ -42,6 +42,9 @@ import {EmissorDeTicket} from './application/estado/ticket-recuperacao.js';
 import {LocalStorageCofreRecuperacao} from './infrastructure/seguranca/local-storage-cofre-recuperacao.adapter.js';
 import {aleatorio as aleatorioCripto, b64e as b64eCripto, sha256Hex} from './infrastructure/seguranca/webcrypto.adapter.js';
 import {gerarPdfCodigoRecuperacao} from './infrastructure/arquivos/pdf-codigo-recuperacao.js';
+import {gerarSvgQr} from './infrastructure/arquivos/qrcode-matriz.js';
+import {LeitorRecuperacaoNavegador} from './infrastructure/arquivos/leitor-recuperacao.adapter.js';
+import {SessaoUiNavegador} from './infrastructure/persistencia/sessao-ui.adapter.js';
 import {CodigoDeRecuperacao} from './domain/seguranca/codigo-recuperacao.js';
 import {cifrarBackup as cifrarBackupDe} from './infrastructure/seguranca/backup-cifrado.js';
 import {PoliticaDePin} from './domain/seguranca/politica-pin.js';
@@ -209,9 +212,10 @@ const conferirPin = new ConferirPinUseCase({cofre, cripto, agoraMs: () => Date.n
 const backupSenha = new AlternarBackupSenhaUseCase({cofre}), biometriaAlternar = new AlternarBiometriaUseCase({cofre, biometria}), esqueciPin = new EsqueciPinUseCase({repositorio, cofre});
 /* SPEC-002: recuperação do PIN por código (8 palavras) e biometria assinada. O cofre da recuperação fica em chave própria (seg.rec), fora do backup. */
 const cofreRec = new LocalStorageCofreRecuperacao({storage: () => globalThis.localStorage}), emissorTicket = new EmissorDeTicket({agoraMs: () => Date.now(), token: () => b64eCripto(aleatorioCripto(18))});
-const gerarCodigo = new GerarCodigoRecuperacaoUseCase({cripto, aleatorio: aleatorioCripto}), conferirCodigo = new ConferirCodigoRecuperacaoUseCase({cofreRec, cripto, agoraMs: () => Date.now()});
+const gerarCodigo = new GerarCodigoRecuperacaoUseCase({cripto, aleatorio: aleatorioCripto, sha256Hex}), conferirCodigo = new ConferirCodigoRecuperacaoUseCase({cofreRec, cripto, agoraMs: () => Date.now()});
+const leitorRec = new LeitorRecuperacaoNavegador({janela: window});
 const recuperacao = Object.freeze({
-  gerar: gerarCodigo, conferirCodigo, emissor: emissorTicket, cofre: cofreRec,
+  gerar: gerarCodigo, conferirCodigo, emissor: emissorTicket, cofre: cofreRec, leitor: leitorRec,
   ativarComCodigo: new AtivarPinComCodigoUseCase({cofreRec, definirPin, gerar: gerarCodigo, agoraMs: () => Date.now()}),
   cadastrar: new CadastrarCodigoRecuperacaoUseCase({cofre, cofreRec, conferirPin, conferirCodigo, gerar: gerarCodigo, agoraMs: () => Date.now()}),
   porCodigo: new RecuperarPinPorCodigoUseCase({conferirCodigo, emissor: emissorTicket}),
@@ -219,6 +223,8 @@ const recuperacao = Object.freeze({
   concluir: new ConcluirRecuperacaoUseCase({cofre, cofreRec, cripto, gerar: gerarCodigo, emissor: emissorTicket, agoraMs: () => Date.now()}),
   bioConfig: new RecuperacaoPorBiometriaConfigUseCase({cofre, cofreRec, biometria, conferirPin}),
   consulta: new ConsultarRecuperacaoUseCase({cofre, cofreRec, agoraMs: () => Date.now()}),
+  hashDe: (palavras) => sha256Hex(CodigoDeRecuperacao.canonico(palavras)),
+  svgQrDe: (palavras, opcoes) => gerarSvgQr(CodigoDeRecuperacao.payloadQr(palavras), opcoes),
   async gerarPdf({palavras, estabelecimento, usuario, emitidoEm}) {
     const hashHex = await sha256Hex(CodigoDeRecuperacao.canonico(palavras));
     const bytes = gerarPdfCodigoRecuperacao({estabelecimento, usuario, palavras, hashHex, emitidoEm, versao: APP_VERSION});
@@ -245,9 +251,10 @@ const apagarTudo = new ApagarTudoUseCase(casosBase), comecarVazioCaso = new Come
 const lerPlanilha = new LerPlanilhaUseCase({planilhas, sessao}), planejarImportacao = new PlanejarImportacaoPlanilhaUseCase({importacao: importacaoPlanilha});
 const aplicarImportacao = new AplicarImportacaoPlanilhaUseCase({...casosBase, importacao: importacaoPlanilha}), baixarModelo = new BaixarModeloPlanilhaUseCase({planilhas, arquivos, sessao});
 const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consulta, relogio});
+const sessaoUi = new SessaoUiNavegador({storage: () => globalThis.sessionStorage, janela: window});
 registrarServiceWorker(window);
 
-definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, recuperacao, SEG_REC_KEY, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
+definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, recuperacao, SEG_REC_KEY, sessaoUi, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
 // Gancho dos testes e2e (ZA-SEC-03 e ZA-SEC-09): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
 // Só é honrado em localhost/127.0.0.1 e é lido uma única vez; em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
 const ambienteLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
