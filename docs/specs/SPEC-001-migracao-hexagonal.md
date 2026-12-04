@@ -6,7 +6,7 @@ status: Aprovada (ADR-002 aceito em 03/12/2026; em implementação pelo João)
 projeto: ZION Agenda (04. STK-CRM-ZION-AGENDA/zion-agenda)
 arquitetura: Hexagonal (ADR-002)
 stack: HTML + CSS + JavaScript ES2022 em ES modules nativos, sem build e sem dependência; testes e2e Python/CDP; unitários node --test (Node 20+)
-versao_alvo: 0.9.0
+versao_alvo: 0.13.0   # renumerada de 0.9.0: o Gemini publicou 0.10.0 a 0.12.1 durante a execução (decisão do coordenador, 03/12/2026)
 responsaveis: João (implementa), Thiago (valida por etapa), Pedro (revisa etapa 8 e a ponte), Cristovon (auditoria antes de publicar)
 ---
 
@@ -523,7 +523,7 @@ fechar: ({f, v}) => {
 
 ```js
 // src/program.js — composition root. Único lugar que conhece as implementações concretas.
-export const APP_VERSION = '0.9.0'; // fonte única da versão (sw.js e README seguem; tools/verifica-versao.mjs confere)
+export const APP_VERSION = '0.13.0'; // fonte única da versão (sw.js e README seguem; tools/verifica-versao.mjs confere)
 
 import {EventBus} from './application/eventos/event-bus.js';
 import {EstadoDaAplicacao} from './application/estado/estado-da-aplicacao.js';
@@ -609,7 +609,7 @@ textoDoBackup toast toC today tx uid V validarBloqueio validarDb validarDisponib
 
 | Etapa | O que | Estimativa | Risco |
 |---|---|---|---|
-| **1. Carregar como módulo** | `git mv app.js src/legado/app-legado.js`; tirar o `'use strict'`; `src/program.js` com `APP_VERSION = '0.9.0'` que importa o legado; `src/compat/globais-legado.js` com a ponte inteira apontando para o legado (o legado exporta o que a ponte precisa e um `instalar()` para os `let`); `index.html` com `type="module"`; `sw.js` com o SHELL novo e `v0.9.0`; `package.json`; `tools/verifica-versao.mjs` ajustado; `tools/verifica-camadas.mjs` (com exceção temporária para `src/legado/`); README "Versão atual: **v0.9.0**"; CHANGELOG `[0.9.0] — não publicado`. **Thiago:** ajustes de caminho da seção 8.2 | 8 SP | médio (ponte) |
+| **1. Carregar como módulo** | `git mv app.js src/legado/app-legado.js`; tirar o `'use strict'`; `src/program.js` com `APP_VERSION = '0.13.0'` que importa o legado; `src/compat/globais-legado.js` com a ponte inteira apontando para o legado (o legado exporta o que a ponte precisa e um `instalar()` para os `let`); `index.html` com `type="module"`; `sw.js` com o SHELL novo e `v0.13.0`; `package.json`; `tools/verifica-versao.mjs` ajustado; `tools/verifica-camadas.mjs` (com exceção temporária para `src/legado/`); README "Versão atual: **v0.13.0**"; CHANGELOG `[0.13.0] — não publicado`. **Thiago:** ajustes de caminho da seção 8.2 | 8 SP | médio (ponte) |
 | **2. Value objects** | `domain/compartilhado/*` e `domain/catalogos.js`; legado importa de lá; unitários de dinheiro (`parseMoney`: todos os formatos da linha 59-60, limite, NaN), datas (horário de verão, ano bissexto), hora, telefone, percentual | 5 SP | baixo |
 | **3. Esquema e validação** | `domain/estado/*`; unitários: backups v1, v2, v3, v4, v5 válidos; os 15 casos adversariais do `t7` e os de `SEC-07` como tabela; migração v4 → v5 preserva tudo; ida e volta do v5 dá o mesmo texto | 5 SP | médio |
 | **4. Estado e persistência** | `EstadoDaAplicacao`, `UnidadeDeTrabalho`, `RepositorioEstadoPort`, adaptador localStorage, `sincronizacao-abas`; no legado, trocar `db` por `estado.db` (e `locked`, `saveFailed`...) com busca e troca revisada linha a linha; `EventBus` entra aqui para os avisos de gravação; unitários com `RepositorioEmMemoria` (falha de gravação, duas abas, chave antiga, base corrompida não semeia) | 8 SP | **alto** (QA-B-05, B-03, B-06, T-04) |
@@ -651,13 +651,13 @@ Nenhuma etapa passa de 8 SP. As etapas 2, 3, 5, 6, 7 e 9 podem ser feitas em qua
 | `t5_atualizacao.py` | 109 | `temAppJs` (só informativo) | `temProgramJs: t.includes('src/program.js')` |
 | `t4_sw.py`, `t17` | — | leem o SHELL do `sw.js` por regex | **sem mudança** (o SHELL continua literal) |
 
-Os testes de atualização real (`t5`, `t8`, `t11`, `t15`) sobem versões antigas por `git archive` e atualizam pelo SW: eles exercitam exatamente o caminho 0.8.0 → 0.9.0 com arquivos novos. Precisam passar sem mudança de lógica.
+Os testes de atualização real (`t5`, `t8`, `t11`, `t15`) sobem versões antigas por `git archive` e atualizam pelo SW: eles exercitam exatamente o caminho 0.8.0 → 0.13.0 com arquivos novos. Precisam passar sem mudança de lógica.
 
 ---
 
 ## 9. Versão, publicação e entrega
 
-- **0.9.0** em: `src/program.js` (`APP_VERSION`), `sw.js` (`VERSION = PREFIXO + 'v0.9.0'`), `README.md` ("Versão atual: **v0.9.0**"), `CHANGELOG.md` (`## [0.9.0] — AAAA-MM-DD`, seção "Alterado (`refactor`)", dizendo que não há mudança de comportamento nem de dados). Conferido por `node tools/verifica-versao.mjs`.
+- **0.13.0** em: `src/program.js` (`APP_VERSION`), `sw.js` (`VERSION = PREFIXO + 'v0.13.0'`), `README.md` ("Versão atual: **v0.13.0**"), `CHANGELOG.md` (`## [0.13.0] — AAAA-MM-DD`, seção "Alterado (`refactor`)", dizendo que não há mudança de comportamento nem de dados). Conferido por `node tools/verifica-versao.mjs`.
 - README, tabela "Para o time": trocar a linha do `app.js` por `src/program.js` e `src/` (camadas), acrescentar `package.json` e `testes/unit/`; em "Publicação", a lista do que vai para o site passa a ser "os arquivos do SHELL do `sw.js` (inclui `src/`)"; acrescentar `package.json` e `docs/` a "não publique".
 - **Homologação (`gh-pages:/hom/`):** copiar **exatamente os arquivos do SHELL** (inclusive `src/`) e o `sw.js`. Sugestão para o João: um passo `node tools/lista-shell.mjs` que imprime os caminhos do SHELL, usado no `cp --parents` da publicação, para não depender de memória.
 - Ao publicar em hom: e-mail ao Celso (regra do workspace §7) com versão, etapas, commits, resultado dos testes e o link da hom. **Produção só depois do go do Cristovon.**
@@ -678,7 +678,7 @@ Os testes de atualização real (`t5`, `t8`, `t11`, `t15`) sobem versões antiga
 
 ---
 
-## 11. Critérios de aceite da versão 0.9.0
+## 11. Critérios de aceite da versão 0.13.0
 
 - [ ] Não existe `app.js` na raiz; `index.html` carrega `src/program.js` como módulo; toda a lógica está em `src/`.
 - [ ] `src/domain/**` não importa nada fora de `domain` e não usa API de navegador (`verifica-camadas` OK).
@@ -686,8 +686,8 @@ Os testes de atualização real (`t5`, `t8`, `t11`, `t15`) sobem versões antiga
 - [ ] Toda RN do `REGRAS.md` tem um dono em `src/domain/` (tabela em `docs/arquitetura/03-regras-de-negocio.md` preenchida pelo João) e ao menos um teste unitário.
 - [ ] Suíte e2e inteira: zero FAIL, mesmos XFAIL da 0.8.0.
 - [ ] `node --test testes/unit/` verde, cobertura de 100% das funções públicas do domínio.
-- [ ] Backup v5 exportado na 0.8.0 importa na 0.9.0 e reexporta igual; backups v1 a v4 e cifrado v1 abrem.
-- [ ] Atualização real 0.8.0 → 0.9.0 pelo SW com dados de uma usuária: dados intactos, offline funciona (`t5`/`t8`/`t11` verdes).
-- [ ] `verifica-versao.mjs` OK com 0.9.0 nos quatro pontos e todo `src/**/*.js` no SHELL.
+- [ ] Backup v5 exportado na 0.8.0 importa na 0.13.0 e reexporta igual; backups v1 a v4 e cifrado v1 abrem.
+- [ ] Atualização real 0.8.0 → 0.13.0 pelo SW com dados de uma usuária: dados intactos, offline funciona (`t5`/`t8`/`t11` verdes).
+- [ ] `verifica-versao.mjs` OK com 0.13.0 nos quatro pontos e todo `src/**/*.js` no SHELL.
 - [ ] Pedro revisou a etapa 8 e a ponte; Cristovon deu o go antes de produção.
 - [ ] `docs/arquitetura/` atualizado pelo João nas seções marcadas.
