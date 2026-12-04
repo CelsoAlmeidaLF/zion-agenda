@@ -52,4 +52,64 @@ export class CodigoDeRecuperacao {
   static conferir(palavras, posicoes, digitadas) {
     return posicoes.length === digitadas.length && posicoes.every((pos, i) => CodigoDeRecuperacao.lerPalavra(digitadas[i]) === palavras[pos]);
   }
+
+  /** Conteúdo codificado no QR Code de recuperação (prefixo versionado + 8 palavras canônicas). */
+  static payloadQr(palavras) {
+    return 'ZIONREC1:' + CodigoDeRecuperacao.canonico(palavras);
+  }
+
+  /** Normaliza um hash SHA-256 de 64 caracteres hexadecimais (ignora prefixo SHA-256:, espaços, hífens e quebras). */
+  static normalizarHash(texto) {
+    const limpo = String(texto ?? '')
+      .trim()
+      .replace(/^sha-?256\s*:\s*/i, '')
+      .replace(/[\s-]+/g, '');
+    return /^[0-9a-f]{64}$/i.test(limpo) ? limpo.toLowerCase() : null;
+  }
+
+  /**
+   * Interpreta qualquer entrada de recuperação: payload de QR Code (ZIONREC1:...), Hash SHA-256 (64 hex) ou as 8 palavras.
+   * @returns {{ok:true, tipo:'palavras'|'hash', segredo:string, palavras?:string[]}|{ok:false, msg:string}}
+   */
+  static lerEntrada(texto) {
+    const bruto = String(texto ?? '').trim();
+    if (!bruto) return { ok: false, msg: 'Informe as 8 palavras, o Hash SHA-256, leia o QR Code ou importe o PDF.' };
+    if (/^zionrec1:/i.test(bruto)) {
+      return CodigoDeRecuperacao.lerEntrada(bruto.slice(9).trim());
+    }
+    const hex = CodigoDeRecuperacao.normalizarHash(bruto);
+    if (hex) return { ok: true, tipo: 'hash', segredo: hex };
+    const norm = CodigoDeRecuperacao.normalizar(bruto);
+    if (norm.ok) {
+      return { ok: true, tipo: 'palavras', segredo: CodigoDeRecuperacao.canonico(norm.palavras), palavras: norm.palavras };
+    }
+    return { ok: false, msg: norm.msg };
+  }
+
+  /**
+   * Extrai as 8 palavras ou o Hash SHA-256 de um PDF gerado pelo ZION Agenda (texto Latin-1).
+   * @returns {{ok:true, entrada:string, origem:string}|{ok:false, msg:string}}
+   */
+  static extrairDePdfTexto(pdfLatin1) {
+    const txt = String(pdfLatin1 ?? '');
+    if (!txt.startsWith('%PDF-')) {
+      return { ok: false, msg: 'O arquivo selecionado não é um PDF válido.' };
+    }
+    const achadas = [];
+    for (let i = 1; i <= PALAVRAS_NO_CODIGO; i++) {
+      const num = String(i).padStart(2, '0');
+      const re = new RegExp(`\\(${num}\\.\\)[\\s\\S]{0,160}?\\(([a-z]{4,16})\\)`, 'i');
+      const m = txt.match(re);
+      const p = m ? CodigoDeRecuperacao.lerPalavra(m[1]) : null;
+      if (p) achadas.push(p);
+    }
+    if (achadas.length === PALAVRAS_NO_CODIGO) {
+      return { ok: true, entrada: CodigoDeRecuperacao.canonico(achadas), origem: 'pdf-palavras' };
+    }
+    const mHash = txt.match(/SHA-256:\s*([0-9a-f]{64})/i);
+    if (mHash && mHash[1]) {
+      return { ok: true, entrada: mHash[1].toLowerCase(), origem: 'pdf-hash' };
+    }
+    return { ok: false, msg: 'Não foi possível localizar as 8 palavras nem o Hash SHA-256 neste PDF.' };
+  }
 }

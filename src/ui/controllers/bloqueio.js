@@ -60,7 +60,7 @@ function segLiberar__impl() {
   document.body.classList.remove('bloqueado', 'oculto'); $('.app').inert = false;
   $('#lockScr')?.remove();
   renderSafe();
-  $('#view')?.focus();
+  $('#view')?.focus({preventScroll: true});
   recMigracaoAoLiberar(); // SPEC-002: quem já tinha PIN é convidada a gerar o código (com "Lembrar depois")
 }
 function segMostrarBloqueio(msg = '') {

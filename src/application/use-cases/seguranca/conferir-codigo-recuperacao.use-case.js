@@ -15,18 +15,22 @@ export class ConferirCodigoRecuperacaoUseCase {
     if (this.#derivando) return { ok: false, msg: 'Aguarde a conferência em andamento.' };
     const reg = this.#cofreRec.ler();
     if (!reg?.rec || reg.corrompido) return { ok: false, semCodigo: true, msg: 'Este celular ainda não tem um código de recuperação.' };
-    const lido = CodigoDeRecuperacao.normalizar(texto);
+    const lido = CodigoDeRecuperacao.lerEntrada(texto);
     if (!lido.ok) return { ok: false, msg: lido.msg };
+    if (lido.tipo === 'hash' && !reg.rec.verifHash) {
+      return { ok: false, msg: 'Este código foi gerado em versão anterior sem suporte a hash isolado. Use as 8 palavras ou importe o PDF gerado.' };
+    }
     const espera = PoliticaDePin.esperaMs(reg.rec, this.#agoraMs());
     if (espera > 0) return { ok: false, espera, msg: `Muitas tentativas erradas. Aguarde ${PoliticaDePin.formatarEspera(espera)} para tentar de novo.` };
     this.#derivando = true;
     try {
       PoliticaDePin.registrarFalha(reg.rec, this.#agoraMs());
       this.#cofreRec.gravarFalha(reg);
-      if (await this.#cripto.conferir(CodigoDeRecuperacao.canonico(lido.palavras), reg.rec)) {
+      const alvoVerif = lido.tipo === 'hash' ? reg.rec.verifHash : reg.rec;
+      if (await this.#cripto.conferir(lido.segredo, alvoVerif)) {
         const atual = this.#cofreRec.ler() ?? reg;
         if (atual.rec && atual.rec.hash === reg.rec.hash) { atual.rec.falhas = 0; atual.rec.ate = 0; try { this.#cofreRec.gravar(atual); } catch { /* o ticket vale mesmo assim; o concluir regrava */ } }
-        return { ok: true, hash: reg.rec.hash, palavras: lido.palavras };
+        return { ok: true, hash: reg.rec.hash, palavras: lido.palavras || [] };
       }
       if (reg.rec.falhas < TENTATIVAS_LIVRES) return { ok: false, msg: `Código incorreto. Mais ${TENTATIVAS_LIVRES - reg.rec.falhas} tentativa${TENTATIVAS_LIVRES - reg.rec.falhas > 1 ? 's' : ''} antes de uma espera.` };
       const e2 = PoliticaDePin.esperaMs(reg.rec, this.#agoraMs());

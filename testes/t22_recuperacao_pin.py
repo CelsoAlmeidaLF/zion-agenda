@@ -110,6 +110,118 @@ async def main():
     T('R06', 'PIN antigo nao abre mais apos recuperacao', 'incorreto' in e_velho and await p.js("!!document.querySelector('#lockScr')"), e_velho)
     e_novo = await E.destravar(p, PIN_2)
     T('R07', 'PIN novo abre o app e mantem os dados intactos', e_novo == '' and not await p.js("!!document.querySelector('#lockScr')") and await p.js("db.clientes.length") == 1, e_novo)
+
+    # 4. Recuperar pelo HASH SHA-256 das 8 palavras (sem digitar as palavras)
+    hash2 = await p.js(f"""(async()=>{{
+      const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode({json.dumps(' '.join(palavras2))})));
+      return Array.from(buf, b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+    }})()""")
+    await p.cmd('Page.reload')
+    await p.esperar(LOCK, 15)
+    await p.clicar('[data-act=seg-esqueci]')
+    await p.esperar("document.querySelector('dialog[open] [data-act=rec-codigo-abrir]')", 10)
+    await p.clicar('dialog[open] [data-act=rec-codigo-abrir]')
+    await p.esperar("document.querySelector('#recScr [data-form=rec-codigo]')", 10)
+    await p.js(f"document.querySelector('#recCodigo').value={json.dumps('SHA-256: ' + hash2[:32] + '  ' + hash2[32:])}")
+    await p.clicar('#recScr [data-form=rec-codigo] button[type=submit]')
+    await p.esperar("document.querySelector('#recScr [data-form=rec-pin]')", 15)
+    T('R09', 'Hash SHA-256 das 8 palavras abre a tela de redefinir PIN', True)
+    PIN_3 = '592846'
+    await p.preencher('#recPin', PIN_3)
+    await p.preencher('#recPin2', PIN_3)
+    await p.clicar('#recScr [data-form=rec-pin] button[type=submit]')
+    await p.esperar("document.querySelector('#recScr #recQrBox svg') && document.querySelector('#recHashVal')?.textContent?.length===64", 10)
+    # Captura PDF e SVG do QR Code deste novo codigo (palavras3)
+    arquivos_rec = await p.js("""(async()=>{
+      const origUrl = URL.createObjectURL, origClick = HTMLAnchorElement.prototype.click;
+      const blobs = [];
+      URL.createObjectURL = (b) => { blobs.push(b); return 'blob:cap-' + blobs.length; };
+      HTMLAnchorElement.prototype.click = function() {};
+      try {
+        document.querySelector('#recScr [data-act=rec-pdf]').click();
+        for (let i=0; i<30 && blobs.length<1; i++) await new Promise(r=>setTimeout(r, 40));
+        document.querySelector('#recScr [data-act=rec-qr]').click();
+        for (let i=0; i<30 && blobs.length<2; i++) await new Promise(r=>setTimeout(r, 40));
+      } finally { URL.createObjectURL = origUrl; HTMLAnchorElement.prototype.click = origClick; }
+      const pdfB64 = btoa(String.fromCharCode(...new Uint8Array(await blobs[0].arrayBuffer())));
+      const svgTxt = await blobs[1].text();
+      return {pdfB64, svgTxt, temQrTela: !!document.querySelector('#recQrBox svg path')};
+    })()""")
+    T('R10', 'tela exibe QR Code vetorial + Hash SHA-256 e permite baixar PDF e QR (.svg)',
+      arquivos_rec['temQrTela'] and 'data-qr-payload="ZIONREC1:' in arquivos_rec['svgTxt'], arquivos_rec['temQrTela'])
+    palavras3 = await E.concluir_codigo_rec(p, conferir=True)
+    await p.esperar("!document.querySelector('#lockScr')", 20)
+
+    # 5. Recuperar importando o QR Code (.svg)
+    await p.cmd('Page.reload')
+    await p.esperar(LOCK, 15)
+    await p.clicar('[data-act=seg-esqueci]')
+    await p.esperar("document.querySelector('dialog[open] [data-act=rec-codigo-abrir]')", 10)
+    await p.clicar('dialog[open] [data-act=rec-codigo-abrir]')
+    await p.esperar("document.querySelector('#recScr [data-form=rec-codigo]')", 10)
+    await p.js(f"""(()=>{{
+      const dt = new DataTransfer();
+      dt.items.add(new File([{json.dumps(arquivos_rec['svgTxt'])}], 'qrcode.svg', {{type:'image/svg+xml'}}));
+      const inp = document.querySelector('#recFileIn');
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', {{bubbles:true}}));
+    }})()""")
+    await p.esperar("document.querySelector('#recScr [data-form=rec-pin]')", 15)
+    T('R11', 'importar arquivo QR Code (.svg) valida a chave e abre tela de novo PIN', True)
+    PIN_4 = '847291'
+    await p.preencher('#recPin', PIN_4)
+    await p.preencher('#recPin2', PIN_4)
+    await p.clicar('#recScr [data-form=rec-pin] button[type=submit]')
+    await p.esperar("document.querySelector('#recScr [data-act=rec-pdf]')", 10)
+    pdf4_b64 = await p.js("""(async()=>{
+      const origUrl = URL.createObjectURL, origClick = HTMLAnchorElement.prototype.click;
+      let b0 = null;
+      URL.createObjectURL = (b) => { b0 = b; return 'blob:pdf4'; };
+      HTMLAnchorElement.prototype.click = function() {};
+      try {
+        document.querySelector('#recScr [data-act=rec-pdf]').click();
+        for (let i=0; i<30 && !b0; i++) await new Promise(r=>setTimeout(r, 40));
+      } finally { URL.createObjectURL = origUrl; HTMLAnchorElement.prototype.click = origClick; }
+      return btoa(String.fromCharCode(...new Uint8Array(await b0.arrayBuffer())));
+    })()""")
+    await E.concluir_codigo_rec(p, conferir=True)
+    await p.esperar("!document.querySelector('#lockScr')", 20)
+
+    # 6. Recuperar importando diretamente o PDF gerado (.pdf)
+    await p.cmd('Page.reload')
+    await p.esperar(LOCK, 15)
+    await p.clicar('[data-act=seg-esqueci]')
+    await p.esperar("document.querySelector('dialog[open] [data-act=rec-codigo-abrir]')", 10)
+    await p.clicar('dialog[open] [data-act=rec-codigo-abrir]')
+    await p.esperar("document.querySelector('#recScr [data-form=rec-codigo]')", 10)
+    await p.js(f"""(()=>{{
+      const bin = Uint8Array.from(atob({json.dumps(pdf4_b64)}), c => c.charCodeAt(0));
+      const dt = new DataTransfer();
+      dt.items.add(new File([bin], 'recuperacao.pdf', {{type:'application/pdf'}}));
+      const inp = document.querySelector('#recFileIn');
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', {{bubbles:true}}));
+    }})()""")
+    await p.esperar("document.querySelector('#recScr [data-form=rec-pin]')", 15)
+    T('R12', 'importar diretamente o PDF gerado (.pdf) extrai a chave e abre tela de novo PIN', True)
+    PIN_5 = '918273'
+    await p.preencher('#recPin', PIN_5)
+    await p.preencher('#recPin2', PIN_5)
+    await p.clicar('#recScr [data-form=rec-pin] button[type=submit]')
+    await E.concluir_codigo_rec(p, conferir=True)
+    await p.esperar("!document.querySelector('#lockScr')", 20)
+
+    # 7. F5 / Page.reload mantem exatamente a tela e o filtro onde o usuario estava
+    await p.ir('#/caixa')
+    await p.esperar("document.querySelector('[data-act=caixa-filtro][data-k=entrada]')", 10)
+    await p.clicar('[data-act=caixa-filtro][data-k=entrada]')
+    await p.cmd('Page.reload')
+    await p.esperar(LOCK, 15)
+    await E.destravar(p, PIN_5)
+    est_reload = await p.js("({rota:route.name, hash:location.hash, pressed:document.querySelector('[data-act=caixa-filtro][data-k=entrada]')?.getAttribute('aria-pressed')})")
+    T('R13', 'atualizar a pagina (F5) preserva exatamente a tela ativa e o filtro selecionado',
+      est_reload['rota'] == 'caixa' and est_reload['pressed'] == 'true', est_reload)
+
     T('R08', 'nenhum alert/confirm/prompt nativo durante todo o fluxo de recuperacao', await E.nativos(p) == [], await E.nativos(p))
     sys.exit(E.resumo())
 

@@ -3,6 +3,18 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.17.0] — 2026-12-04
+
+### Adicionado (`feat`)
+- **Recuperação do PIN pelos 4 meios (`SPEC-002+`):**
+  1. **8 palavras** (digitação completa ou pelas 4 letras iniciais);
+  2. **Hash SHA-256 das 8 palavras** (verificador PBKDF2-SHA256 dedicado `verifHash` em `<prefixo>seg.rec`, aceitando o hash com ou sem espaços/quebras);
+  3. **QR Code vetorial ISO/IEC 18004** (exibido na tela de criação/regeneração, incluído vetorialmente no PDF A4, exportável em `.svg` e lido offline via arquivo/imagem ou câmera com `BarcodeDetector`);
+  4. **PDF gerado** (importação direta do arquivo `.pdf` na tela de recuperação, extraindo e validando a chave localmente sem servidor).
+
+### Corrigido (`fix`)
+- **Persistência completa ao atualizar a página (`F5` / reload):** `SessaoUiNavegador` (`sessionStorage`) preserva a rota ativa, filtro de movimentos do Caixa (`Todos`/`Entradas`/`Saídas`), filtro de profissionais na Agenda, busca de Clientes, comanda selecionada no painel lateral (`#detail`) e posição exata de rolagem (`#view` e `#agendaScroll`), sem puxar o foco para o topo ao destrancar.
+
 ## [0.16.1] — 2026-12-04
 
 ### Corrigido (`fix`)

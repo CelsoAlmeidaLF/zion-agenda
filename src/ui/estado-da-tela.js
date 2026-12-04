@@ -20,5 +20,7 @@ export class EstadoDaTela {
   menuOrigem = null;
   planTipoAtivo = null;
   planPendente = null;
+  cliBusca = '';
+  restaurouScrollInicial = false;
   selecionandoContatos = false;
 }

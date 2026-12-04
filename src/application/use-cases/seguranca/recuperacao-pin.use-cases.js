@@ -2,17 +2,22 @@ import { CodigoDeRecuperacao } from '../../../domain/seguranca/codigo-recuperaca
 import { PoliticaDePin, TENTATIVAS_LIVRES } from '../../../domain/seguranca/politica-pin.js';
 
 const iso = (ms) => new Date(ms).toISOString();
-const novoRec = (v, agoraMs) => ({ iter: v.iter, salt: v.salt, hash: v.hash, falhas: 0, ate: 0, criadoEm: iso(agoraMs()), viaBio: false });
+const novoRec = (v, agoraMs, verifHash = null) => ({ iter: v.iter, salt: v.salt, hash: v.hash, verifHash: verifHash || null, falhas: 0, ate: 0, criadoEm: iso(agoraMs()), viaBio: false });
 export const ADIAMENTO_MS = 7 * 24 * 3600 * 1000;
 const MSG_OUTRA_ABA = 'O código de recuperação mudou em outra aba ou janela. Nada foi alterado: comece de novo.';
 
-/** Sorteia o código (em memória; nada é gravado) e deriva o verificador. SPEC-002, seção 1. */
+/** Sorteia o código (em memória; nada é gravado) e deriva o verificador das palavras e do hash SHA-256. SPEC-002, seção 1. */
 export class GerarCodigoRecuperacaoUseCase {
-  #cripto; #aleatorio;
-  /** @param {{cripto: import('../../ports/cripto-pin.port.js').CriptoPinPort, aleatorio: (n:number) => Uint8Array}} deps */
-  constructor({ cripto, aleatorio }) { this.#cripto = cripto; this.#aleatorio = aleatorio; }
+  #cripto; #aleatorio; #sha256Hex;
+  /** @param {{cripto: import('../../ports/cripto-pin.port.js').CriptoPinPort, aleatorio: (n:number) => Uint8Array, sha256Hex?: (s:string) => Promise<string>}} deps */
+  constructor({ cripto, aleatorio, sha256Hex = null }) { this.#cripto = cripto; this.#aleatorio = aleatorio; this.#sha256Hex = sha256Hex; }
   preparar() { return { palavras: CodigoDeRecuperacao.gerar(this.#aleatorio(16)), posicoes: CodigoDeRecuperacao.posicoes(this.#aleatorio(8)) }; }
   verificador(palavras) { return this.#cripto.novoVerificador(CodigoDeRecuperacao.canonico(palavras)); }
+  async verificadorHash(palavras) {
+    if (typeof this.#sha256Hex !== 'function') return null;
+    const h = await this.#sha256Hex(CodigoDeRecuperacao.canonico(palavras));
+    return this.#cripto.novoVerificador(h.toLowerCase());
+  }
 }
 
 /** Criação do PIN com o código: grava `seg.rec` primeiro e depois o PIN; se o PIN falhar, desfaz o código (sem estado meio gravado). */
@@ -21,9 +26,10 @@ export class AtivarPinComCodigoUseCase {
   constructor({ cofreRec, definirPin, gerar, agoraMs }) { this.#cofreRec = cofreRec; this.#definirPin = definirPin; this.#gerar = gerar; this.#agoraMs = agoraMs; }
   async executar({ pin, palavras }) {
     const v = await this.#gerar.verificador(palavras);
+    const vh = await this.#gerar.verificadorHash(palavras);
     const antes = this.#cofreRec.ler();
     const base = antes && !antes.corrompido ? antes : this.#cofreRec.vazio();
-    try { this.#cofreRec.gravar({ ...base, rec: novoRec(v, this.#agoraMs), adiarAte: 0 }); }
+    try { this.#cofreRec.gravar({ ...base, rec: novoRec(v, this.#agoraMs, vh), adiarAte: 0 }); }
     catch { throw new Error('Não foi possível guardar o código neste aparelho (falta de espaço?). O PIN NÃO foi ativado.'); }
     try { await this.#definirPin.executar(pin); }
     catch (er) { if (antes && !antes.corrompido) { try { this.#cofreRec.gravar(antes); } catch { this.#cofreRec.limpar(); } } else this.#cofreRec.limpar(); throw er; }
@@ -46,8 +52,9 @@ export class CadastrarCodigoRecuperacaoUseCase {
       if (!rc.ok) return { ok: false, campo: 'codigo', msg: rc.msg };
     }
     const v = await this.#gerar.verificador(palavras);
+    const vh = await this.#gerar.verificadorHash(palavras);
     const atual = this.#cofreRec.ler() ?? reg;
-    try { if (!this.#cofreRec.gravarSe(reg.rec?.hash ?? null, { ...atual, rec: novoRec(v, this.#agoraMs), adiarAte: 0 })) return { ok: false, campo: 'pin', msg: MSG_OUTRA_ABA }; }
+    try { if (!this.#cofreRec.gravarSe(reg.rec?.hash ?? null, { ...atual, rec: novoRec(v, this.#agoraMs, vh), adiarAte: 0 })) return { ok: false, campo: 'pin', msg: MSG_OUTRA_ABA }; }
     catch { return { ok: false, campo: 'pin', msg: 'Não foi possível guardar o código neste aparelho (falta de espaço?). Nada foi alterado.' }; }
     return { ok: true };
   }
@@ -114,7 +121,7 @@ export class ConcluirRecuperacaoUseCase {
     if ((reg.rec?.hash ?? null) !== dados.hash) return { ok: false, msg: MSG_OUTRA_ABA };
     const agora = this.#agoraMs();
     const verifPin = await this.#cripto.novoVerificador(pin);
-    const rec = dados.via === 'codigo' ? novoRec(await this.#gerar.verificador(palavras), this.#agoraMs) : reg.rec ? { ...reg.rec, viaBio: true } : null;
+    const rec = dados.via === 'codigo' ? novoRec(await this.#gerar.verificador(palavras), this.#agoraMs, await this.#gerar.verificadorHash(palavras)) : reg.rec ? { ...reg.rec, viaBio: true } : null;
     const novo = { ...reg, rec, ultima: { quando: iso(agora), via: dados.via, vista: false }, bioFalhas: 0, bioAte: 0, adiarAte: 0 };
     try { if (!this.#cofreRec.gravarSe(dados.hash, novo)) return { ok: false, msg: MSG_OUTRA_ABA }; }
     catch { return { ok: false, msg: 'Não foi possível guardar no aparelho (falta de espaço?). Nada foi alterado.' }; }

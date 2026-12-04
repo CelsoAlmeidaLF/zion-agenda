@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gerarPdfCodigoRecuperacao } from '../../../src/infrastructure/arquivos/pdf-codigo-recuperacao.js';
+import { gerarMatrizQr, gerarSvgQr } from '../../../src/infrastructure/arquivos/qrcode-matriz.js';
 import { sha256Hex } from '../../../src/infrastructure/seguranca/webcrypto.adapter.js';
 import { CodigoDeRecuperacao } from '../../../src/domain/seguranca/codigo-recuperacao.js';
 import { LISTA_PALAVRAS_PT } from '../../../src/domain/seguranca/lista-palavras-pt.js';
@@ -40,6 +41,18 @@ test('PDF código de recuperação: gera PDF 1.4 válido contendo as 8 palavras,
   assert.ok(m, 'deve conter startxref');
   const xrefPos = Number(m[1]);
   assert.equal(texto.slice(xrefPos, xrefPos + 4), 'xref');
+
+  // Extrai do PDF gerado de volta para as 8 palavras canônicas
+  const ext = CodigoDeRecuperacao.extrairDePdfTexto(texto);
+  assert.equal(ext.ok, true);
+  assert.equal(ext.entrada, canonico);
+
+  // QR Code vetorial ISO/IEC 18004 válido
+  const payload = CodigoDeRecuperacao.payloadQr(palavras);
+  const mat = gerarMatrizQr(payload);
+  assert.ok(mat.length >= 29 && mat.length === mat[0].length);
+  const svg = gerarSvgQr(payload, { incluirMetadado: true });
+  assert.ok(svg.startsWith('<svg') && svg.includes('data-qr-payload="ZIONREC1:'));
 });
 
 test('PDF código de recuperação: recusa lista diferente de 8 palavras ou hash inválido', () => {

@@ -1,8 +1,14 @@
 // Módulo de interface (SPEC-001, etapa 11): shell/roteador. Veja docs/arquitetura sobre o contexto da UI.
-import {$, APP_VERSION, ICON, byId, cleanDate, closeMenu, comandaHTML, esc, estado, faixasDoDia, initials, isDate, isWide, registrar, render, renderAlertas, scrollAgenda, setBar, tela, today} from '../contexto.js';
+import {$, APP_VERSION, ICON, byId, cleanDate, closeMenu, comandaHTML, esc, estado, faixasDoDia, initials, isDate, isWide, registrar, render, renderAlertas, scrollAgenda, sessao, sessaoUi, setBar, tela, today} from '../contexto.js';
 
    // {c, d} no painel de detalhe (telas grandes)
 function parseHash() {
+  if ((!location.hash || location.hash === '#') && sessaoUi?.ehReload()) {
+    const salvo = sessaoUi.ler();
+    if (typeof salvo.hash === 'string' && salvo.hash.startsWith('#/')) {
+      try { history.replaceState(null, '', salvo.hash); } catch {}
+    }
+  }
   const h = location.hash.replace(/^#\/?/, '') || 'agenda';
   const [path, qs] = h.split('?');
   let parts;
@@ -73,6 +79,28 @@ function render__impl() {
     const nag = $('#agendaScroll'); tela.lastAgendaKey = tela.route.q.d || today();
     if (agAntes && nag) { nag.scrollTop = agAntes.t; nag.scrollLeft = agAntes.l; }
   } else tela.lastAgendaKey = null;
+  if (!sessao.bloqueado && tela.route.name !== 'pin') {
+    const hashCanon = location.hash && location.hash.startsWith('#/') ? location.hash : `#/${tela.route.name}`;
+    sessaoUi?.gravar({
+      hash: hashCanon,
+      caixaFiltro: tela.caixaFiltro,
+      filtroProfs: tela.filtroProfs ? [...tela.filtroProfs] : null,
+      detailSel: tela.detailSel,
+      cliBusca: tela.cliBusca || ''
+    });
+  }
+  if (!tela.restaurouScrollInicial && !sessao.bloqueado) {
+    tela.restaurouScrollInicial = true;
+    const sc = sessaoUi?.ler()?.scroll;
+    if (sc && sc.rotaKey === rKey) {
+      const vw = $('#view'), nag = $('#agendaScroll');
+      if (vw && Number.isFinite(sc.viewTop)) vw.scrollTop = sc.viewTop;
+      if (nag && Number.isFinite(sc.agTop)) {
+        nag.scrollTop = sc.agTop;
+        if (Number.isFinite(sc.agLeft)) nag.scrollLeft = sc.agLeft;
+      }
+    }
+  }
   if (trocouTela) $('#view').focus({preventScroll: true}); // U-28: a navegação leva o foco ao conteúdo novo
   else restoreFocus(foco);
 }
@@ -91,8 +119,12 @@ function renderDetail() {
   }
 }
 function openComanda(c, d) {
-  if (isWide() && (tela.route.name === 'agenda' || tela.route.name === 'comandas')) { tela.detailSel = {c, d}; renderDetail(); $('#detail').focus?.(); }
-  else location.hash = `#/comanda/${encodeURIComponent(c)}/${d}`;
+  if (isWide() && (tela.route.name === 'agenda' || tela.route.name === 'comandas')) {
+    tela.detailSel = {c, d};
+    sessaoUi?.gravar({detailSel: tela.detailSel});
+    renderDetail();
+    $('#detail').focus?.({preventScroll: true});
+  } else location.hash = `#/comanda/${encodeURIComponent(c)}/${d}`;
 }
 /* ---------- VIEW: Agenda ---------- */
 /* RN-11: trechos da janela da grade fora do horário de funcionamento (almoço, antes de abrir, dia fechado) */

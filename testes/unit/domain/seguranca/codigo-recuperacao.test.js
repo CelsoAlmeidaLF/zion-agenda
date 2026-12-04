@@ -69,3 +69,19 @@ test('SPEC-002: posicoes sorteia 3 índices distintos em ordem crescente e confe
   assert.equal(CodigoDeRecuperacao.conferir(cod, pos, digitadas), true);
   assert.equal(CodigoDeRecuperacao.conferir(cod, pos, ['zzzz', digitadas[1], digitadas[2]]), false);
 });
+
+test('SPEC-002+: lerEntrada aceita 8 palavras, Hash SHA-256 (com/sem espaços) e payload QR Code (ZIONREC1:)', () => {
+  const cod = [0, 10, 20, 30, 40, 50, 60, 70].map((i) => LISTA_PALAVRAS_PT[i]);
+  const qr = CodigoDeRecuperacao.payloadQr(cod);
+  assert.ok(qr.startsWith('ZIONREC1:'));
+  const rQr = CodigoDeRecuperacao.lerEntrada(qr);
+  assert.equal(rQr.ok, true);
+  assert.equal(rQr.tipo, 'palavras');
+  assert.equal(rQr.segredo, cod.join(' '));
+
+  const hashFormatado = 'SHA-256: A1B2C3D4  E5F60718  99AABBCC  DDEEFF00\n11223344  55667788  9900AABB  CCDDEEFF';
+  const rHash = CodigoDeRecuperacao.lerEntrada(hashFormatado);
+  assert.equal(rHash.ok, true);
+  assert.equal(rHash.tipo, 'hash');
+  assert.equal(rHash.segredo, 'a1b2c3d4e5f6071899aabbccddeeff0011223344556677889900aabbccddeeff');
+});
