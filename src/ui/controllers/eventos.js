@@ -132,7 +132,7 @@ document.addEventListener('click', async e => {
     case 'seguranca-backup-senha': segBackupSenhaAlternar(); break;
     case 'seg-bio-lock': segBioLock(); break;
     case 'seg-esqueci': dlgEsqueciPin(); break;
-    case 'rec-codigo-abrir': case 'rec-bio-usar': case 'rec-cancelar': case 'rec-adiar': case 'rec-rever': case 'rec-conferir': case 'rec-depois': case 'rec-gerar': case 'rec-bio-config': case 'rec-vista': recAgir(a); break;
+    case 'rec-codigo-abrir': case 'rec-bio-usar': case 'rec-cancelar': case 'rec-adiar': case 'rec-rever': case 'rec-pdf': case 'rec-conferir': case 'rec-depois': case 'rec-gerar': case 'rec-bio-config': case 'rec-vista': recAgir(a); break;
     case 'onb-voltar': mostrarPrimeiroAcesso(1); break;
     case 'onb-pular': fecharPrimeiroAcesso(true); toast('Você pode configurar o PIN depois em Configurações'); break;
     case 'ver-senha': alternarSenha(el); break;

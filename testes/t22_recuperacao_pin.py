@@ -38,6 +38,28 @@ async def main():
       r['n'] == 8 and not r['copiar'] and r['ov'] and all(w not in r['hash'] for w in r['ps']), r)
     palavras1 = r['ps']
 
+    # R01b: Baixar PDF com as 8 palavras + hash SHA-256
+    pdf = await p.js(f"""(async()=>{{
+      const origUrl = URL.createObjectURL, origClick = HTMLAnchorElement.prototype.click;
+      let blobCap = null, nomeCap = '';
+      URL.createObjectURL = (b) => {{ blobCap = b; return 'blob:teste-pdf'; }};
+      HTMLAnchorElement.prototype.click = function() {{ nomeCap = this.download || ''; }};
+      try {{
+        document.querySelector('#recScr [data-act=rec-pdf]').click();
+        for (let i=0; i<40 && !blobCap; i++) await new Promise(r=>setTimeout(r, 50));
+      }} finally {{ URL.createObjectURL = origUrl; HTMLAnchorElement.prototype.click = origClick; }}
+      if (!blobCap) return {{ok:false}};
+      const arr = new Uint8Array(await blobCap.arrayBuffer());
+      const txt = new TextDecoder('latin1').decode(arr);
+      const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode({json.dumps(' '.join(palavras1))})));
+      const hash = Array.from(buf, b=>b.toString(16).padStart(2,'0')).join('');
+      return {{
+        ok: blobCap.type==='application/pdf' && nomeCap.endsWith('.pdf') && txt.startsWith('%PDF-1.4') && txt.trimEnd().endsWith('%%EOF') && txt.includes(hash) && {json.dumps(palavras1)}.every(w=>txt.includes('('+w+')')),
+        nome: nomeCap, mime: blobCap.type, temHash: txt.includes(hash), tam: arr.length
+      }};
+    }})()""")
+    T('R01b', 'botao Baixar PDF gera PDF-1.4 valido contendo as 8 palavras e o hash SHA-256 da chave', pdf.get('ok'), pdf)
+
     # Conferir 3 posicoes
     await p.clicar('#recScr [data-act=rec-conferir]')
     await p.esperar("document.querySelector('#recScr [data-form=rec-conferir]')", 10)
