@@ -89,7 +89,7 @@ test('ConferirPin: conferência simultânea é recusada', async () => {
 
 test('DefinirPin: grava o verificador e zera falhas; preserva opções; cofre corrompido recomeça; falha de gravação avisa', async () => {
   const cofre = comPin({ falhas: 3, ate: 9, minutos: 15, backupSenha: true });
-  await new DefinirPinUseCase({ cofre, cripto: new CriptoFalsa() }).executar('820417');
+  await new DefinirPinUseCase({ cofre, cripto: new CriptoFalsa() }).executar('820417', { troca: true });
   assert.equal(cofre.est.pin.hash, 'h-820417'); assert.equal(cofre.est.falhas, 0); assert.equal(cofre.est.minutos, 15); assert.equal(cofre.est.backupSenha, true);
   const ruim = new CofreFalso(); ruim.est = { corrompido: true, minutos: 99 };
   await new DefinirPinUseCase({ cofre: ruim, cripto: new CriptoFalsa() }).executar('820417');
@@ -144,4 +144,15 @@ test('EsqueciPin (RN-46): zera a memória do cofre e apaga tudo do app', () => {
   const cofre = new CofreFalso(); let apagou = 0;
   new EsqueciPinUseCase({ repositorio: { apagarTudoDoApp() { apagou++; } }, cofre }).executar();
   assert.deepEqual(cofre.log, ['zerar']); assert.equal(apagou, 1);
+});
+
+test('ZA-SEC-04: DefinirPin recusa sobrescrever um PIN existente sem troca confirmada', async () => {
+  const cofre = new CofreFalso();
+  const uc = new DefinirPinUseCase({ cofre, cripto: new CriptoFalsa() });
+  await uc.executar('820417');
+  const antes = JSON.stringify(cofre.ler());
+  await assert.rejects(uc.executar('999111'), /Já existe um PIN/);
+  assert.equal(JSON.stringify(cofre.ler()), antes);
+  await uc.executar('999111', { troca: true });
+  assert.notEqual(JSON.stringify(cofre.ler()), antes);
 });

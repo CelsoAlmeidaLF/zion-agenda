@@ -2328,7 +2328,7 @@ function alternarSenha(btn) {
 }
 const segTrava = (f, on) => f.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = on; });
 const segStatus = t => { const s = $('#segStatus'); if (s) s.textContent = t; };
-const gravarPinNovo = pin => definirPin.executar(pin);
+const gravarPinNovo = (pin, opcoes) => definirPin.executar(pin, opcoes);
 const SEG_FORMS = {
   async 'seg-ciente'(f, fd) {
     if (fd.getAll('ciente').length < 3) throw falha('Marque as três caixas para confirmar que você entendeu.', 'ciente');
@@ -2357,7 +2357,7 @@ const SEG_FORMS = {
     const pin = String(fd.get('pin') || ''), pin2 = String(fd.get('pin2') || '');
     const m = validarPinNovo(pin); if (m) throw falha(m, 'pin');
     if (pin !== pin2) throw falha('Os dois PIN não são iguais. Digite de novo.', 'pin2');
-    await gravarPinNovo(pin);
+    await gravarPinNovo(pin, {troca: true});
     closeDlg(); location.hash = '#/config'; renderSafe(); toast('PIN trocado');
   },
   async 'seg-pin-desligar'(f, fd) {
