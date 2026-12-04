@@ -3,6 +3,17 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.14.0] — não publicado
+
+### Alterado (`refactor`, SPEC-001 etapas 10 a 12; sem mudança de comportamento, de texto, de CSS nem do formato de dados e backup)
+- **Etapa 10:** casos de uso de agenda, comanda, clientes, equipe, serviços, comissões, caixa, configuração, primeiro acesso, backup (exportar, abrir, restaurar, apagar tudo, começar vazio, demonstração) e importação; consultas de agenda, cadastros, financeiro e sistema; `SessaoDeBloqueio`; dados de demonstração em `infrastructure/demo`; portas e adaptadores de download, planilhas, cifra de backup, contatos, instalação do PWA, armazenamento persistente e service worker. Domínio: `ClientesService.buscar`, `ConfiguracaoService.identificarPrimeiroAcesso`; `ErroBackup` passou para `domain/seguranca`.
+- **Etapa 11:** o `app-legado.js` foi dividido em `src/ui/{shell,views,dialogs,controllers}`, com o contexto da UI (`ui/contexto.js`) e o estado de tela (`EstadoDaTela`). `src/program.js` é a composição. Os módulos de UI não importam infraestrutura nem uns aos outros (sem import circular).
+- **Etapa 12:** `src/legado/` e `src/compat/` foram removidos. A ponte global dos testes e2e saiu do produto (ZA-SEC-03): agora é `testes/ponte-e2e.js`, carregada pelo harness por meio do gancho `__zionAntesDoBoot`, que o `program.js` espera antes do boot quando existe. `tools/verifica-camadas.mjs` não tem mais exceções.
+- O boot carrega mais módulos (cerca de 140); depois da primeira visita o service worker serve tudo do cache.
+
+### Incluído da 0.13.2 e 0.13.3 (já registrado abaixo)
+- Fixes ZA-SEC-06, ZA-SEC-07, HOM-01 a HOM-03.
+
 ## [0.13.3] — não publicado
 
 ### Corrigido (`fix`)

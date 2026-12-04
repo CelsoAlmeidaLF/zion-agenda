@@ -1,16 +1,20 @@
-// Ponte para os testes e2e (ADR-002, D9). TEMPORÁRIA: sai na etapa 12.
-import {ESQUEMA} from '../domain/estado/esquema-v5.js';
-import {FORMAS} from '../domain/catalogos.js';
-import {ID_RE, V, invalido} from '../domain/estado/validadores.js';
-import {KEY} from '../infrastructure/persistencia/local-storage-repositorio-estado.adapter.js';
-import {MIGRACOES, migrar} from '../domain/estado/migracoes.js';
-import {SCHEMA, horarioPadrao, segurancaPadrao} from '../domain/estado/estado-inicial.js';
-import {SEG_PIN_ITER} from '../domain/seguranca/parametros-cripto.js';
-import {aleatorio, b64d, b64e, derivarBits, iguais} from '../infrastructure/seguranca/webcrypto.adapter.js';
-import {validarEnvelope} from '../infrastructure/seguranca/backup-cifrado.js';
-import {escrever, APP_VERSION, SEGURANCA, SEG_FORMS, act, addCreditoCliente, addDays, agendamentosNoBloqueio, apagarTudoDoAparelho, ativarServico, autor, backupAutomatico, baixar, bioCriar, bioVerificar, blocoBloqueioHTML, bloquear, byId, closeDlg, comandaItens, comecarVazio, comissaoDoPeriodo, comissaoEstorno, conflito, criarAgendamento, dateObj, dayLabel, dlg, dlgAgendamento, dlgCliente, dlgConfig, dlgEstorno, dlgInativar, dlgMov, dlgProf, dlgServ, dlgStatus, dlgValor, editarAgendamento, emptyDb, esc, estCalc, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, formaNome, fromC, futurosAbertosDoProf, gravarMeta, hourPx, inativarProfissional, iniciosDoDia, instalacao, janelaDoDia, lerArquivoPlanilha, lerMeta, limparSeguranca, mudarStatus, nowMin, openDlg, optionsServ, pagarComissoes, parseMoney, pctEfetivo, periodoComissao, pill, planejarEstorno, profsAgenda, reativarProfissional, receberPendente, removerBloqueio, removerRegraComissao, render, renderAlertas, renderSafe, restaurar, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed, segBioLock, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segMem, segNovo, segurancaAoAbrir, segurancaAtiva, segurancaConfigurar, segurancaDesativar, senhaBackupLigada, serializarBackup, servicosDoProf, sessao, somaC, tela, textoDoBackup, toC, toast, today, tx, uid, uow, validarBloqueio, validarDb, validarDisponibilidade} from '../ui/contexto.js';
+// Ponte para os testes e2e (ADR-002 D9; ZA-SEC-03 do Pedro). Fica FORA do produto: só os testes a carregam.
+// Até a versão 0.8.0 o app era um script clássico e ~145 nomes eram globais; os testes (Runtime.evaluate) chamam esses nomes direto
+// (`fechar(...)`, `tx(...)`, `db = emptyDb()`, `bloqueado = true`...). Aqui cada nome volta a existir em globalThis com a mesma semântica,
+// lendo e escrevendo pelo contexto da UI (src/ui/contexto.js) e pelos módulos de src/.
+// Quem carrega: testes/lib.py injeta `window.__zionAntesDoBoot`, que o src/program.js chama (e espera) antes do boot. O produto não conhece este arquivo.
+import {ESQUEMA} from '../src/domain/estado/esquema-v5.js';
+import {FORMAS} from '../src/domain/catalogos.js';
+import {ID_RE, V, invalido} from '../src/domain/estado/validadores.js';
+import {KEY} from '../src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js';
+import {MIGRACOES, migrar} from '../src/domain/estado/migracoes.js';
+import {SCHEMA, horarioPadrao, segurancaPadrao} from '../src/domain/estado/estado-inicial.js';
+import {SEG_PIN_ITER} from '../src/domain/seguranca/parametros-cripto.js';
+import {aleatorio, b64d, b64e, derivarBits, iguais} from '../src/infrastructure/seguranca/webcrypto.adapter.js';
+import {validarEnvelope} from '../src/infrastructure/seguranca/backup-cifrado.js';
+import {escrever, APP_VERSION, SEGURANCA, SEG_FORMS, act, addCreditoCliente, addDays, agendamentosNoBloqueio, apagarTudoDoAparelho, ativarServico, autor, backupAutomatico, baixar, bioCriar, bioVerificar, blocoBloqueioHTML, bloquear, byId, closeDlg, comandaItens, comecarVazio, comissaoDoPeriodo, comissaoEstorno, conflito, criarAgendamento, dateObj, dayLabel, dlg, dlgAgendamento, dlgCliente, dlgConfig, dlgEstorno, dlgInativar, dlgMov, dlgProf, dlgServ, dlgStatus, dlgValor, editarAgendamento, emptyDb, esc, estCalc, estado, estornar, excluirServico, exportar, exportarBackupAutomatico, falha, fechar, formaNome, fromC, futurosAbertosDoProf, gravarMeta, hourPx, inativarProfissional, iniciosDoDia, instalacao, janelaDoDia, lerArquivoPlanilha, lerMeta, limparSeguranca, mudarStatus, nowMin, openDlg, optionsServ, pagarComissoes, parseMoney, pctEfetivo, periodoComissao, pill, planejarEstorno, profsAgenda, reativarProfissional, receberPendente, removerBloqueio, removerRegraComissao, render, renderAlertas, renderSafe, restaurar, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed, segBioLock, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segMem, segNovo, segurancaAoAbrir, segurancaAtiva, segurancaConfigurar, segurancaDesativar, senhaBackupLigada, serializarBackup, servicosDoProf, sessao, somaC, tela, textoDoBackup, toC, toast, today, tx, uid, uow, validarBloqueio, validarDb, validarDisponibilidade} from '../src/ui/contexto.js';
 
-/* Ponte para os testes e2e: nome global -> [leitura, escrita?]. Instalada por src/compat/globais-legado.js. */
+/* nome global -> [leitura, escrita?] */
 export const PONTE = {
   APP_VERSION: [() => APP_VERSION, v => escrever('APP_VERSION', v)],
   ESQUEMA: [() => ESQUEMA],
@@ -165,3 +169,8 @@ export const PONTE = {
   validarDisponibilidade: [() => validarDisponibilidade],
   validarEnvelope: [() => validarEnvelope],
 };
+
+/** instala os globais; o program.js só dá o boot depois que isto termina */
+export function instalar() {
+  for (const [nome, [get, set]] of Object.entries(PONTE)) Object.defineProperty(globalThis, nome, { get, set, configurable: true, enumerable: false });
+}

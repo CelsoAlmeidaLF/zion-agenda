@@ -152,6 +152,7 @@ async def main():
         ferramenta(app)
         out = subprocess.run(['node', str(app / 'tools' / 'publicar-hom.mjs'), str(app / 'hom')], capture_output=True, text=True)
         assert out.returncode == 0, out.stdout + out.stderr
+        (app / 'hom' / 'testes').mkdir(); shutil.copy(app / 'testes' / 'ponte-e2e.js', app / 'hom' / 'testes' / 'ponte-e2e.js')  # a ponte e2e da copia hom (a copia hom so tem o SHELL)
         porta = E.porta_livre()
         srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(porta), '--bind', '127.0.0.1'], cwd=str(app), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:

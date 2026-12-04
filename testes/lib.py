@@ -240,6 +240,8 @@ class Pagina:
     async def _habilitar(self):
         for d in ('Page.enable', 'Runtime.enable', 'Log.enable'):
             await self._enviar(d, {})
+        # ponte e2e (SPEC-001 etapa 12): fora do produto; o src/program.js espera esta funcao antes do boot (ZA-SEC-03)
+        await self._enviar('Page.addScriptToEvaluateOnNewDocument', {'source': "window.__zionAntesDoBoot=()=>import(new URL('testes/ponte-e2e.js',document.baseURI).href).then(m=>m.instalar());"})
         if self.viewport:
             await self._enviar('Emulation.setDeviceMetricsOverride', self.viewport)
 

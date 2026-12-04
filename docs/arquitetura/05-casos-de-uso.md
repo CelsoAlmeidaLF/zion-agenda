@@ -3,7 +3,7 @@ tipo: documentacao-arquitetura
 secao: 5 - Casos de uso
 data: 2026-12-03
 autor: Paulo (Tech Lead)
-status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da etapa 10 da SPEC-001; implementados na 0.13.0: os casos de uso de segurança (UC de PIN, biometria, Esqueci o PIN, backup com senha); os demais continuam como funções do legado até a etapa 10
+status: vigente (comportamento da 0.8.0); todos os casos de uso estão implementados em src/application/use-cases desde a 0.14.0
 ---
 
 # 5. Casos de uso
@@ -17,7 +17,7 @@ status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da etapa 10 
 
 ## 5.2 Catálogo
 
-| UC | Caso de uso | Ator | Regras | Classe (alvo; etapa 10) | Tela |
+| UC | Caso de uso | Ator | Regras | Classe | Tela |
 |---|---|---|---|---|---|
 | UC-01 | Agendar atendimento (com cadastro rápido de cliente) | Gestor | RN-01, 02, 03, 11, 22, 34, 47, 48, 49, 51 | `AgendarAtendimentoUseCase` | Agenda, Comandas, Ficha do cliente |
 | UC-02 | Editar ou remarcar agendamento | Gestor | RN-19 a 22 | `EditarAgendamentoUseCase` | Comanda |
@@ -40,8 +40,8 @@ status: vigente (comportamento da 0.8.0); coluna "Classe" é o alvo da etapa 10 
 | UC-19 | Ver o caixa do dia; lançar entrada ou saída; definir valor inicial | Gestor | RN-55, 56 | `ConsultasFinanceiro`, `LancarMovimentoUseCase`, `DefinirCaixaInicialUseCase` | Caixa |
 | UC-20 | Configurar identificação | Gestor | RN-57 | `SalvarIdentificacaoUseCase` | Configurações |
 | UC-21 | Configurar horário de funcionamento e grade | Gestor | RN-11 | `SalvarHorarioUseCase` | Configurações |
-| UC-22 | Configurar periodicidade das comissões | Gestor | RN-36 | `SalvarPeriodoUseCase` | Configurações |
-| UC-23 | Exportar backup (com ou sem senha); baixar cópia automática; configurar lembrete | Gestor | RN-38, 46 | `ExportarBackupUseCase`, `ExportarCopiaAutomaticaUseCase`, `SalvarLembreteUseCase` | Configurações, aviso no topo |
+| UC-22 | Configurar periodicidade das comissões | Gestor | RN-36 | `SalvarPeriodoComissaoUseCase` | Configurações |
+| UC-23 | Exportar backup (com ou sem senha); baixar cópia automática; configurar lembrete | Gestor | RN-38, 46 | `ExportarBackupUseCase`, `ExportarCopiaAutomaticaUseCase`, `SalvarLembreteBackupUseCase` | Configurações, aviso no topo |
 | UC-24 | Restaurar backup | Gestor | RN-46, RT-26, RT-29 | `RestaurarBackupUseCase` | Configurações, Recuperação |
 | UC-25 | Importar planilha (serviços, clientes, profissionais) e baixar modelos | Gestor | RN-58 a 60 | `PlanejarImportacaoPlanilhaUseCase`, `AplicarImportacaoPlanilhaUseCase` | Configurações |
 | UC-26 | Apagar todos os dados do aparelho | Gestor | RN-39 | `ApagarTudoUseCase` | Configurações |

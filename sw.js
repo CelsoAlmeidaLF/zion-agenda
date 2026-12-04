@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = /(^|\/)hom(\/|$)/.test(self.location.pathname) ? 'zionhom-' : 'zion-agenda-'; // ZA-SEC-02: hom e produção dividem a origem
-const VERSION = PREFIXO + 'v0.13.3';
+const VERSION = PREFIXO + 'v0.14.0';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
@@ -27,7 +27,6 @@ const SHELL = [
   './src/application/use-cases/importacao/importacao.use-cases.js',
   './src/application/use-cases/seguranca/alternar-backup-senha.use-case.js', './src/application/use-cases/seguranca/biometria.use-cases.js', './src/application/use-cases/seguranca/conferir-pin.use-case.js', './src/application/use-cases/seguranca/definir-minutos-bloqueio.use-case.js', './src/application/use-cases/seguranca/definir-pin.use-case.js', './src/application/use-cases/seguranca/desligar-pin.use-case.js', './src/application/use-cases/seguranca/esqueci-pin.use-case.js',
   './src/application/use-cases/servicos/servicos.use-cases.js',
-  './src/compat/ponte-e2e.js',
   './src/domain/agenda/agenda.service.js', './src/domain/agenda/agendamento.js', './src/domain/agenda/disponibilidade.js', './src/domain/agenda/horario-funcionamento.js', './src/domain/agenda/politica-de-conflito.js',
   './src/domain/backup/lembrete-de-backup.js',
   './src/domain/caixa/caixa.service.js',

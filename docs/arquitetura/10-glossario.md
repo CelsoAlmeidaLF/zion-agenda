@@ -74,7 +74,8 @@ status: vigente
 | **Composition root** | O único lugar que cria e liga os objetos: `src/program.js` |
 | **Unidade de trabalho** | Executa uma alteração de forma atômica: tudo grava ou nada muda (o antigo `tx`) |
 | **EventBus** | Canal síncrono por onde os casos de uso avisam fatos (`fechamento.realizado`) |
-| **Ponte de compatibilidade** | `src/compat/globais-legado.js`: nomes globais antigos para os testes e2e (temporária) |
+| **Ponte dos testes** | `testes/ponte-e2e.js`: nomes globais antigos para os testes e2e; fora do produto, carregada pelo harness (`__zionAntesDoBoot`) |
+| **Contexto da UI** | `src/ui/contexto.js`: ligações vivas entre módulos de tela e a composição |
 | **Strangler fig** | Migração por substituição gradual, com o sistema funcionando em cada passo |
 | **CDP** | Chrome DevTools Protocol, usado pelos testes e2e |
 | **XFAIL / XPASS** | Falha já conhecida (não reprova) / falha conhecida que passou a passar |

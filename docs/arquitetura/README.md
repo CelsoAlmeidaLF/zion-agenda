@@ -2,7 +2,7 @@
 tipo: documentacao-arquitetura
 data: 2026-12-03
 autor: Paulo (Tech Lead)
-status: vigente para a 0.8.0 (comportamento) e alvo da 0.9.0 (estrutura); seções marcadas "A ATUALIZAR" ficam com o João ao fim da SPEC-001
+status: vigente para a 0.8.0 (comportamento) e alvo da 0.9.0 (estrutura); seções que descreviam a estrutura alvo foram atualizadas pelo João ao fim da SPEC-001 (0.14.0)
 projeto: ZION Agenda
 ---
 
@@ -37,6 +37,6 @@ Documentos relacionados: [ADR-002](../adr/ADR-002-arquitetura-hexagonal-es-modul
 
 - Mudou uma regra no código: atualize o **REGRAS.md** (canônico) e a linha da RN em `03-regras-de-negocio.md` **no mesmo commit**.
 - Novo caso de uso: entrada em `05-casos-de-uso.md`, requisito em `06`, critério em `08`, teste em `09`.
-- Seções com **A ATUALIZAR (João, fim da SPEC-001)** descrevem a estrutura alvo do ADR-002; o João troca pelo que ficou no código ao terminar a etapa 12.
+- As seções de estrutura (2.2 a 2.4 e 5) refletem o código da 0.14.0.
 - Frontmatter obrigatório: `tipo`, `data`, `autor`, `status`.
 - `docs/` está no git desde 03/12/2026 (decisão do Celso, ADR-002 §5).

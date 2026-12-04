@@ -59,49 +59,38 @@ flowchart LR
 | Domínio | `src/domain/` | Regras de negócio (RN-01 a RN-47 e as propostas), value objects, entidades, serviços de domínio, esquema v5, validação e migração dos dados. Interfaces `Relogio` e `GeradorDeId` | nada fora de `domain` |
 | Aplicação | `src/application/` | Casos de uso (um por intenção do usuário), consultas para as telas, unidade de trabalho (atomicidade), estado da aplicação, portas de I/O, `EventBus` | `domain` |
 | Infraestrutura | `src/infrastructure/` | Adaptadores das portas: `localStorage`, sincronização entre abas, WebCrypto, WebAuthn, planilhas, download, relógio do sistema, gerador de id, PWA, dados de demonstração | `domain`, `application` |
-| UI | `src/ui/` | Adaptadores de entrada: views, diálogos, controladores de eventos do DOM, router, foco, toast, alertas, tela de bloqueio | `application`, `domain` (só value objects, catálogos e formatadores) |
-| Composição | `src/program.js` | Cria todos os objetos, injeta dependências, instala a ponte e dá o boot. Guarda `APP_VERSION` | tudo |
-| Compatibilidade | `src/compat/` | Ponte temporária: expõe em `globalThis` os nomes que os testes e2e usam (ADR-002 D9) | tudo (só o `program.js` importa) |
+| UI | `src/ui/` | Adaptadores de entrada: `shell/` (átomos, ícones, formatadores, roteador, foco, toast), `views/`, `dialogs/`, `controllers/` (eventos do DOM, tela de bloqueio, backup, importação, PWA, boot), `contexto.js` (ponto de encontro) e `estado-da-tela.js` | `application`, `domain` (só value objects, catálogos e formatadores); nunca `infrastructure` |
+| Composição | `src/program.js` | Cria todos os objetos (adaptadores, estado, serviços, casos de uso), entrega-os ao contexto da UI (`definirContexto`) e dá o boot. Guarda `APP_VERSION`. Se a página definir `__zionAntesDoBoot` (só o harness de testes), o boot espera por ele | tudo |
 
 A regra é verificada por `tools/verifica-camadas.mjs` (ADR-002 D11).
 
-## 2.3 Estrutura de arquivos (código real, etapa 9 da SPEC-001)
+## 2.3 Estrutura de arquivos (código real, fim da SPEC-001)
 
-A refatoração sai como **0.13.0** (a 0.9.0 do ADR-002 foi renumerada porque o Gemini publicou a 0.10.0 a 0.12.1 no meio do caminho). Etapas 1 a 9 estão no código; **as etapas 10 (casos de uso e consultas), 11 (UI em módulos) e 12 (fim do legado) estão pendentes**: a tela, os controladores e o `boot` ainda vivem em `src/legado/app-legado.js`, que importa tudo o que já foi migrado. `src/legado/` é a única pasta isenta do `verifica-camadas` até a etapa 12.
+A refatoração saiu como **0.14.0** (a 0.9.0 do ADR-002 foi renumerada porque o Gemini publicou a 0.10.0 a 0.12.1 no meio do caminho; as correções 0.13.1 a 0.13.3 entraram no meio). As 12 etapas estão no código: não existe mais `src/legado/` nem `src/compat/`, e `tools/verifica-camadas.mjs` não tem exceção.
 
 ```
 index.html  sw.js  app.css  manifest.webmanifest  package.json
-src/program.js        composition root; APP_VERSION
-src/compat/           ponte para os testes e2e (globais-legado.js)
-src/legado/           app-legado.js (tela e controladores; sai na etapa 12)
-src/application/estado/  estado-da-aplicacao.js, unidade-de-trabalho.js
-src/application/eventos/  event-bus.js, evento-de-dominio.js, nomes-eventos.js
-src/application/ports/  biometria.port.js, cofre-bloqueio.port.js, cripto-pin.port.js, repositorio-estado.port.js
-src/application/use-cases/seguranca/  alternar-backup-senha.use-case.js, biometria.use-cases.js, conferir-pin.use-case.js, definir-pin.use-case.js, desligar-pin.use-case.js, esqueci-pin.use-case.js
-src/compat/  globais-legado.js
-src/domain/agenda/  agendamento.js, agenda.service.js, disponibilidade.js, horario-funcionamento.js, politica-de-conflito.js
-src/domain/backup/  lembrete-de-backup.js
-src/domain/caixa/  caixa.service.js
-src/domain/  catalogos.js
-src/domain/clientes/  clientes.service.js, contatos-externos.js
-src/domain/comanda/  comanda.js, estorno.service.js, fechamento.service.js
-src/domain/comissoes/  calculo-de-comissao.js, comissoes.service.js
-src/domain/compartilhado/  data-iso.js, dinheiro.js, erros.js, gerador-id.js, hora.js, percentual.js, relogio.js, telefone.js, texto.js
-src/domain/configuracao/  configuracao.service.js
-src/domain/equipe/  equipe.service.js
-src/domain/estado/  consulta-estado.js, esquema-v5.js, estado-inicial.js, migracoes.js, validadores.js, validador-estado.js
-src/domain/importacao/  celulas.js, importacao-planilha.service.js, limites-planilha.js, modelos-planilha.js
-src/domain/seguranca/  parametros-cripto.js, politica-pin.js, politica-senha-backup.js
-src/domain/servicos/  servicos.service.js
-src/infrastructure/navegador/  contatos-celular.adapter.js, gerador-id-cripto.adapter.js, relogio-sistema.adapter.js
-src/infrastructure/persistencia/  local-storage-repositorio-estado.adapter.js, sincronizacao-abas.adapter.js
-src/infrastructure/planilhas/  csv.js, leitor-planilha.js, neutralizacao.js, xlsx.js, zip.js
-src/infrastructure/seguranca/  backup-cifrado.js, cripto-pin.adapter.js, local-storage-cofre-bloqueio.adapter.js, webauthn-biometria.adapter.js, webcrypto.adapter.js
-src/legado/  app-legado.js
-src/  program.js
-tools/                verifica-versao.mjs, verifica-camadas.mjs, lista-shell.mjs
-testes/               e2e (Python + CDP, t1 a t19) e unit/ (node --test)
+src/program.js           composição; APP_VERSION; gancho __zionAntesDoBoot (testes)
+src/domain/              regras (agenda, caixa, clientes, comanda, comissoes, compartilhado, configuracao, equipe, estado, importacao, seguranca, servicos, backup)
+src/application/estado/  estado-da-aplicacao.js, unidade-de-trabalho.js, sessao-de-bloqueio.js
+src/application/eventos/ event-bus.js, evento-de-dominio.js, nomes-eventos.js
+src/application/ports/   repositório, cofre, cripto de PIN, biometria, arquivos, cifra de backup, dados de demo, planilhas, contatos, armazenamento persistente, instalação
+src/application/use-cases/  agenda, comanda, clientes, equipe, servicos, comissoes, caixa, configuracao (+ primeiro acesso), backup, importacao, seguranca; caso-de-uso.js (base: transação + eventos)
+src/application/consultas/  consultas-agenda.js, consultas-cadastros.js, consultas-financeiro.js, consultas-sistema.js
+src/infrastructure/      persistencia (localStorage, abas), seguranca (WebCrypto, cofre, WebAuthn, cifra de backup), planilhas (csv, zip, xlsx), navegador (relógio, ids, download, contatos, instalação do PWA, armazenamento persistente, service worker), demo (dados de demonstração)
+src/ui/contexto.js       ligações vivas entre módulos de UI e composição (registrar/definirContexto/escrever); tela = EstadoDaTela
+src/ui/estado-da-tela.js rota, seleção, diálogos abertos e demais estados voláteis da tela
+src/ui/shell/            atalhos, formatadores, icones, componentes (avatar, toast, setBar), roteador (render, foco, comanda)
+src/ui/views/            agenda, comanda, caixa, clientes, config, equipe, pin
+src/ui/dialogs/          base (diálogo e confirmação), agenda, horario, cadastros, estorno
+src/ui/controllers/      eventos (click, input, change, submit), bloqueio (tranca, PIN, SEG_FORMS), primeiro-acesso, backup, importacao, pwa, inicializacao (boot)
+tools/                   verifica-versao.mjs, verifica-camadas.mjs, lista-shell.mjs, publicar-hom.mjs
+testes/                  e2e (Python + CDP, t1 a t20), ponte-e2e.js (globais dos testes, fora do produto) e unit/ (node --test)
 ```
+
+**Contexto da UI.** Os módulos de `src/ui/` não importam uns aos outros (o grafo teria ciclos: telas chamam diálogos que chamam telas). Cada módulo importa de `contexto.js` o que usa e registra o que expõe (`registrar({...})`); a composição entrega serviços, casos de uso e adaptadores com `definirContexto`. As ligações são `export let` vivas, então uma troca (`escrever`) vale para todos. A infraestrutura chega por injeção, nunca por import (a regra de camadas é verificada).
+
+**Ponte dos testes.** Os testes e2e chamam nomes globais (`fechar`, `db`, `toast`...). Em vez de expor isso no produto (ZA-SEC-03), `testes/lib.py` injeta `window.__zionAntesDoBoot`, que importa `testes/ponte-e2e.js`; ele instala os globais lendo e escrevendo pelo contexto e pelos módulos de `src/`.
 
 ## 2.4 Componentes do domínio e da aplicação (código real)
 
@@ -117,12 +106,14 @@ testes/               e2e (Python + CDP, t1 a t19) e unit/ (node --test)
 | Comissões | `ComissoesService` | RN-08, 32, 33, 35, 36 |
 | Caixa | `CaixaService` | caixa do dia, RN-55 e 56 |
 | Configuração | `ConfiguracaoService` | RN-11, 36, 38, 57 |
-| Backup | `lembreteDeBackupVencido`, `dataLocalDoInstante` (`domain/backup`) | RN-38 (comparação em data local) |
+| Backup | `lembreteDeBackupVencido`, `dataLocalDoInstante` (`domain/backup`); `ExportarBackup`, `ExportarDadosOriginais`, `ExportarCopiaAutomatica`, `RegistrarBackupExportado`, `AbrirBackup`, `RestaurarBackup`, `ApagarTudo`, `ComecarVazio`, `CarregarDemo` (aplicação); `DadosDemoPadrao` (infraestrutura) | RN-38, 39, 46 |
+| Casos de uso (etapa 10) | `AgendarAtendimento`, `EditarAgendamento`, `MudarStatus`, `ExcluirItemComanda`, `SalvarBloqueio`, `RemoverBloqueio`, `FecharComanda`, `ReceberPendente`, `PlanejarEstorno`, `EstornarFechamento`, `SalvarCliente`, `ExcluirCliente`, `AdicionarCredito`, `SalvarProfissional`, `Inativar/ReativarProfissional`, `SalvarServico`, `AtivarServico`, `ExcluirServico`, `SalvarRegraComissao`, `RemoverRegraComissao`, `PagarComissoes`, `LancarMovimento`, `DefinirCaixaInicial`, `SalvarIdentificacao`, `IdentificarUsuario`, `SalvarHorario`, `SalvarPeriodoComissao`, `SalvarLembreteBackup`, `MarcarPrimeiroAcessoFeito`, `RegistrarPrimeiroUso`, `LerPlanilha`, `PlanejarImportacaoPlanilha`, `AplicarImportacaoPlanilha`, `BaixarModeloPlanilha`, `DefinirMinutosBloqueio` | todas as RN acima; cada um roda numa transação e emite o evento depois de gravar |
+| Consultas | `ConsultasAgenda`, `ConsultasCadastros`, `ConsultasFinanceiro`, `ConsultasSistema` | leitura para as telas, sem mutar |
 | Segurança | `PoliticaDePin`, `validarSenhaBackup`, `parametros-cripto` (domínio); `LocalStorageCofreBloqueio`, `CriptoPinWebCrypto`, `WebAuthnBiometria`, `backup-cifrado` (infraestrutura); `ConferirPin`, `DefinirPin`, `DesligarPin`, `AlternarBackupSenha`, `AlternarBiometria`, `DesbloquearPorBiometria`, `EsqueciPin` (casos de uso) | RN-41 a 46 |
 | Importação | `ImportacaoPlanilhaService`, `celulas`, `limites-planilha`, `modelos-planilha` (domínio); `csv`, `zip`, `xlsx`, `neutralizacao`, `leitor-planilha` (infraestrutura) | RN-58 a 60 |
 | Estado e persistência | `EstadoDaAplicacao`, `UnidadeDeTrabalho`, `EventBus`, `RepositorioEstadoPort`, `LocalStorageRepositorioEstado`, `SincronizacaoAbas` | atomicidade, conflito entre abas |
 
-**Ainda no legado (etapas 10 a 12):** casos de uso de backup (exportar, restaurar, começar vazio, demonstração, apagar tudo), consultas das telas, views, diálogos, controladores de formulário e o boot.
+**UI (etapa 11):** `ui/contexto.js`, `EstadoDaTela`, `shell/`, `views/`, `dialogs/`, `controllers/`.
 
 ## 2.5 Modelo de dados (esquema v5, inalterado na 0.13.0)
 
@@ -204,7 +195,7 @@ Ler o arquivo (até 20 MB) → se for cifrado, pedir a senha e decifrar → vali
 
 ### Boot
 
-`program.js`: cria adaptadores, estado, serviços, casos de uso e UI → instala a ponte → carrega (base vazia, base válida, ou tela de recuperação se ilegível; **nunca semeia** exemplo) → ouve `storage`, `hashchange`, `resize` e o relógio de 60 s → grava `since` → abre trancado se o PIN estiver ligado → renderiza → pede armazenamento persistente → `?demo=1` (com confirmação). Mesma ordem da 0.8.0.
+`program.js`: cria adaptadores, estado, serviços, casos de uso e UI → (gancho dos testes, se existir) → carrega (base vazia, base válida, ou tela de recuperação se ilegível; **nunca semeia** exemplo) → ouve `storage`, `hashchange`, `resize` e o relógio de 60 s → grava `since` → abre trancado se o PIN estiver ligado → renderiza → pede armazenamento persistente → `?demo=1` (com confirmação). Mesma ordem da 0.8.0.
 
 ## 2.7 Eventos de domínio
 

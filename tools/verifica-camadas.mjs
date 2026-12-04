@@ -8,10 +8,8 @@
 //   infrastructure  -> domain, application, infrastructure
 //   ui              -> application, domain, ui   (nunca infrastructure: recebe tudo por injeção)
 //   program.js      -> tudo
-//   compat          -> tudo (ponte para os testes e2e; só o program.js importa)
 // Em domain e application também é proibido tocar API de navegador (window, document, localStorage, navigator,
 // crypto, location, matchMedia) e o relógio do sistema (Date.now(), new Date() sem argumento).
-// src/legado/ é a exceção TEMPORÁRIA da migração (SPEC-001): fica fora das regras até a etapa 12.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,9 +23,7 @@ const PERMITIDO = {
   application: ['domain', 'application'],
   infrastructure: ['domain', 'application', 'infrastructure'],
   ui: ['application', 'domain', 'ui'],
-  compat: ['domain', 'application', 'infrastructure', 'ui', 'compat', 'legado'],
-  program: ['domain', 'application', 'infrastructure', 'ui', 'compat', 'legado', 'program'],
-  legado: null // exceção temporária: sem regra
+  program: ['domain', 'application', 'infrastructure', 'ui', 'program'],
 };
 const API_PROIBIDA = [
   [/\bwindow\b/, 'window'], [/\bdocument\b/, 'document'], [/\blocalStorage\b/, 'localStorage'], [/\bnavigator\b/, 'navigator'],
@@ -97,7 +93,6 @@ for (const arq of todos) {
     alvos.push(alvo);
     const cAlvo = camadaDe(alvo), ok = PERMITIDO[camada];
     if (ok && !ok.includes(cAlvo) && cAlvo !== camada) erros.push(`${rel} (${camada}) importa ${relative(raiz, alvo)} (${cAlvo}): fere a regra de dependência`);
-    if (cAlvo === 'compat' && camada !== 'program' && camada !== 'compat') erros.push(`${rel}: só o program.js importa src/compat/`);
   }
   grafo.set(arq, alvos);
   if (camada === 'domain' || camada === 'application') {
@@ -106,7 +101,7 @@ for (const arq of todos) {
   }
 }
 
-// import circular (busca em profundidade; o legado entra no grafo, mas ninguém o importa de volta)
+// import circular (busca em profundidade)
 const estado = new Map();
 const pilha = [];
 function visitar(a) {

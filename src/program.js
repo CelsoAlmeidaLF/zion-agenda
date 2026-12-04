@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.13.3';
+export const APP_VERSION = '0.14.0';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';
@@ -83,7 +83,6 @@ import './ui/controllers/importacao.js';
 import './ui/controllers/pwa.js';
 import './ui/controllers/eventos.js';
 import './ui/controllers/inicializacao.js';
-import {PONTE} from './compat/ponte-e2e.js';
 
 // Legado da migração hexagonal (SPEC-001): o antigo app.js, carregado como módulo. Será esvaziado etapa a etapa e apagado na etapa 12.
 /* =========================================================
@@ -227,5 +226,8 @@ const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consu
 registrarServiceWorker(window);
 
 definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
-for (const [nome, [get, set]] of Object.entries(PONTE)) Object.defineProperty(globalThis, nome, {get, set, configurable: true, enumerable: false}); // ponte e2e: antes do boot (os testes esperam `typeof db !== 'undefined'`)
-boot();
+// Gancho dos testes e2e (ZA-SEC-03): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
+// Em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
+const antesDoBoot = globalThis.__zionAntesDoBoot;
+if (typeof antesDoBoot === 'function') Promise.resolve().then(antesDoBoot).catch((er) => console.error(er)).then(boot);
+else boot();
