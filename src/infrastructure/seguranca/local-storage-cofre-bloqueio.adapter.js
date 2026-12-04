@@ -2,19 +2,20 @@ import { CofreBloqueioPort } from '../../application/ports/cofre-bloqueio.port.j
 import { MINUTOS_OPCOES, MINUTOS_PADRAO } from '../../domain/seguranca/politica-pin.js';
 import { BACKUP_ITER_MIN, BACKUP_ITER_MAX } from '../../domain/seguranca/parametros-cripto.js';
 import { b64d } from './webcrypto.adapter.js';
+import { CHAVES } from '../persistencia/prefixo-armazenamento.js';
 
-export const SEG_KEY = 'zion-agenda.seg';
+export const SEG_KEY = CHAVES.SEG_KEY;
 
-/** Cofre do bloqueio sobre o localStorage (chave zion-agenda.seg). Lógica movida do app.js 0.8.0 sem alteração (revisão do Pedro). */
+/** Cofre do bloqueio sobre o localStorage (chave <prefixo>seg; ver prefixo-armazenamento.js). Lógica movida do app.js 0.8.0 sem alteração (revisão do Pedro). */
 export class LocalStorageCofreBloqueio extends CofreBloqueioPort {
-  #acesso;
+  #acesso; #chave;
   /** fallback em memória para impedir bypass do lockout quando o localStorage está cheio */
   #mem = { ativo: false, falhas: 0, ate: 0 };
-  /** @param {{storage: Storage | (() => Storage)}} deps */
-  constructor({ storage }) { super(); this.#acesso = typeof storage === 'function' ? storage : () => storage; }
+  /** @param {{storage: Storage | (() => Storage), chave?: string}} deps (`chave`: injetável por ambiente, ZA-SEC-02) */
+  constructor({ storage, chave = SEG_KEY }) { super(); this.#acesso = typeof storage === 'function' ? storage : () => storage; this.#chave = chave; }
 
   ler() {
-    let raw; try { raw = this.#acesso().getItem(SEG_KEY); } catch { return null; }
+    let raw; try { raw = this.#acesso().getItem(this.#chave); } catch { return null; }
     if (raw === null) return null;
     const segMem = this.#mem;
     try {
@@ -34,7 +35,7 @@ export class LocalStorageCofreBloqueio extends CofreBloqueioPort {
 
   gravar(est) {
     const { corrompido, ...limpo } = est;
-    this.#acesso().setItem(SEG_KEY, JSON.stringify({ v: 1, pin: limpo.pin, bio: limpo.bio, minutos: limpo.minutos, backupSenha: limpo.backupSenha, falhas: limpo.falhas, ate: limpo.ate }));
+    this.#acesso().setItem(this.#chave, JSON.stringify({ v: 1, pin: limpo.pin, bio: limpo.bio, minutos: limpo.minutos, backupSenha: limpo.backupSenha, falhas: limpo.falhas, ate: limpo.ate }));
     this.#mem.ativo = false; this.#mem.falhas = limpo.falhas; this.#mem.ate = limpo.ate;
   }
 

@@ -6,7 +6,7 @@
  * Regra de release: toda mudança em arquivo do SHELL sobe a VERSION (e APP_VERSION
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
-const PREFIXO = 'zion-agenda-';
+const PREFIXO = /(^|\/)hom(\/|$)/.test(self.location.pathname) ? 'zionhom-' : 'zion-agenda-'; // ZA-SEC-02: hom e produção dividem a origem
 const VERSION = PREFIXO + 'v0.13.1';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
@@ -31,7 +31,7 @@ const SHELL = [
   './src/domain/seguranca/parametros-cripto.js', './src/domain/seguranca/politica-pin.js', './src/domain/seguranca/politica-senha-backup.js',
   './src/domain/servicos/servicos.service.js',
   './src/infrastructure/navegador/contatos-celular.adapter.js', './src/infrastructure/navegador/gerador-id-cripto.adapter.js', './src/infrastructure/navegador/relogio-sistema.adapter.js',
-  './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
+  './src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js', './src/infrastructure/persistencia/prefixo-armazenamento.js', './src/infrastructure/persistencia/sincronizacao-abas.adapter.js',
   './src/infrastructure/planilhas/csv.js', './src/infrastructure/planilhas/leitor-planilha.js', './src/infrastructure/planilhas/neutralizacao.js', './src/infrastructure/planilhas/xlsx.js', './src/infrastructure/planilhas/zip.js',
   './src/infrastructure/seguranca/backup-cifrado.js', './src/infrastructure/seguranca/cripto-pin.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js', './src/infrastructure/seguranca/webauthn-biometria.adapter.js', './src/infrastructure/seguranca/webcrypto.adapter.js',
   './src/legado/app-legado.js',

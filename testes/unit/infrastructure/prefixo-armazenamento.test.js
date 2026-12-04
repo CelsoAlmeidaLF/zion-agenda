@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PREFIXO_PRODUCAO, PREFIXO_HOM, prefixoDoCaminho, chavesDe, CHAVES } from '../../../src/infrastructure/persistencia/prefixo-armazenamento.js';
+import { LocalStorageCofreBloqueio, SEG_KEY } from '../../../src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js';
+import { ArmazenamentoFalso } from '../duplas/armazenamento-falso.js';
+import { gerarHom, arquivosPublicados } from '../../../tools/publicar-hom.mjs';
+
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+test('ZA-SEC-02: prefixo pelo caminho: /hom/ usa o de homologação; produção e o resto usam o de produção', () => {
+  assert.equal(prefixoDoCaminho('/zion-agenda/hom/'), PREFIXO_HOM);
+  assert.equal(prefixoDoCaminho('/zion-agenda/hom/index.html'), PREFIXO_HOM);
+  assert.equal(prefixoDoCaminho('/hom'), PREFIXO_HOM);
+  for (const c of ['/zion-agenda/', '/', '', '/zion-agenda/homologacao/', '/zion-agenda/chomp/']) assert.equal(prefixoDoCaminho(c), PREFIXO_PRODUCAO, c);
+  assert.equal(prefixoDoCaminho(), PREFIXO_PRODUCAO);
+});
+
+test('ZA-SEC-02: chavesDe monta todas as chaves do mesmo prefixo (dados, cópia, meta, resgate, PIN)', () => {
+  assert.deepEqual({ ...chavesDe(PREFIXO_PRODUCAO) }, { prefixo: 'zion-agenda.', KEY: 'zion-agenda.v1', BAK_KEY: 'zion-agenda.bak', META_KEY: 'zion-agenda.meta', RESCUE_PREFIX: 'zion-agenda.corrompido.', SEG_KEY: 'zion-agenda.seg' });
+  const h = chavesDe(PREFIXO_HOM);
+  assert.equal(h.KEY, 'zion-agenda-hom.v1'); assert.equal(h.SEG_KEY, 'zion-agenda-hom.seg'); assert.equal(h.RESCUE_PREFIX, 'zion-agenda-hom.corrompido.');
+  assert.throws(() => { h.KEY = 'x'; }, TypeError); // congelado
+  assert.equal(CHAVES.KEY, 'zion-agenda.v1'); // no Node não há location: produção
+  assert.equal(SEG_KEY, CHAVES.SEG_KEY);
+});
+
+test('ZA-SEC-02: o cofre do PIN grava na chave injetada e não toca na de produção', () => {
+  const st = new ArmazenamentoFalso(), hom = new LocalStorageCofreBloqueio({ storage: st, chave: chavesDe(PREFIXO_HOM).SEG_KEY }), prod = new LocalStorageCofreBloqueio({ storage: st });
+  hom.gravar({ ...hom.novo(), backupSenha: true });
+  assert.notEqual(st.getItem('zion-agenda-hom.seg'), null); assert.equal(st.getItem('zion-agenda.seg'), null);
+  assert.equal(hom.ler().backupSenha, true); assert.equal(prod.ler(), null);
+});
+
+test('ZA-SEC-02: publicar-hom gera a cópia com prefixo de hom (o módulo gerado resolve chaves de hom) e sem literal de produção', async () => {
+  const destino = mkdtempSync(join(tmpdir(), 'hom-'));
+  const { arquivos } = gerarHom({ raiz: RAIZ, destino });
+  assert.ok(arquivos.includes('sw.js') && arquivos.includes('src/program.js') && arquivos.includes('src/infrastructure/persistencia/prefixo-armazenamento.js'));
+  assert.deepEqual(arquivos.sort(), [...new Set(arquivosPublicados(RAIZ))].sort());
+  for (const a of arquivos.filter((x) => /\.(js|html|css|webmanifest)$/.test(x))) assert.doesNotMatch(readFileSync(join(destino, a), 'utf8'), /zion-agenda\.(?!js\b|css\b)/, a);
+  assert.match(readFileSync(join(destino, 'index.html'), 'utf8'), /\(HOMOLOGAÇÃO\)/);
+  writeFileSync(join(destino, 'package.json'), '{"type":"module"}');
+  const gerado = await import(pathToFileURL(join(destino, 'src/infrastructure/persistencia/prefixo-armazenamento.js')).href);
+  assert.equal(gerado.CHAVES.KEY, 'zion-agenda-hom.v1'); assert.equal(gerado.CHAVES.SEG_KEY, 'zion-agenda-hom.seg');
+});
+
+test('ZA-SEC-02: publicar-hom FALHA se um arquivo ainda tiver o literal de produção ou sem destino', () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'raiz-'));
+  mkdirSync(join(raiz, 'src/infrastructure/persistencia'), { recursive: true });
+  writeFileSync(join(raiz, 'sw.js'), "const SHELL = ['./', './index.html', './src/x.js', './src/infrastructure/persistencia/prefixo-armazenamento.js', './faltando.js'];");
+  writeFileSync(join(raiz, 'index.html'), '<title>ZION Agenda</title>');
+  writeFileSync(join(raiz, 'src/x.js'), "localStorage.getItem('zion-agenda.seg')");
+  cpSync(join(RAIZ, 'src/infrastructure/persistencia/prefixo-armazenamento.js'), join(raiz, 'src/infrastructure/persistencia/prefixo-armazenamento.js'));
+  assert.throws(() => gerarHom({ raiz, destino: mkdtempSync(join(tmpdir(), 'saida-')) }), (e) => /sobrou o literal/.test(e.message) && /src\/x\.js/.test(e.message) && /não existe: faltando\.js/.test(e.message));
+  assert.throws(() => gerarHom({ raiz }), /Informe a pasta de destino/);
+});

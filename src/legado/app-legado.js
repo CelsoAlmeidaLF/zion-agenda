@@ -207,7 +207,7 @@ let APP_VERSION = '';               // vem do src/program.js (fonte única da ve
    - O PIN é uma TRAVA DE TELA, não cifra os dados guardados. Com 10^6 combinações, uma chave derivada do PIN seria quebrada offline
      em horas por quem copiasse o armazenamento; prometer "dados cifrados" seria falso, e esquecer o PIN destruiria os dados. A cifra
      forte fica no BACKUP COM SENHA (senha livre, escolhida por quem exporta). Cifra dos dados em repouso: ver ADR-007 (backlog).
-   - O estado do bloqueio fica em localStorage "zion-agenda.seg", FORA de estado.db e do backup: o verificador do PIN (alvo de força bruta de
+   - O estado do bloqueio fica em localStorage "<prefixo>seg", FORA de estado.db e do backup: o verificador do PIN (alvo de força bruta de
      10^6) nunca vai para arquivo de backup, e restaurar um backup nunca liga, desliga nem derruba o PIN. estado.db.config.seguranca fica
      reservado e sempre {ativo:false} (o validador descarta o resto: um PIN em claro num backup é descartado, nunca gravado).
    - PIN: PBKDF2-SHA256, 600.000 iterações, sal de 16 bytes; guarda só sal, iterações e hash. Nunca o PIN.
