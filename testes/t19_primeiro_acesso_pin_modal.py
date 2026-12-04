@@ -278,8 +278,24 @@ async def importar_e_recuperar():
     T('R-C04', 'nenhum confirm/alert/prompt nativo nos fluxos de importar e recuperar', await E.nativos(p) == [], await E.nativos(p))
 
 
+async def bio_pos_render():
+    """Regressao 0.13.0 (etapa 8): lerBiometria() deixou de reavaliar a tela de PIN/primeiro acesso quando o suporte a biometria
+    e descoberto depois do primeiro desenho (0.12.0 chamava onbAtualizarBio() e re-renderizava #/pin/novo)."""
+    p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_DIALOGOS)
+    await p.cmd('WebAuthn.enable')
+    await p.cmd('WebAuthn.addVirtualAuthenticator', options=dict(protocol='ctap2', transport='internal', hasResidentKey=True, hasUserVerification=True, isUserVerified=True, automaticPresenceSimulation=True))
+    await p.cmd('Page.navigate', url=BASE)
+    await p.esperar(BOOT)
+    await p.js("localStorage.setItem('zion-agenda.meta','{\"onboardingFeito\":true}')")
+    await p.ir('#/pin/novo'); await asyncio.sleep(0.4)
+    await p.cmd('Page.reload'); await asyncio.sleep(2)
+    r = await p.js("({bio:SEGURANCA.bio,hash:location.hash,cb:!!document.querySelector('[data-form=seg-pin-novo] [name=ativarBio]')})")
+    T('B01', 'F5 direto em #/pin/novo com biometria disponivel: o suporte e descoberto depois do 1o desenho e a caixa "Ativar biometria" aparece sozinha', r['bio'] is True and r['hash'] == '#/pin/novo' and r['cb'], r)
+
+
 async def main():
-    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos)]:
+    for rotulo, fn in [('primeiro acesso', primeiro_acesso_fluxo), ('PIN em tela', pin_tela_fluxo), ('modal dlgConfirmar', modal_fluxo), ('importar/recuperar', importar_e_recuperar), ('nativos', sem_nativos), ('biometria apos o 1o desenho', bio_pos_render)]:
         print(f'--- {rotulo}', flush=True)
         await fn()
     sys.exit(1 if E.resumo() else 0)

@@ -3,6 +3,11 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.13.1] — não publicado
+
+### Corrigido (`fix`)
+- **BIO-01:** `lerBiometria()` voltou a reavaliar Configurações, o primeiro acesso (`onbAtualizarBio`) e a tela `#/pin/novo` quando o suporte à biometria é descoberto depois do primeiro desenho (regressão da etapa 8; teste t19 B01 agora PASS).
+
 ## [0.13.0] — não publicado
 
 ### Alterado (`refactor`)

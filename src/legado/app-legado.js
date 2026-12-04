@@ -224,8 +224,12 @@ const segurancaAtiva = () => { const e = segLer(); return !!(e && (e.pin || e.co
 const senhaBackupLigada = () => segLer()?.backupSenha === true;
 
 /* ---- biometria (WebAuthn, só atalho da tranca) ---- */
-function lerBiometria() {
-  biometria.disponivel().then(v => { SEGURANCA.bio = v; }).then(() => { if (typeof reRenderConfig === 'function') reRenderConfig(); });
+function lerBiometria() { // BIO-01: depois de descobrir o suporte, reavalia Configurações, o primeiro acesso e #/pin/novo (como na 0.12.0)
+  biometria.disponivel().catch(() => false).then(v => { SEGURANCA.bio = !!v; }).then(() => {
+    if (typeof reRenderConfig === 'function') reRenderConfig();
+    if (typeof onbAtualizarBio === 'function') onbAtualizarBio();
+    if (route?.name === 'pin' && route.params[0] === 'novo' && !estado.locked) renderSafe();
+  });
 }
 
 /* ---- tela de bloqueio ---- */
