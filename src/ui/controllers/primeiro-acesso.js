@@ -1,5 +1,5 @@
 // Módulo de interface (SPEC-001, etapa 11): controllers/primeiro-acesso. Veja docs/arquitetura sobre o contexto da UI.
-import {$, ICON, SEGURANCA, campoSenhaHTML, closeDlg, closeMenu, esc, estado, gravarMeta, registrar, renderSafe, sessao, tela} from '../contexto.js';
+import {$, ICON, SEGURANCA, pinCamposHTML, closeDlg, closeMenu, esc, estado, gravarMeta, registrar, renderSafe, sessao, tela} from '../contexto.js';
 
 function onbBioHTML() {
   if (!SEGURANCA.disponivel) return '';
@@ -49,7 +49,7 @@ function mostrarPrimeiroAcesso(passo = 1) {
     el.innerHTML = `<div class="lock-card onb-card">${passosHtml}<span class="lock-ic">${ICON.lock}</span><h1 id="onbTit">PIN e biometria</h1>
       <p class="onb-sub">Proteja o ZION Agenda neste aparelho com um PIN de 6 números${SEGURANCA.bio === true ? ' e biometria' : ''}.</p>
       <form data-form="onb-pin" novalidate class="stack">
-        ${SEGURANCA.disponivel ? `${campoSenhaHTML({id: 'onbPin', name: 'pin', rotulo: 'Criar PIN (6 números)', pin: true})}${campoSenhaHTML({id: 'onbPin2', name: 'pin2', rotulo: 'Repita o PIN', pin: true})}
+        ${SEGURANCA.disponivel ? `${pinCamposHTML({campos: [{id: 'onbPin', name: 'pin', rotulo: 'Criar PIN (6 números)'}, {id: 'onbPin2', name: 'pin2', rotulo: 'Repita o PIN'}]})}
         <div id="onbBioWrap">${onbBioHTML()}</div>
         <p class="hint" style="margin:0">O PIN tranca o app neste celular. Anote em local seguro: se esquecer, só um backup recupera os dados.</p>` : `<p class="aviso" style="margin:0">Este navegador não suporta bloqueio por PIN. Você pode prosseguir normalmente.</p>`}
         <p class="err" role="alert"></p>

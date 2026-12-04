@@ -128,8 +128,8 @@ async def bloco_ui(w, R):
     # ---------- 2. criar PIN
     r = await p.js("""[...document.querySelectorAll('.pin-screen input[type=password]')].map(i=>({pin:i.dataset.pin==='1',im:i.getAttribute('inputmode'),pat:i.getAttribute('pattern'),ml:i.maxLength,eye:!!i.parentElement.querySelector('button.pw-eye svg'),pr:i.parentElement.querySelector('button.pw-eye')&&i.parentElement.querySelector('button.pw-eye').getAttribute('aria-pressed'),
       alvo:(()=>{const b=i.parentElement.querySelector('button.pw-eye').getBoundingClientRect();return [b.width,b.height]})()}))""")
-    T(f'{R}-U07', 'campos do PIN: teclado numerico (inputmode numeric), 6 digitos, e botao de mostrar/ocultar (olho) com alvo de 44 px em cada campo',
-      len(r) == 2 and all(x['pin'] and x['im'] == 'numeric' and x['ml'] == 6 and x['eye'] and x['pr'] == 'false' and min(x['alvo']) >= 43.9 for x in r), r)
+    T(f'{R}-U07', 'campos do PIN: teclado da tela (readonly, inputmode none: o do celular nao abre), 6 digitos, e botao de mostrar/ocultar (olho) com alvo de 44 px em cada campo',
+      len(r) == 2 and all(x['pin'] and x['im'] == 'none' and x['ml'] == 6 and x['eye'] and x['pr'] == 'false' and min(x['alvo']) >= 43.9 for x in r), r)
     antes = await p.js("document.querySelector('.pin-screen .pw-eye').innerHTML")
     await p.js("document.querySelector('.pin-screen .pw-eye').click()")
     r = await p.js("(()=>{const b=document.querySelector('.pin-screen .pw-eye'),i=b.parentElement.querySelector('input');return {tipo:i.type,pr:b.getAttribute('aria-pressed'),lbl:b.getAttribute('aria-label'),mudou:b.innerHTML}})()")
@@ -170,8 +170,8 @@ async def bloco_ui(w, R):
       foco:document.activeElement===i,im:i.getAttribute('inputmode'),tipo:i.type,eye:!!l.querySelector('.pw-eye svg'),esq:!!l.querySelector('[data-act=seg-esqueci]'),dlg:l.getAttribute('role')+l.getAttribute('aria-modal'),
       bio:!!l.querySelector('[data-act=seg-bio-lock]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(l.textContent),
       ov:document.documentElement.scrollWidth<=innerWidth}})()""")
-    T(f'{R}-L01', 'tela de bloqueio: app inert e invisivel, foco no campo do PIN (numerico, com olho), "Esqueci o PIN", sem biometria quando nao ha, sem emoji, sem rolagem horizontal',
-      r['inert'] and r['vis'] == 'hidden' and r['cls'] and r['foco'] and r['im'] == 'numeric' and r['tipo'] == 'password' and r['eye'] and r['esq'] and not r['bio'] and not r['emoji'] and r['ov'] and r['dlg'] == 'dialogtrue', r)
+    T(f'{R}-L01', 'tela de bloqueio: app inert e invisivel, foco no campo do PIN (readonly, inputmode none, com olho), "Esqueci o PIN", sem biometria quando nao ha, sem emoji, sem rolagem horizontal',
+      r['inert'] and r['vis'] == 'hidden' and r['cls'] and r['foco'] and r['im'] == 'none' and r['tipo'] == 'password' and r['eye'] and r['esq'] and not r['bio'] and not r['emoji'] and r['ov'] and r['dlg'] == 'dialogtrue', r)
     ruins = await p.js(f"({CONTRASTE})('#lockScr')")
     T(f'{R}-L02', 'tela de bloqueio: contraste AA', not ruins, ruins)
     await p.foto(f'seg-bloqueio-{w}.png')

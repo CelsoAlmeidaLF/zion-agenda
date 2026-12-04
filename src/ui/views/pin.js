@@ -1,5 +1,5 @@
 // Módulo de interface (SPEC-001, etapa 11): views/pin. Veja docs/arquitetura sobre o contexto da UI.
-import {ICON, SEGURANCA, VIEWS, campoSenhaHTML, dataBackupTexto, esc, segurancaAtiva, setBar} from '../contexto.js';
+import {ICON, SEGURANCA, VIEWS, dataBackupTexto, esc, pinCamposHTML, segurancaAtiva, setBar} from '../contexto.js';
 
 /* ---------- VIEW: Tela dedicada de PIN (v0.12.0) ---------- */
 VIEWS.pin = ({params}) => {
@@ -13,9 +13,7 @@ VIEWS.pin = ({params}) => {
     setBar({sup: 'Privacidade e Segurança', title: 'Trocar o PIN', back: '#/config'});
     return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-trocar" novalidate>
       <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Trocar PIN de acesso</h2><p class="muted" style="margin:2px 0 0;font-size:14px">Informe o PIN atual e escolha 6 novos números.</p></div></div>
-      ${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}
-      ${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}
-      ${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o novo PIN', pin: true})}
+      ${pinCamposHTML({campos: [{id: 'pinAtual', name: 'atual', rotulo: 'PIN atual'}, {id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN'}, {id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o novo PIN'}]})}
       <span class="hint">Trocar o PIN sempre pede o PIN atual, mesmo que o app tenha sido aberto pela biometria.</span>
       <p class="err" role="alert"></p>
       <div class="pin-screen-actions"><a class="btn ghost" href="#/config">Cancelar</a><button class="btn primary" type="submit">${ICON.lock} Salvar novo PIN</button></div>
@@ -25,7 +23,7 @@ VIEWS.pin = ({params}) => {
     setBar({sup: 'Privacidade e Segurança', title: 'Desligar o PIN', back: '#/config'});
     return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-desligar" novalidate>
       <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Desligar o bloqueio por PIN</h2><p class="muted" style="margin:2px 0 0;font-size:14px">O app deixa de pedir o PIN e a biometria neste celular. Seus dados não mudam.</p></div></div>
-      ${campoSenhaHTML({id: 'pinAtual', name: 'atual', rotulo: 'PIN atual', pin: true})}
+      ${pinCamposHTML({campos: [{id: 'pinAtual', name: 'atual', rotulo: 'PIN atual'}]})}
       <p class="err" role="alert"></p>
       <div class="pin-screen-actions"><a class="btn ghost" href="#/config">Cancelar</a><button class="btn danger solid" type="submit">Desligar o PIN</button></div>
     </form></div>`;
@@ -34,8 +32,7 @@ VIEWS.pin = ({params}) => {
     setBar({sup: 'Privacidade e Segurança', title: 'Criar o PIN', back: '#/pin/ativar'});
     return `<div class="wrap pin-screen"><form class="card" data-form="seg-pin-novo" novalidate>
       <div class="pin-screen-head"><span class="lock-ic">${ICON.lock}</span><div><h2 style="margin:0;font-size:19px">Criar PIN de 6 números</h2><p class="muted" style="margin:2px 0 0;font-size:14px">Escolha 6 números que só você saiba. Evite datas e sequências fáceis.</p></div></div>
-      ${campoSenhaHTML({id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN', pin: true})}
-      ${campoSenhaHTML({id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o PIN', pin: true})}
+      ${pinCamposHTML({campos: [{id: 'pinNovo', name: 'pin', rotulo: 'Novo PIN'}, {id: 'pinNovo2', name: 'pin2', rotulo: 'Repita o PIN'}]})}
       ${SEGURANCA.bio === true ? `<div class="onb-bio-box"><label class="check" style="padding-top:0"><input type="checkbox" name="ativarBio" checked> <span><b>Ativar biometria do aparelho</b> junto com o PIN.</span></label></div>` : ''}
       <p class="err" role="alert"></p>
       <div class="pin-screen-actions"><a class="btn ghost" href="#/pin/ativar">Voltar</a><button class="btn primary" type="submit">${ICON.lock} Ativar PIN</button></div>

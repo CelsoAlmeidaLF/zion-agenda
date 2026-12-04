@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = /(^|\/)hom(\/|$)/.test(self.location.pathname) ? 'zionhom-' : 'zion-agenda-'; // ZA-SEC-02: hom e produção dividem a origem
-const VERSION = PREFIXO + 'v0.14.1';
+const VERSION = PREFIXO + 'v0.15.0';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
@@ -51,7 +51,7 @@ const SHELL = [
   './src/ui/controllers/backup.js', './src/ui/controllers/bloqueio.js', './src/ui/controllers/eventos.js', './src/ui/controllers/importacao.js', './src/ui/controllers/inicializacao.js', './src/ui/controllers/primeiro-acesso.js', './src/ui/controllers/pwa.js',
   './src/ui/dialogs/agenda.js', './src/ui/dialogs/base.js', './src/ui/dialogs/cadastros.js', './src/ui/dialogs/estorno.js', './src/ui/dialogs/horario.js',
   './src/ui/estado-da-tela.js',
-  './src/ui/shell/atalhos.js', './src/ui/shell/componentes.js', './src/ui/shell/formatadores.js', './src/ui/shell/icones.js', './src/ui/shell/roteador.js',
+  './src/ui/shell/atalhos.js', './src/ui/shell/componentes.js', './src/ui/shell/formatadores.js', './src/ui/shell/icones.js', './src/ui/shell/roteador.js', './src/ui/shell/teclado-pin-logica.js', './src/ui/shell/teclado-pin.js',
   './src/ui/views/agenda.js', './src/ui/views/caixa.js', './src/ui/views/clientes.js', './src/ui/views/comanda.js', './src/ui/views/config.js', './src/ui/views/equipe.js', './src/ui/views/pin.js'
 ];
 

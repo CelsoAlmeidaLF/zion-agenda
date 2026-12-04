@@ -301,3 +301,9 @@ Traço (`stroke`) de **2–2.4 px**, `stroke-linecap: round`, `stroke-linejoin: 
   "size": {"appbar": {"$value": "70px"}, "hour": {"$value": "72px"}, "fab": {"$value": "64px"}}
 }
 ```
+
+---
+
+## Teclado de PIN (v0.15.0)
+
+Componente `src/ui/shell/teclado-pin.js` (API no comentário do topo do arquivo). Usa só os tokens acima: teclas `--surface-2` com borda `--border-block` e texto `--text-primary` (contraste >= 15:1), indicadores com contorno `--text-muted` (5,7:1) e preenchidos com `--text-primary`, campo ativo com `--color-brand`, foco visível `--color-action` (3 px). Teclas e botão de olho com 48 px ou mais; a 360 px a tela de bloqueio cabe sem rolagem lateral. O app tem um só tema (claro), então não há par escuro.

@@ -3,6 +3,17 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.15.0] — não publicado
+
+### Adicionado (`feat`)
+- **Teclado de PIN na tela (pedido do Celso):** o PIN agora é digitado num teclado numérico desenhado pelo app (grade 3x4: 1 a 9, 0, apagar e, na tela de bloqueio, a biometria), com 6 indicadores de dígito e o botão de olho para mostrar os dígitos. O teclado do celular nunca abre: o campo continua com o mesmo `id`, `name` e `data-form`, mas é `readonly` com `inputmode="none"`. No computador, dígitos e Backspace do teclado físico funcionam, e Enter envia. Teclas de 56 px (mínimo 48 px), foco visível, `aria-label` em cada tecla e uma região `aria-live` que diz só "N de 6 dígitos", sem ler o PIN.
+- Componente único em `src/ui/shell/teclado-pin.js` (lógica pura em `teclado-pin-logica.js`), usado na tela de bloqueio, nas rotas `#/pin/ativar|novo|trocar|desligar` e no passo do PIN do primeiro acesso, inclusive no "repita o PIN". Vários campos na mesma tela dividem um só teclado; ao completar um campo o próximo fica ativo.
+- Ícone `ICON.backspace` (Lucide, SVG).
+
+### Sem mudança
+- Segurança (cofre, tentativas, espera depois de 5 erros, texto do "Esqueci o PIN") e mensagens de erro. A senha do backup continua com o teclado normal do celular.
+- Testes: o harness e2e (`testes/lib.py`) digita o PIN pelo teclado da tela; asserções de `inputmode` passam de `numeric` para `none`; novo e2e t21.
+
 ## [0.14.1] — não publicado
 
 ### Corrigido (`fix`)

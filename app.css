@@ -378,6 +378,26 @@ body.bloqueado .app,body.oculto .app,body.oculto dialog,body.oculto .toast{visib
 .pw input{flex:1;min-width:0;padding-right:54px}
 .pw .pw-eye{position:absolute;right:3px;top:3px;width:44px;height:44px;color:var(--text-secondary)}
 input[data-pin]{letter-spacing:.3em;font-variant-numeric:tabular-nums}
+/* v0.15.0: teclado de PIN na tela (shell/teclado-pin.js). Alvos de 48 px ou mais; só tokens do :root. */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.pin-group{display:flex;flex-direction:column;gap:14px}
+.pin-box input[data-pin]{width:100%;min-width:0;min-height:56px;padding:10px 54px;text-align:center;font-size:24px;font-weight:800;letter-spacing:.45em;text-indent:.45em;cursor:default}
+.pin-box input[data-pin][type="password"]{color:transparent;caret-color:transparent}
+.pin-box .pw-eye{width:48px;height:48px;top:4px;right:4px}
+.pin-field.ativo .pin-box input[data-pin]{border-color:var(--color-brand);box-shadow:0 0 0 3px rgba(194,37,92,.15)}
+.pin-dots{position:absolute;inset:0 56px 0 0;display:flex;align-items:center;justify-content:center;gap:12px;padding-left:56px;pointer-events:none}
+.pin-dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--text-muted);background:transparent;transition:background .12s,transform .12s}
+.pin-dots i.on{background:var(--text-primary);border-color:var(--text-primary);transform:scale(1.08)}
+.pin-box input[data-pin][type="text"] ~ .pin-dots{display:none}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:320px;margin:0 auto}
+.pinkey,.pinkey-vazio{min-height:56px;border-radius:var(--radius-lg)}
+.pinkey{display:grid;place-items:center;border:1.5px solid var(--border-block);background:var(--surface-2);color:var(--text-primary);font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;transition:background .1s,transform .1s}
+.pinkey svg.i{width:26px;height:26px}
+.pinkey:hover{background:var(--surface-block)}
+.pinkey:active{background:var(--surface-block);transform:scale(.96)}
+.pinkey:disabled{color:var(--text-disabled);background:var(--surface-1);border-color:var(--border-soft);cursor:not-allowed;transform:none}
+@media (max-height:720px){.lock-card>.lock-ic{display:none}.lock{align-items:start}.lock-card{gap:10px;padding:16px}.pinkey,.pinkey-vazio{min-height:50px}.pinpad{gap:8px}}
+@media (prefers-reduced-motion:reduce){.pin-dots i,.pinkey{transition:none}.pinkey:active{transform:none}}
 .seg-expl section{padding:12px 14px;border:1.5px solid var(--border-card);border-radius:var(--radius-md);background:var(--surface-1)}
 .seg-expl h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:16.5px}
 .seg-expl ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:15px}

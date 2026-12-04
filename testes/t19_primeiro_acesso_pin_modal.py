@@ -64,8 +64,8 @@ async def primeiro_acesso_fluxo():
     r = await p.js("""({est:db.config.estabelecimento,usr:db.config.usuario,ls:JSON.parse(localStorage.getItem('zion-agenda.v1')).config.usuario,tit:document.querySelector('#onbTit').textContent,
       campos:[...document.querySelectorAll('#onbScr input[type=password]')].map(i=>({im:i.getAttribute('inputmode'),ml:i.maxLength,eye:!!i.parentElement.querySelector('button.pw-eye svg')})),
       pular:!!document.querySelector('[data-act=onb-pular]'),voltar:!!document.querySelector('[data-act=onb-voltar]'),inert:document.querySelector('.app').inert})""")
-    T('O03', 'passo 1 ok: grava estudio e usuario (inclusive no localStorage) e abre o passo 2 com 2 campos de PIN (numerico, 6, com olho), Voltar e Configurar depois',
-      r['est'] == 'Studio Zion' and r['usr'] == 'Fabiane' and r['ls'] == 'Fabiane' and 'PIN' in r['tit'] and len(r['campos']) == 2 and all(c['im'] == 'numeric' and c['ml'] == 6 and c['eye'] for c in r['campos']) and r['pular'] and r['voltar'] and r['inert'], r)
+    T('O03', 'passo 1 ok: grava estudio e usuario (inclusive no localStorage) e abre o passo 2 com 2 campos de PIN (teclado da tela: inputmode none, 6, com olho), Voltar e Configurar depois',
+      r['est'] == 'Studio Zion' and r['usr'] == 'Fabiane' and r['ls'] == 'Fabiane' and 'PIN' in r['tit'] and len(r['campos']) == 2 and all(c['im'] == 'none' and c['ml'] == 6 and c['eye'] for c in r['campos']) and r['pular'] and r['voltar'] and r['inert'], r)
     # ---- O04 voltar
     await p.clicar('[data-act=onb-voltar]'); await asyncio.sleep(0.3)
     r = await p.js("({usr:document.querySelector('#onbUsr')&&document.querySelector('#onbUsr').value,est:document.querySelector('#onbEst')&&document.querySelector('#onbEst').value})")

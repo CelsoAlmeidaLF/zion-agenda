@@ -2,7 +2,7 @@
 import {MINUTOS_OPCOES} from '../../domain/seguranca/politica-pin.js';
 import {validarSenhaBackup} from '../../domain/seguranca/politica-senha-backup.js';
 import {ErroBackup} from '../../domain/seguranca/erro-backup.js';
-import {$, nomeApp, ICON, SEG_KEY, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
+import {$, pinAtualizar, pinCamposHTML, pinTravar, nomeApp, ICON, SEG_KEY, apagarTudoPorEsquecimento, backupSenha, baixar, bioCriar, bioVerificar, biometria, biometriaAlternar, cifraBackup, cifrarBackup, closeDlg, closeMenu, cofre, definirPin, desligarPin, dlg, dlgConfirmar, esc, estado, falha, fecharConfirmacao, fecharPrimeiroAcesso, fmtEspera, formErr, limparDlg, mostrarPrimeiroAcesso, onbAtualizarBio, openDlg, profServToggle, reRenderConfig, registrar, renderChrome, renderSafe, segBloquear, segChecar, segConferirPin, segEsperaMs, segGravar, segLer, segLiberar, segNovo, sessao, tela, toast, tx, validarPinNovo} from '../contexto.js';
 
                // vem do src/program.js (fonte única da versão), injetado por configurar()
 
@@ -68,10 +68,9 @@ function segMostrarBloqueio(msg = '') {
   const bio = est.bio && SEGURANCA.bio !== false;
   el.innerHTML = `<div class="lock-card"><span class="lock-ic">${ICON.lock}</span><h1 id="lockTit">ZION Agenda bloqueado</h1>
     ${est.corrompido ? `<p class="muted" style="margin:0">A configuração do bloqueio está ilegível neste aparelho.</p>` : `<p class="muted" style="margin:0">Digite o PIN de 6 números para abrir.</p>
-    <form data-form="seg-lock" novalidate class="stack" style="text-align:left">${campoSenhaHTML({id: 'lockPin', name: 'pin', rotulo: 'PIN', pin: true, auto: 'off'})}
+    <form data-form="seg-lock" novalidate class="stack" style="text-align:left">${pinCamposHTML({campos: [{id: 'lockPin', name: 'pin', rotulo: 'PIN'}], bio: !!bio})}
       <p class="err" id="lockErr" role="alert">${esc(msg)}</p><p class="err" id="lockEspera" aria-hidden="true"></p>
-      <button class="btn primary block" id="lockOk" type="submit">${ICON.lock} Abrir</button>
-      ${bio ? `<button class="btn ghost block" type="button" data-act="seg-bio-lock">${ICON.fingerprint} Usar biometria</button>` : ''}</form>`}
+      <button class="btn primary block" id="lockOk" type="submit">${ICON.lock} Abrir</button></form>`}
     <button class="link" type="button" data-act="seg-esqueci" style="align-self:center">Esqueci o PIN</button></div>`;
   segAtualizarEspera();
   $('#lockPin')?.focus();
@@ -82,8 +81,8 @@ function segAtualizarEspera() {
   const tick = () => {
     const inp = $('#lockPin'), btn = $('#lockOk'); if (!inp || !btn) { clearInterval(tela.lockTick); return; }
     const ms = segEsperaMs(segLer() || {falhas: 0, ate: 0});
-    if (ms > 0) { inp.disabled = true; btn.disabled = true; $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; }
-    else { clearInterval(tela.lockTick); inp.disabled = false; btn.disabled = false; inp.value = ''; $('#lockEspera').textContent = ''; $('#lockErr').textContent = ''; inp.focus(); }
+    if (ms > 0) { inp.disabled = true; btn.disabled = true; pinTravar($('#lockScr'), true); $('#lockEspera').textContent = `Tente de novo em ${fmtEspera(ms)}.`; }
+    else { clearInterval(tela.lockTick); inp.disabled = false; btn.disabled = false; pinTravar($('#lockScr'), false); inp.value = ''; pinAtualizar(inp); $('#lockEspera').textContent = ''; $('#lockErr').textContent = ''; inp.focus(); }
   };
   tick(); tela.lockTick = setInterval(tick, 1000);
 }
@@ -95,7 +94,7 @@ async function segTentarPinLock(pin) {
     const r = await segConferirPin(pin);
     if (r.ok) { segLiberar(); return; }
     erro(r.curto || r.msg); // na espera, o tempo aparece uma vez só, na contagem (#lockEspera)
-    const i = $('#lockPin'); if (i) { i.value = ''; i.focus(); }
+    const i = $('#lockPin'); if (i) { i.value = ''; pinAtualizar(i); i.focus(); }
     segAtualizarEspera();
   } catch { erro('Não foi possível conferir o PIN agora. Tente de novo.'); }
   finally { sessao.pinEmConferencia = false; }
@@ -125,10 +124,11 @@ function segurancaAoAbrir__impl() { // chamada no boot, antes do primeiro render
   if (segurancaAtiva()) segBloquear();
   setInterval(segChecar, 5000);
 }
-/* Campo de senha ou PIN: SEMPRE com o botão de mostrar/ocultar (regra do workspace). pin: teclado numérico, 6 dígitos. */
+/* Campo de senha (ou PIN avulso): SEMPRE com o botão de mostrar/ocultar (regra do workspace). pin: delega ao teclado de PIN. */
 function campoSenhaHTML({id, name, rotulo, pin = false, auto = 'off', hint = ''}) {
+  if (pin) return pinCamposHTML({campos: [{id, name, rotulo}]}); // PIN: teclado da tela (shell/teclado-pin.js); só a senha do backup usa o teclado do celular
   const dica = hint ? `<span class="hint" id="${id}Dica">${hint}</span>` : '';
-  return `<div class="field"><label for="${id}">${esc(rotulo)}</label><div class="pw"><input id="${id}" name="${name}" type="password" autocomplete="${auto}" autocapitalize="off" spellcheck="false" ${pin ? 'inputmode="numeric" pattern="[0-9]*" maxlength="6" data-pin="1"' : ''} ${hint ? `data-desc="${id}Dica" aria-describedby="${id}Dica"` : ''}>
+  return `<div class="field"><label for="${id}">${esc(rotulo)}</label><div class="pw"><input id="${id}" name="${name}" type="password" autocomplete="${auto}" autocapitalize="off" spellcheck="false" ${hint ? `data-desc="${id}Dica" aria-describedby="${id}Dica"` : ''}>
     <button type="button" class="ibtn pw-eye" data-act="ver-senha" aria-label="Mostrar ${esc(rotulo)}" aria-pressed="false">${ICON.eye}</button></div>${dica}</div>`;
 }
 const minutosNome = m => (m === 0 ? 'Nunca (só ao abrir o app)' : m === 1 ? '1 minuto' : `${m} minutos`);
