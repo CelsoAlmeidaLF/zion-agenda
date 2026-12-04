@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = /(^|\/)hom(\/|$)/.test(self.location.pathname) ? 'zionhom-' : 'zion-agenda-'; // ZA-SEC-02: hom e produção dividem a origem
-const VERSION = PREFIXO + 'v0.13.1';
+const VERSION = PREFIXO + 'v0.13.2';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',

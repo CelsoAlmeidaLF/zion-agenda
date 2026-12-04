@@ -3,6 +3,12 @@
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versão SemVer, uma só para `src/program.js`, `sw.js`, `README.md` e este arquivo (conferida por `node tools/verifica-versao.mjs`).
 Os códigos entre parênteses (B-, S-, T-, U-, N-, NB-) são os achados da análise de 26/11/2026 em `.documents/AGENDAS/analise-2026-11-26/`.
 
+## [0.13.2] — não publicado
+
+### Corrigido (`fix`)
+- **ZA-SEC-06 (segurança, baixa):** a chave antiga `studioAgenda.v1` era a mesma em produção e homologação: o hom podia ler e remover a chave antiga da produção, e o "Esqueci o PIN" do hom apagava `k === OLD_KEY`. A chave antiga agora é por ambiente (`OLD_KEY` em `prefixo-armazenamento.js`; hom: `zion-agenda-hom.antigo`, como na 0.12.0) e `tools/publicar-hom.mjs` falha se sobrar `studioAgenda.v1` na cópia hom.
+- **ZA-SEC-07 (informativo):** `tools/publicar-hom.mjs` fixa `const PREFIXO = 'zionhom-'` no `sw.js` da cópia hom, em vez de depender só da regex do caminho (falha se a linha não for encontrada).
+
 ## [0.13.1] — não publicado
 
 ### Corrigido (`fix`)

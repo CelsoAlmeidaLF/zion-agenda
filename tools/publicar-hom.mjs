@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROD = "'zion-agenda.'", HOM = "'zion-agenda-hom.'";
-const PADRAO_PROIBIDO = /zion-agenda\.(?!js\b|css\b)/; // literal de armazenamento de produção em qualquer arquivo gerado
+const OLD_PROD = "'studioAgenda.v1'", OLD_HOM = "'zion-agenda-hom.antigo'";
+const SW_PREFIXO_RE = /^const PREFIXO = .*$/m; // ZA-SEC-07: a cópia hom fixa o prefixo do cache em vez de depender só da regex do caminho
+const SW_PREFIXO_HOM = "const PREFIXO = 'zionhom-'; // fixado por tools/publicar-hom.mjs (ZA-SEC-07)";
+const PADRAO_PROIBIDO = /zion-agenda\.(?!js\b|css\b)|studioAgenda\.v1/; // literal de armazenamento de produção (dados, cópia, PIN e chave antiga) em qualquer arquivo gerado
 
 /** arquivos publicados: o SHELL do SW, o próprio sw.js e o index.html */
 export function arquivosPublicados(raiz = RAIZ) {
@@ -31,9 +34,15 @@ export function gerarHom({ raiz = RAIZ, destino }) {
       if (rel === 'src/infrastructure/persistencia/prefixo-armazenamento.js') {
         if (!t.includes(`PREFIXO_PRODUCAO = ${PROD}`)) erros.push('prefixo-armazenamento.js: PREFIXO_PRODUCAO não encontrado (o script precisa ser atualizado)');
         t = t.replace(`PREFIXO_PRODUCAO = ${PROD}`, `PREFIXO_PRODUCAO = ${HOM}`);
+        if (!t.includes(`OLD_KEY_PRODUCAO = ${OLD_PROD}`)) erros.push('prefixo-armazenamento.js: OLD_KEY_PRODUCAO não encontrado (o script precisa ser atualizado)');
+        t = t.replace(`OLD_KEY_PRODUCAO = ${OLD_PROD}`, `OLD_KEY_PRODUCAO = ${OLD_HOM}`);
+      }
+      if (rel === 'sw.js') {
+        if (!SW_PREFIXO_RE.test(t)) erros.push('sw.js: linha "const PREFIXO" não encontrada (o script precisa ser atualizado)');
+        t = t.replace(SW_PREFIXO_RE, SW_PREFIXO_HOM);
       }
       if (rel === 'index.html') t = t.replace('<title>ZION Agenda</title>', '<title>ZION Agenda (HOMOLOGAÇÃO)</title>');
-      if (PADRAO_PROIBIDO.test(t)) erros.push(`${rel}: sobrou o literal de armazenamento de produção ('zion-agenda.')`);
+      if (PADRAO_PROIBIDO.test(t)) erros.push(`${rel}: sobrou o literal de armazenamento de produção ('zion-agenda.' ou 'studioAgenda.v1')`);
       dados = Buffer.from(t, 'utf8');
     }
     const alvo = join(saida, rel);

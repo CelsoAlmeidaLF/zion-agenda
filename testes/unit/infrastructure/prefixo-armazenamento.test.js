@@ -20,7 +20,7 @@ test('ZA-SEC-02: prefixo pelo caminho: /hom/ usa o de homologação; produção 
 });
 
 test('ZA-SEC-02: chavesDe monta todas as chaves do mesmo prefixo (dados, cópia, meta, resgate, PIN)', () => {
-  assert.deepEqual({ ...chavesDe(PREFIXO_PRODUCAO) }, { prefixo: 'zion-agenda.', KEY: 'zion-agenda.v1', BAK_KEY: 'zion-agenda.bak', META_KEY: 'zion-agenda.meta', RESCUE_PREFIX: 'zion-agenda.corrompido.', SEG_KEY: 'zion-agenda.seg' });
+  assert.deepEqual({ ...chavesDe(PREFIXO_PRODUCAO) }, { prefixo: 'zion-agenda.', KEY: 'zion-agenda.v1', OLD_KEY: 'studioAgenda.v1', BAK_KEY: 'zion-agenda.bak', META_KEY: 'zion-agenda.meta', RESCUE_PREFIX: 'zion-agenda.corrompido.', SEG_KEY: 'zion-agenda.seg' });
   const h = chavesDe(PREFIXO_HOM);
   assert.equal(h.KEY, 'zion-agenda-hom.v1'); assert.equal(h.SEG_KEY, 'zion-agenda-hom.seg'); assert.equal(h.RESCUE_PREFIX, 'zion-agenda-hom.corrompido.');
   assert.throws(() => { h.KEY = 'x'; }, TypeError); // congelado
@@ -56,4 +56,39 @@ test('ZA-SEC-02: publicar-hom FALHA se um arquivo ainda tiver o literal de produ
   cpSync(join(RAIZ, 'src/infrastructure/persistencia/prefixo-armazenamento.js'), join(raiz, 'src/infrastructure/persistencia/prefixo-armazenamento.js'));
   assert.throws(() => gerarHom({ raiz, destino: mkdtempSync(join(tmpdir(), 'saida-')) }), (e) => /sobrou o literal/.test(e.message) && /src\/x\.js/.test(e.message) && /não existe: faltando\.js/.test(e.message));
   assert.throws(() => gerarHom({ raiz }), /Informe a pasta de destino/);
+});
+
+test('ZA-SEC-06: a chave antiga é por ambiente: produção studioAgenda.v1, hom zion-agenda-hom.antigo', () => {
+  assert.equal(chavesDe(PREFIXO_PRODUCAO).OLD_KEY, 'studioAgenda.v1');
+  assert.equal(chavesDe(PREFIXO_HOM).OLD_KEY, 'zion-agenda-hom.antigo');
+  assert.equal(CHAVES.OLD_KEY, 'studioAgenda.v1'); // no Node: produção
+});
+
+test('ZA-SEC-06/07: a cópia hom não tem a chave antiga de produção e o sw.js da cópia fixa zionhom-', async () => {
+  const destino = mkdtempSync(join(tmpdir(), 'hom2-'));
+  gerarHom({ raiz: RAIZ, destino });
+  writeFileSync(join(destino, 'package.json'), '{"type":"module"}');
+  const gerado = await import(pathToFileURL(join(destino, 'src/infrastructure/persistencia/prefixo-armazenamento.js')).href);
+  assert.equal(gerado.CHAVES.OLD_KEY, 'zion-agenda-hom.antigo');
+  const sw = readFileSync(join(destino, 'sw.js'), 'utf8');
+  assert.match(sw, /^const PREFIXO = 'zionhom-';/m);
+  assert.doesNotMatch(sw, /self\.location\.pathname/);
+  assert.doesNotMatch(readFileSync(join(destino, 'src/infrastructure/persistencia/local-storage-repositorio-estado.adapter.js'), 'utf8'), /studioAgenda/);
+});
+
+test('ZA-SEC-06/07: publicar-hom FALHA com studioAgenda.v1 plantado ou sem a linha const PREFIXO no sw.js', () => {
+  const montar = (sw, extra) => {
+    const raiz = mkdtempSync(join(tmpdir(), 'raiz2-'));
+    mkdirSync(join(raiz, 'src/infrastructure/persistencia'), { recursive: true });
+    writeFileSync(join(raiz, 'sw.js'), sw);
+    writeFileSync(join(raiz, 'index.html'), '<title>ZION Agenda</title>');
+    writeFileSync(join(raiz, 'src/x.js'), extra);
+    cpSync(join(RAIZ, 'src/infrastructure/persistencia/prefixo-armazenamento.js'), join(raiz, 'src/infrastructure/persistencia/prefixo-armazenamento.js'));
+    return raiz;
+  };
+  const SHELL = "const SHELL = ['./', './index.html', './src/x.js', './src/infrastructure/persistencia/prefixo-armazenamento.js'];";
+  const ok = `const PREFIXO = 'a';\n${SHELL}`;
+  assert.throws(() => gerarHom({ raiz: montar(ok, "localStorage.removeItem('studioAgenda.v1')"), destino: mkdtempSync(join(tmpdir(), 's-')) }), /src\/x\.js: sobrou o literal/);
+  assert.throws(() => gerarHom({ raiz: montar(SHELL, '//'), destino: mkdtempSync(join(tmpdir(), 's-')) }), /const PREFIXO.*não encontrada/);
+  assert.doesNotThrow(() => gerarHom({ raiz: montar(ok, '//'), destino: mkdtempSync(join(tmpdir(), 's-')) }));
 });

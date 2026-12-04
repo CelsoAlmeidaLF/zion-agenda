@@ -2,7 +2,7 @@ import { RepositorioEstadoPort } from '../../application/ports/repositorio-estad
 import { CHAVES } from './prefixo-armazenamento.js';
 
 export const KEY = CHAVES.KEY;       // chave de dados (T-04); o esquema real fica em db.v
-export const OLD_KEY = 'studioAgenda.v1';  // chave antiga: migrada automaticamente e só então removida
+export const OLD_KEY = CHAVES.OLD_KEY;  // chave antiga (por ambiente, ZA-SEC-06): migrada automaticamente e só então removida
 export const BAK_KEY = CHAVES.BAK_KEY;  // cópia automática antes de operações destrutivas (restaurar, demo, migração)
 export const META_KEY = CHAVES.META_KEY;
 export const RESCUE_PREFIX = CHAVES.RESCUE_PREFIX;
