@@ -6,7 +6,7 @@ from fractions import Fraction
 import lib as E
 from lib import T
 PA = E.PORTA_APP
-CONF = "window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}"
+CONF = E.PRE_PADRAO
 
 async def novo(base, w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)

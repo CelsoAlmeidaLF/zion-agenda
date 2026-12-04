@@ -11,7 +11,7 @@ async def size(p,w,h):
 async def main():
     p=await E.conectar(E.abrir_aba('about:blank'),390,844)
     await p.cmd('Emulation.setFocusEmulationEnabled',enabled=True)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument',source="window.confirm=()=>true")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument',source=E.PRE_PADRAO)
     await p.cmd('Page.navigate',url=BASE)
     await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     await p.js("(()=>{seed();save();filtroProfs=null;location.hash='#/agenda';render();})()"); await asyncio.sleep(0.5)

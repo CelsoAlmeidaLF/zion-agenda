@@ -17,10 +17,10 @@ SENHA = 'Café-da-manhã 2026'   # acentos (NFKC) e espaco de proposito
 APP = E.APP
 
 SETUP = """(()=>{db=emptyDb(); db.config.estabelecimento='Studio Zion'; db.config.usuario='Fabiane';
-  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null},
-                        {id:'p2',nome:'Bia',area:'Manicure',cor:'#444444',anel:'#444444',bg:'#ffffff',comissao:50,atende:true,ativo:true,folgaDias:[],almoco:null});
+  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null,tel:'',aniversario:''},
+                        {id:'p2',nome:'Bia',area:'Manicure',cor:'#444444',anel:'#444444',bg:'#ffffff',comissao:50,atende:true,ativo:true,folgaDias:[],almoco:null,tel:'',aniversario:''});
   db.servicos.push({id:'s1',categoria:'A',nome:'Corte',preco:100,duracao:30,profs:['p1','p2'],ativo:true},{id:'s2',categoria:'A',nome:'Mao',preco:50,duracao:60,profs:['p2','p1'],ativo:true});
-  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today()},{id:'c2',nome:'Duda Sigilo',tel:'(11) 92222-3333',obs:'',criadoEm:today()});
+  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today(),aniversario:''},{id:'c2',nome:'Duda Sigilo',tel:'(11) 92222-3333',obs:'',criadoEm:today(),aniversario:''});
   const ontem=addDays(today(),-1);
   criarAgendamento({data:ontem,clienteId:'c1',profId:'p1',servicoId:'s1',inicio:600});
   fechar({clienteId:'c1',data:ontem,forma:'pix'});
@@ -49,7 +49,7 @@ CONTRASTE = """((raiz)=>{const L=c=>{const [r,g,b]=c.match(/\\d+(\\.\\d+)?/g).sl
 # ------------------------------------------------------------------ infra
 async def novo(w=360, h=800, url=BASE):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.__conf=true;window.confirm=m=>{window.__confirms.push(m);return window.__conf}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=url)
     await p.esperar(BOOT)
     await p.js(INSTR)
@@ -85,15 +85,25 @@ async def espera_toast(p, parte, t=30):
 async def abre_config(p):
     await p.ir('#/config'); await p.js("render()"); await asyncio.sleep(0.15)
 
+async def p_tela(p, parte, t=25):
+    await espera_tela(p, parte, t)
+
+async def espera_tela(p, parte, t=25):
+    """0.12.0: PIN em tela dedicada (#/pin/...), dentro de .pin-screen (nao e mais <dialog>)."""
+    await p.esperar(f"document.querySelector('.pin-screen h2') && document.querySelector('.pin-screen h2').textContent.includes({json.dumps(parte)})", t)
+
+async def submete_tela(p):
+    await p.js("document.querySelector('.pin-screen form').requestSubmit()")
+
 async def ativa_pin_ui(p, pin=PIN):
     await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()")
-    await espera_dlg(p, 'Antes de ativar')
-    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())")
-    await submete(p)
-    await espera_dlg(p, 'Criar o PIN')
-    await p.preencher('dialog input[name=pin]', pin); await p.preencher('dialog input[name=pin2]', pin)
-    await submete(p)
-    await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await espera_tela(p, 'Antes de ativar')
+    await p.js("document.querySelectorAll('.pin-screen input[name=ciente]').forEach(c=>c.click())")
+    await submete_tela(p)
+    await espera_tela(p, 'Criar PIN')
+    await p.preencher('.pin-screen input[name=pin]', pin); await p.preencher('.pin-screen input[name=pin2]', pin)
+    await submete_tela(p)
+    await p.esperar("!document.querySelector('.pin-screen')", 30)
     await asyncio.sleep(0.3)
 
 async def liga_backup_senha_ui(p):
@@ -331,10 +341,10 @@ def extrair(destino, commit):
 
 CRIAR_V4 = r"""(()=>{
   db=emptyDb(); db.config.estabelecimento='Studio Zion'; db.config.usuario='Fabiane';
-  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null},
+  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null,tel:'',aniversario:''},
                         {id:'p2',nome:'Bia',area:'Manicure',cor:'#444444',anel:'#444444',bg:'#ffffff',comissao:50,atende:true,ativo:true,folgaDias:[0],almoco:[720,780]});
   db.servicos.push({id:'s1',categoria:'A',nome:'Corte',preco:100,duracao:30,profs:['p1','p2'],ativo:true},{id:'s2',categoria:'A',nome:'Mao',preco:50,duracao:60,profs:['p2','p1'],ativo:true});
-  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today()},{id:'c2',nome:'Duda Sigilo',tel:'(11) 92222-3333',obs:'',criadoEm:today()});
+  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today(),aniversario:''},{id:'c2',nome:'Duda Sigilo',tel:'(11) 92222-3333',obs:'',criadoEm:today(),aniversario:''});
   const hoje=today(),d1=addDays(hoje,-1),d2=addDays(hoje,-2);
   criarAgendamento({data:d1,clienteId:'c1',profId:'p1',servicoId:'s1',inicio:600}); criarAgendamento({data:d1,clienteId:'c1',profId:'p2',servicoId:'s2',inicio:660});
   window.F1=fechar({clienteId:'c1',data:d1,forma:'pix'}).id;
@@ -353,7 +363,7 @@ CRIAR_V3 = r"""(()=>{
   db=emptyDb(); db.config={estabelecimento:'Studio Zion',usuario:'Fabiane'};
   db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true});
   db.servicos.push({id:'s1',categoria:'A',nome:'Corte',preco:100,duracao:30,profs:['p1'],ativo:true});
-  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today()});
+  db.clientes.push({id:'c1',nome:'Cris Segredo',tel:'(11) 91111-2222',obs:'',criadoEm:today(),aniversario:''});
   const d1=addDays(today(),-1);
   criarAgendamento({data:d1,clienteId:'c1',profId:'p1',servicoId:'s1',inicio:600});
   window.F1=fechar({clienteId:'c1',data:d1,gorjeta:7.5,forma:'pix'}).id;
@@ -372,7 +382,7 @@ async def exporta_de_versao(commit, criar, prefixo):
     E.PORTA_CDP = pc
     try:
         p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
-        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.confirm=()=>true")
+        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await p.cmd('Page.navigate', url=f'http://localhost:{porta}/')
         await p.esperar(BOOT)
         cr = await p.js(criar)
@@ -503,7 +513,7 @@ async def q_lembrete(w):
     p = await novo(w, 800 if w < 600 else 900)
     await zera(p); await abre_config(p)
     # 40 dias sem backup; lembrete atual = 15 (SETUP)
-    dias = lambda n: f"(()=>{{gravarMeta({{lastBackup:new Date(Date.now()-{n}*864e5).toISOString()}});lembreteAdiado=false;renderAlertas();return !!document.querySelector('#alertas .alerta')}})()"
+    dias = lambda n: f"(()=>{{gravarMeta({{lastBackup:addDays(today(),-{n})+'T12:00:00.000Z'}})  /* data local, nao UTC: perto das 21h em Brasilia Date.now()-Nd cai no dia seguinte em UTC e erra o limite por 1 dia */;lembreteAdiado=false;renderAlertas();return !!document.querySelector('#alertas .alerta')}})()"
     T(R + 'Q60', 'lembrete 15 dias: ultimo backup ha 15 dias NAO avisa (e "mais de 15"); ha 16 dias avisa com o numero certo', not await p.js(dias(15)) and await p.js(dias(16)) and 'mais de 15 dias' in await p.js("document.querySelector('#alertas').innerText"))
     await p.js("document.querySelector('#lembDias').value='0'; document.querySelector('#lembDias').dispatchEvent(new Event('change',{bubbles:true}))"); await asyncio.sleep(0.3)
     T(R + 'Q61', 'trocar para "Desligado" na tela some com o aviso na hora (sem recarregar); o select mostra Desligado e o db grava 0', not await p.js("!!document.querySelector('#alertas .alerta')") and await p.js("db.config.lembreteBackupDias") == 0 and await p.js("document.querySelector('#lembDias').selectedOptions[0].textContent") == 'Desligado')
@@ -617,8 +627,8 @@ async def q_duas_abas(w):
     T(R + 'Q90', 'PIN ligado na aba A com a aba B ja aberta: B nao e trancada na hora (cada aba tem a sua tranca; B tranca pelo tempo ocioso ou ao recarregar)', not await b.js("bloqueado"))
     await b.js("ultimaAtividade=Date.now()-6*60000; segChecar()"); await b.esperar(LOCK)
     T(R + 'Q91', 'aba B ociosa passa a trancar pelo PIN criado na aba A', await b.js("bloqueado"))
-    await a.js("document.querySelector('#pinDesligar,[data-act=seguranca-desligar]').click()"); await espera_dlg(a, 'Desligar o PIN')
-    await a.preencher('dialog input[name=atual]', PIN); await submete(a); await a.esperar("!document.querySelector('dialog[open]')", 30)
+    await a.js("document.querySelector('#pinDesligar,[data-act=seguranca-desligar]').click()"); await p_tela(a, 'Desligar o bloqueio')
+    await a.preencher('.pin-screen input[name=atual]', PIN); await a.js("document.querySelector('.pin-screen form').requestSubmit()"); await a.esperar("!document.querySelector('.pin-screen')", 30)
     await b.esperar("!document.querySelector('#lockScr')", 10)
     T(R + 'Q92', 'PIN desligado na aba A destranca a aba B sozinha (evento storage)', not await b.js("bloqueado"))
     await a.js("window.close&&0")
@@ -641,13 +651,13 @@ async def q_a11y(w):
     # config inteira
     await pega('config', '#view')
     # explicativa
-    await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()"); await espera_dlg(p, 'Antes de ativar')
-    await pega('explicativa'); expl = await p.js("document.querySelector('dialog[open]').innerText")
-    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())"); await submete(p); await espera_dlg(p, 'Criar o PIN'); await pega('criar-pin')
-    await p.preencher('dialog input[name=pin]', PIN); await p.preencher('dialog input[name=pin2]', PIN); await submete(p); await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()"); await espera_tela(p, 'Antes de ativar')
+    await pega('explicativa', '.pin-screen'); expl = await p.js("document.querySelector('.pin-screen').innerText")
+    await p.js("document.querySelectorAll('.pin-screen input[name=ciente]').forEach(c=>c.click())"); await submete_tela(p); await espera_tela(p, 'Criar PIN'); await pega('criar-pin', '.pin-screen')
+    await p.preencher('.pin-screen input[name=pin]', PIN); await p.preencher('.pin-screen input[name=pin2]', PIN); await submete_tela(p); await p.esperar("!document.querySelector('.pin-screen')", 30)
     await abre_config(p)
-    await p.js("document.querySelector('#pinTrocar').click()"); await espera_dlg(p, 'Trocar o PIN'); await pega('trocar-pin'); await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
-    await p.js("document.querySelector('[data-act=seguranca-desligar]').click()"); await espera_dlg(p, 'Desligar o PIN'); await pega('desligar-pin'); await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
+    await p.js("document.querySelector('#pinTrocar').click()"); await espera_tela(p, 'Trocar PIN'); await pega('trocar-pin', '.pin-screen'); await p.ir('#/config')
+    await p.js("document.querySelector('[data-act=seguranca-desligar]').click()"); await espera_tela(p, 'Desligar o bloqueio'); await pega('desligar-pin', '.pin-screen'); await p.ir('#/config')
     await p.js("document.querySelector('#bakSenhaBtn').click()"); await espera_dlg(p, 'Ligar o backup com senha'); await pega('ciente-backup')
     await p.js("document.querySelector('dialog input[name=ciente]').click()"); await submete(p); await p.esperar("!document.querySelector('dialog[open]')", 15)
     await p.js("document.querySelector('[data-act=export]').click()"); await espera_dlg(p, 'Exportar backup com senha'); await pega('exportar-senha'); await p.foto(f'q15-exporta-senha-{w}.png')
@@ -683,7 +693,7 @@ async def q_a11y(w):
     longas = [len(f.split()) for f in frases if len(f.split()) > 40]
     T(R + 'Q106', 'tela explicativa em linguagem simples: sem jargao (PBKDF2, AES, hash, criptografia...) e sem frase acima de 40 palavras', not jargao and not longas, [jargao, longas])
     T(R + 'Q107', 'tela explicativa diz com honestidade: o PIN nao embaralha os dados; quem tem conhecimento tecnico ainda le; mantenha a senha de tela do celular; sem backup os dados se perdem',
-      'não embaralha os dados' in expl and 'conhecimento técnico' in expl and 'senha de tela' in expl and 'Sem backup, os dados se perdem' in expl and 'Entendi' in expl, expl[:200])
+      'não embaralha os dados' in expl and 'tranca na porta do app' in expl and 'senha de tela' in expl and 'Sem backup, os dados se perdem' in expl and 'Entendi' in expl, expl[:200])
     prom = re.findall(r'dados (?:est[aã]o |ficam )?seguros|totalmente seguro|mais seguro|criptografad|blindad|inviol[aá]vel|à prova|100 ?%', expl.lower())
     T(R + 'Q108', 'a explicativa nao promete mais do que entrega (sem "dados seguros", "criptografado", "blindado", "inviolavel", "a prova")', not prom, prom)
     inst = await p.js("(()=>{const e=document.querySelector('#cfgInstalar');return e?e.innerText:''})()")
@@ -705,7 +715,7 @@ async def q_migracao_v040():
     try:
         p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
         await p.cmd('Network.enable')
-        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}")
+        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await p.cmd('Page.navigate', url=base); await p.esperar(BOOT)
         assert await E.ate(p, "(async()=>{const r=await navigator.serviceWorker.getRegistration();return r&&r.active&&r.active.state==='activated'&&(await caches.keys()).includes('zion-agenda-v0.4.0')})()"), 'SW 0.4.0 nao ativou'
         cr = await p.js(CRIAR_040)
@@ -738,6 +748,9 @@ async def q_migracao_v040():
             if k in ('v', 'rev'): continue
             dep = m.get(k)
             if k == 'config': dep = {kk: vv for kk, vv in dep.items() if kk not in ('lembreteBackupDias', 'seguranca')}
+            if k in ('profissionais', 'clientes'):  # 0.10/0.11: campos novos de cadastro (tel, aniversario) nascem com ''
+                dep = [{kk: vv for kk, vv in x.items() if kk not in ('tel', 'aniversario')} for x in dep]
+                v = [{kk: vv for kk, vv in x.items() if kk not in ('tel', 'aniversario')} for x in v]
             if dep != v: difs.append(k)
         T(R + 'Q115', 'nenhum dado perdido ou alterado da 0.4.0 (todas as colecoes iguais; config so ganha lembrete e seguranca)', not difs, difs)
         T(R + 'Q116', 'config migrada: horario 09-18 com almoco, periodicidade quinzenal e identificacao preservados; lembrete 7; seguranca {ativo:false}',
@@ -768,7 +781,7 @@ async def q_migracao_v040():
         # backup cifrado 0.5.0 aberto pela 0.4.0: recusado
         H.ROOT[0] = antigo
         q = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
-        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.confirm=()=>true")
+        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await q.cmd('Page.navigate', url=f'http://127.0.0.1:{porta}/'); await q.esperar(BOOT)
         ver = await q.js("document.querySelector('#ver').textContent")
         await q.js(f"""(()=>{{const f=new File([{json.dumps(arq['t'])}],'b.json');const dt=new DataTransfer();dt.items.add(f);const i=document.querySelector('#fileIn');i.files=dt.files;i.dispatchEvent(new Event('change'))}})()""")

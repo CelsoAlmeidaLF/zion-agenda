@@ -17,7 +17,7 @@ SETUP = """(()=>{db=emptyDb();
 
 async def novo(w=360, h=800):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.__conf=true;window.confirm=m=>{window.__confirms.push(m);return window.__conf}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=URL)
     await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     return p

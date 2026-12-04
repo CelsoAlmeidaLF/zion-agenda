@@ -29,7 +29,7 @@ CONTRASTE = """((raiz)=>{const L=c=>{const [r,g,b]=c.match(/\\d+(\\.\\d+)?/g).sl
 
 async def novo(w=390, h=844, url=BASE, sem_setup=False):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=url)
     await p.esperar(BOOT)
     return p
@@ -60,15 +60,28 @@ async def erro_dlg(p):
 async def espera_dlg(p, parte, t=20):
     await p.esperar(f"document.querySelector('dialog[open] h2') && document.querySelector('dialog[open] h2').textContent.includes({json.dumps(parte)})", t)
 
+async def espera_tela(p, parte, t=20):
+    """0.12.0: o PIN deixou de ser <dialog> e virou tela dedicada (#/pin/...), dentro de .pin-screen."""
+    await p.esperar(f"document.querySelector('.pin-screen h2') && document.querySelector('.pin-screen h2').textContent.includes({json.dumps(parte)})", t)
+
+async def submete_tela(p):
+    await p.js("document.querySelector('.pin-screen form').requestSubmit()")
+
+async def erro_tela(p):
+    return await p.js("(document.querySelector('.pin-screen .err')||{}).textContent||''")
+
+async def sai_da_tela(p, t=30):
+    await p.esperar("!document.querySelector('.pin-screen')", t)
+
 async def ativa_pin_ui(p, pin=PIN):
     await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()")
-    await espera_dlg(p, 'Antes de ativar')
-    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())")
-    await submete(p)
-    await espera_dlg(p, 'Criar o PIN')
-    await p.preencher('dialog input[name=pin]', pin); await p.preencher('dialog input[name=pin2]', pin)
-    await submete(p)
-    await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await espera_tela(p, 'Antes de ativar')
+    await p.js("document.querySelectorAll('.pin-screen input[name=ciente]').forEach(c=>c.click())")
+    await submete_tela(p)
+    await espera_tela(p, 'Criar PIN')
+    await p.preencher('.pin-screen input[name=pin]', pin); await p.preencher('.pin-screen input[name=pin2]', pin)
+    await submete_tela(p)
+    await p.esperar("!document.querySelector('.pin-screen')", 30)
 
 async def desbloqueia(p, pin=PIN):
     await p.esperar(LOCK)
@@ -91,48 +104,49 @@ async def bloco_ui(w, R):
       r['dentro'] and r['btn'] and not r['min'] and not r['ativa'] and not r['emoji'] and any('Bloqueio do app com PIN' in x and 'Desligado' in x for x in r['sub']) and any('Backup com senha' in x for x in r['sub']), r)
     T(f'{R}-U02', 'bloco de bloqueio limpo na tela de Configuracoes (sem textos explicativos longos; explicacao fica no dialogo de ativacao)', 'não embaralha os dados' not in r['txt'] and 'Ativar PIN' in r['txt'], r['txt'][:160])
     await p.js("document.querySelector('#blocoBloqueio [data-act=seguranca-config]').click()")
-    await espera_dlg(p, 'Antes de ativar')
-    r = await p.js("""(()=>{const d=document.querySelector('dialog[open]'),t=d.textContent;return {pin:t.includes('PIN (6 números)'),bak:t.includes('Senha do backup'),
-      esq:/Se você esquecer/.test(t)&&(t.match(/Se você esquecer/g)||[]).length===2,naofaz:t.includes('NÃO faz')&&t.includes('não embaralha os dados'),outra:t.includes('É outra senha'),
+    await espera_tela(p, 'Antes de ativar')
+    r = await p.js("""(()=>{const d=document.querySelector('.pin-screen'),t=d.textContent;return {pin:t.includes('PIN (6 números)'),bak:t.includes('Senha do backup'),
+      esq:/Se você esquecer/.test(t)&&/sem ela o arquivo de backup não abre/.test(t),  /* 0.12.0: a tela tem 1 "Se você esquecer" (PIN); o risco da senha do backup passou para a 3a caixa */
+      naofaz:t.includes('NÃO faz')&&t.includes('não embaralha os dados'),outra:t.includes('É outra senha'),
       cb:d.querySelectorAll('input[type=checkbox][name=ciente]').length===3,cbMarcada:d.querySelector('input[name=ciente]').checked,ok:!!d.querySelector('button[type=submit]'),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(t),
       svg:d.querySelectorAll('svg.i[aria-hidden]').length}})()""")
     T(f'{R}-U03', 'tela explicativa: diferenca PIN x senha do backup, o que acontece se esquecer cada um, o que o PIN NAO faz, caixa de confirmacao desmarcada, sem emoji',
       r['pin'] and r['bak'] and r['esq'] and r['naofaz'] and r['outra'] and r['cb'] and not r['cbMarcada'] and r['ok'] and not r['emoji'] and r['svg'] >= 3, r)
-    pal = await p.js("[...document.querySelectorAll('dialog[open] label.check span')].map(s=>s.textContent.trim().split(/\\s+/).length)")
+    pal = await p.js("[...document.querySelectorAll('.pin-screen label.check span')].map(s=>s.textContent.trim().split(/\\s+/).length)")
     T(f'{R}-U03b', 'as 3 caixas de ciencia sao curtas (ate 20 palavras cada), em linguagem simples', len(pal) == 3 and max(pal) <= 20, pal)
-    await submete(p)
-    r = await p.js("({t:document.querySelector('dialog[open] h2').textContent,err:document.querySelector('dialog[open] .err').textContent,inv:document.querySelector('dialog[open] input[name=ciente]').getAttribute('aria-invalid'),ativa:segurancaAtiva()})")
+    await submete_tela(p)
+    r = await p.js("({t:document.querySelector('.pin-screen h2').textContent,err:document.querySelector('.pin-screen .err').textContent,inv:document.querySelector('.pin-screen input[name=ciente]').getAttribute('aria-invalid'),ativa:segurancaAtiva()})")
     T(f'{R}-U04', 'sem marcar a caixa nao avanca: "Marque a caixa..." e o PIN nao e criado (so um OK nao basta)', 'Antes de ativar' in r['t'] and 'Marque as três caixas' in r['err'] and r['inv'] == 'true' and not r['ativa'], r)
-    ruins = await p.js(f"({CONTRASTE})('dialog[open]')")
+    ruins = await p.js(f"({CONTRASTE})('.pin-screen')")
     T(f'{R}-U05', 'tela explicativa: contraste AA (4,5:1) em todos os textos', not ruins, ruins)
-    ov = await p.js("document.querySelector('dialog[open]').scrollWidth<=document.querySelector('dialog[open]').clientWidth && document.documentElement.scrollWidth<=innerWidth")
+    ov = await p.js("document.querySelector('.pin-screen').scrollWidth<=document.querySelector('.pin-screen').clientWidth && document.documentElement.scrollWidth<=innerWidth")
     T(f'{R}-U06', f'tela explicativa sem rolagem horizontal em {w} px', ov)
     await p.foto(f'seg-explicacao-{w}.png')
-    await p.js("document.querySelectorAll('dialog input[name=ciente]').forEach(c=>c.click())"); await submete(p)
-    await espera_dlg(p, 'Criar o PIN')
+    await p.js("document.querySelectorAll('.pin-screen input[name=ciente]').forEach(c=>c.click())"); await submete_tela(p)
+    await espera_tela(p, 'Criar PIN')
 
     # ---------- 2. criar PIN
-    r = await p.js("""[...document.querySelectorAll('dialog[open] input[type=password]')].map(i=>({pin:i.dataset.pin==='1',im:i.getAttribute('inputmode'),pat:i.getAttribute('pattern'),ml:i.maxLength,eye:!!i.parentElement.querySelector('button.pw-eye svg'),pr:i.parentElement.querySelector('button.pw-eye')&&i.parentElement.querySelector('button.pw-eye').getAttribute('aria-pressed'),
+    r = await p.js("""[...document.querySelectorAll('.pin-screen input[type=password]')].map(i=>({pin:i.dataset.pin==='1',im:i.getAttribute('inputmode'),pat:i.getAttribute('pattern'),ml:i.maxLength,eye:!!i.parentElement.querySelector('button.pw-eye svg'),pr:i.parentElement.querySelector('button.pw-eye')&&i.parentElement.querySelector('button.pw-eye').getAttribute('aria-pressed'),
       alvo:(()=>{const b=i.parentElement.querySelector('button.pw-eye').getBoundingClientRect();return [b.width,b.height]})()}))""")
     T(f'{R}-U07', 'campos do PIN: teclado numerico (inputmode numeric), 6 digitos, e botao de mostrar/ocultar (olho) com alvo de 44 px em cada campo',
       len(r) == 2 and all(x['pin'] and x['im'] == 'numeric' and x['ml'] == 6 and x['eye'] and x['pr'] == 'false' and min(x['alvo']) >= 43.9 for x in r), r)
-    antes = await p.js("document.querySelector('dialog[open] .pw-eye').innerHTML")
-    await p.js("document.querySelector('dialog[open] .pw-eye').click()")
-    r = await p.js("(()=>{const b=document.querySelector('dialog[open] .pw-eye'),i=b.parentElement.querySelector('input');return {tipo:i.type,pr:b.getAttribute('aria-pressed'),lbl:b.getAttribute('aria-label'),mudou:b.innerHTML}})()")
+    antes = await p.js("document.querySelector('.pin-screen .pw-eye').innerHTML")
+    await p.js("document.querySelector('.pin-screen .pw-eye').click()")
+    r = await p.js("(()=>{const b=document.querySelector('.pin-screen .pw-eye'),i=b.parentElement.querySelector('input');return {tipo:i.type,pr:b.getAttribute('aria-pressed'),lbl:b.getAttribute('aria-label'),mudou:b.innerHTML}})()")
     T(f'{R}-U08', 'olho aberto/fechado: alterna password <-> text, troca o icone (eye / eye-off), aria-pressed e o rotulo', r['tipo'] == 'text' and r['pr'] == 'true' and r['lbl'].startswith('Ocultar') and r['mudou'] != antes, r)
-    await p.js("document.querySelector('dialog[open] .pw-eye').click()")
-    T(f'{R}-U09', 'segundo toque volta a ocultar', await p.js("document.querySelector('dialog[open] input[name=pin]').type") == 'password')
+    await p.js("document.querySelector('.pin-screen .pw-eye').click()")
+    T(f'{R}-U09', 'segundo toque volta a ocultar', await p.js("document.querySelector('.pin-screen input[name=pin]').type") == 'password')
     for rot, a, b, msg in [('curto', '1234', '1234', '6 números'), ('sequencia', '123456', '123456', 'fácil de adivinhar'), ('repetido', '111111', '111111', 'fácil de adivinhar'), ('letras', 'abc123', 'abc123', '6 números'), ('diferentes', PIN, '482917', 'não são iguais')]:
-        await p.js("document.querySelector('dialog input[name=pin]').value='';document.querySelector('dialog input[name=pin2]').value=''")
-        await p.js(f"(()=>{{const a=document.querySelector('dialog input[name=pin]'),b=document.querySelector('dialog input[name=pin2]');a.value={json.dumps(a)};b.value={json.dumps(b)}}})()")
-        await submete(p)
-        await p.esperar("document.querySelector('dialog[open] .err').textContent.length>0", 10)
-        e = await erro_dlg(p)
+        await p.js("document.querySelector('.pin-screen input[name=pin]').value='';document.querySelector('.pin-screen input[name=pin2]').value=''")
+        await p.js(f"(()=>{{const a=document.querySelector('.pin-screen input[name=pin]'),b=document.querySelector('.pin-screen input[name=pin2]');a.value={json.dumps(a)};b.value={json.dumps(b)}}})()")
+        await submete_tela(p)
+        await p.esperar("document.querySelector('.pin-screen .err').textContent.length>0", 10)
+        e = await erro_tela(p)
         T(f'{R}-U10-{rot}', f'PIN {rot} e recusado com mensagem clara e nada e gravado', msg in e and not await p.js("segurancaAtiva()") and await p.js("localStorage.getItem('zion-agenda.seg')") is None, e)
     # ativar
-    await p.js("(()=>{const a=document.querySelector('dialog input[name=pin]'),b=document.querySelector('dialog input[name=pin2]');a.value=%s;b.value=%s})()" % (json.dumps(PIN), json.dumps(PIN)))
-    await submete(p)
-    await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await p.js("(()=>{const a=document.querySelector('.pin-screen input[name=pin]'),b=document.querySelector('.pin-screen input[name=pin2]');a.value=%s;b.value=%s})()" % (json.dumps(PIN), json.dumps(PIN)))
+    await submete_tela(p)
+    await p.esperar("!document.querySelector('.pin-screen')", 30)
     r = await p.js("""(()=>{const s=JSON.parse(localStorage.getItem('zion-agenda.seg')),todos=Object.keys(localStorage).map(k=>localStorage.getItem(k)).join('\\n');
       return {ativa:segurancaAtiva(),iter:s.pin.iter,sal:atob(s.pin.salt).length,hash:atob(s.pin.hash).length,min:s.minutos,pinEmClaro:todos.includes(%s)||JSON.stringify(s).includes(%s),
       dbSeg:JSON.stringify(db.config.seguranca),chaves:Object.keys(s).sort(),pinChaves:Object.keys(s.pin).sort(),toast:document.querySelector('#toast').textContent,bloqueado:bloqueado,sel:!!document.querySelector('#segMin'),
@@ -178,27 +192,27 @@ async def bloco_ui(w, R):
 
     # ---------- 5. trocar e desligar exigem o PIN atual
     await abre_config(p)
-    await p.js("document.querySelector('#pinTrocar').click()"); await espera_dlg(p, 'Trocar o PIN')
-    r = await p.js("[...document.querySelectorAll('dialog[open] input[type=password]')].every(i=>i.parentElement.querySelector('.pw-eye svg'))&&document.querySelectorAll('dialog[open] input[type=password]').length===3")
+    await p.js("document.querySelector('#pinTrocar').click()"); await espera_tela(p, 'Trocar PIN')
+    r = await p.js("[...document.querySelectorAll('.pin-screen input[type=password]')].every(i=>i.parentElement.querySelector('.pw-eye svg'))&&document.querySelectorAll('.pin-screen input[type=password]').length===3")
     T(f'{R}-C01', 'Trocar PIN: 3 campos (atual, novo, repetir), todos com olho', r)
-    await p.js("(()=>{const q=n=>document.querySelector('dialog input[name='+n+']');q('atual').value='111222';q('pin').value='735190';q('pin2').value='735190'})()")
-    await submete(p); await p.esperar("document.querySelector('dialog[open] .err').textContent.length>0", 10)
-    e = await erro_dlg(p)
+    await p.js("(()=>{const q=n=>document.querySelector('.pin-screen input[name='+n+']');q('atual').value='111222';q('pin').value='735190';q('pin2').value='735190'})()")
+    await submete_tela(p); await p.esperar("document.querySelector('.pin-screen .err').textContent.length>0", 10)
+    e = await erro_tela(p)
     T(f'{R}-C02', 'trocar com o PIN atual errado e recusado (e conta como tentativa)', 'incorreto' in e and await p.js("JSON.parse(localStorage.getItem('zion-agenda.seg')).falhas") == 1, e)
-    await p.js("(()=>{const q=n=>document.querySelector('dialog input[name='+n+']');q('atual').value=%s;q('pin').value='735190';q('pin2').value='735190'})()" % json.dumps(PIN))
-    await submete(p); await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await p.js("(()=>{const q=n=>document.querySelector('.pin-screen input[name='+n+']');q('atual').value=%s;q('pin').value='735190';q('pin2').value='735190'})()" % json.dumps(PIN))
+    await submete_tela(p); await p.esperar("!document.querySelector('.pin-screen')", 30)
     await p.js("document.querySelector('#pinBloquear').click()"); await p.esperar(LOCK)
     await p.preencher('#lockPin', PIN); await p.esperar("document.querySelector('#lockErr').textContent.length>0", 10)
     antigo_recusado = await p.js("!!document.querySelector('#lockScr')")
     await desbloqueia(p, '735190')
     T(f'{R}-C03', 'PIN trocado: o antigo deixa de abrir e o novo abre', antigo_recusado)
     await abre_config(p)
-    await p.js("document.querySelector('#pinDesligar').click()"); await espera_dlg(p, 'Desligar o PIN')
-    await p.js("document.querySelector('dialog input[name=atual]').value='000000'"); await submete(p)
-    await p.esperar("document.querySelector('dialog[open] .err').textContent.length>0", 10)
-    T(f'{R}-C04', 'desligar com PIN errado e recusado: continua ligado', 'incorreto' in await erro_dlg(p) and await p.js("segurancaAtiva()"))
-    await p.js("document.querySelector('dialog input[name=atual]').value='735190'"); await submete(p)
-    await p.esperar("!document.querySelector('dialog[open]')", 30)
+    await p.js("document.querySelector('#pinDesligar').click()"); await espera_tela(p, 'Desligar o bloqueio')
+    await p.js("document.querySelector('.pin-screen input[name=atual]').value='000000'"); await submete_tela(p)
+    await p.esperar("document.querySelector('.pin-screen .err').textContent.length>0", 10)
+    T(f'{R}-C04', 'desligar com PIN errado e recusado: continua ligado', 'incorreto' in await erro_tela(p) and await p.js("segurancaAtiva()"))
+    await p.js("document.querySelector('.pin-screen input[name=atual]').value='735190'"); await submete_tela(p)
+    await p.esperar("!document.querySelector('.pin-screen')", 30)
     r = await p.js("({ativa:segurancaAtiva(),pin:JSON.parse(localStorage.getItem('zion-agenda.seg')).pin,cli:db.clientes.length,btn:!!document.querySelector('#blocoBloqueio [data-act=seguranca-config]'),toast:document.querySelector('#toast').textContent})")
     T(f'{R}-C05', 'desligar com o PIN certo: sem PIN, dados intactos, botao Ativar volta', not r['ativa'] and r['pin'] is None and r['cli'] == 1 and r['btn'] and 'desligado' in r['toast'], r)
     await recarrega(p)
@@ -568,9 +582,9 @@ async def biometria():
     T(f'{R}-06', 'biometria confirmada: destranca (dados intactos)', not r['b'] and r['cli'] == 1, r)
     # trocar PIN continua pedindo o PIN atual mesmo entrando por biometria
     await abre_config(p)
-    await p.js("document.querySelector('#pinTrocar').click()"); await espera_dlg(p, 'Trocar o PIN')
-    T(f'{R}-07', 'mesmo entrando pela biometria, trocar o PIN pede o PIN atual (a biometria nao vira porta para redefinir o PIN)', await p.js("!!document.querySelector('dialog input[name=atual]')"))
-    await p.js("document.querySelector('dialog [data-act=close-dlg]').click()")
+    await p.js("document.querySelector('#pinTrocar').click()"); await espera_tela(p, 'Trocar PIN')
+    T(f'{R}-07', 'mesmo entrando pela biometria, trocar o PIN pede o PIN atual (a biometria nao vira porta para redefinir o PIN)', await p.js("!!document.querySelector('.pin-screen input[name=atual]')"))
+    await p.ir('#/config')
     await p.js("document.querySelector('#bioBtn').click()"); await asyncio.sleep(0.4)
     T(f'{R}-08', 'desligar a biometria remove a credencial; o PIN segue valendo', await p.js("segLer().bio") is None and await p.js("!!segLer().pin"))
     await p.cmd('WebAuthn.removeVirtualAuthenticator', authenticatorId=aid)

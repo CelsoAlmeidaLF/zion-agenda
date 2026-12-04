@@ -82,6 +82,98 @@ def subir_chrome(prefixo='zion-t-'):
     return parar, pc
 
 
+# ---------- dialogos do app (0.12.0): dlgConfirmar, primeiro acesso e tela de PIN ----------
+# Desde a 0.12.0 o app nao usa confirm()/alert()/prompt() nativos: pergunta com o modal dlgConfirmar (<dialog id="dlgConfirm">),
+# que devolve Promise. Este script (injetado em todo documento novo) faz o papel do antigo window.confirm=...:
+#   window.__confirms  mensagens exibidas pelo modal, na ordem (igual ao antigo __confirms)
+#   window.__conf      true = clica no botao de confirmar; false = clica em Cancelar
+#   window.__nativos   QUALQUER chamada a confirm/alert/prompt nativos (deve ficar vazio: o app nao pode usa-los)
+#   window.__confTitulos / __confBotoes  titulo e rotulo do botao de confirmar de cada modal (para asserts)
+# Os nativos continuam substituidos por stubs que registram em __nativos e devolvem true/''.
+PRE_DIALOGOS = """(()=>{
+  if (window.__dialogosPre) return; window.__dialogosPre = true;
+  window.__confirms = []; window.__confTitulos = []; window.__confBotoes = []; window.__nativos = []; window.__conf = true; window.__confAuto = true;
+  window.confirm = m => { window.__nativos.push(['confirm', String(m)]); return true; };
+  window.alert = m => { window.__nativos.push(['alert', String(m)]); };
+  window.prompt = m => { window.__nativos.push(['prompt', String(m)]); return ''; };
+  const tratar = () => {
+    if (!window.__confAuto) return;
+    const d = document.getElementById('dlgConfirm'); if (!d || !d.open) return;
+    const m = d.querySelector('.dlg-confirm-msg'); if (!m || m.__tratado) return; m.__tratado = true;
+    window.__confirms.push(m.textContent);
+    window.__confTitulos.push((d.querySelector('#dlgConfirmTitle') || {}).textContent || '');
+    window.__confBotoes.push((d.querySelector('[data-confirm-act=ok]') || {}).textContent || '');
+    const b = d.querySelector('[data-confirm-act=' + (window.__conf ? 'ok' : 'cancel') + ']'); if (b) b.click();
+  };
+  new MutationObserver(tratar).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['open']});
+})();"""
+# Marca o primeiro acesso como feito (meta do app) para nao cobrir a tela dos testes que partem de base vazia.
+# Os testes de primeiro acesso usam PRE_DIALOGOS sozinho.
+PRE_SEM_ONBOARDING = """(()=>{ try { if (location.protocol === 'http:' && !localStorage.getItem('zion-agenda.meta')) localStorage.setItem('zion-agenda.meta', '{"onboardingFeito":true}'); } catch (e) {} })();"""
+PRE_PADRAO = PRE_DIALOGOS + PRE_SEM_ONBOARDING
+
+
+async def dialogos(p, confirmar=True, onboarding=False):
+    """Instala o respondedor de dlgConfirmar (e os stubs dos nativos) nesta aba, para esta e para as proximas paginas.
+    confirmar=False responde "Cancelar". onboarding=True NAO marca o primeiro acesso como feito (testes de primeiro acesso)."""
+    src = PRE_DIALOGOS if onboarding else PRE_PADRAO
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=src + f"window.__conf={'true' if confirmar else 'false'};")
+    try:
+        await p.js(src + f"window.__conf={'true' if confirmar else 'false'};")
+    except RuntimeError:
+        pass
+
+
+async def responder(p, confirmar):
+    """Muda a resposta automatica do modal daqui para frente e zera o registro. confirmar=False = Cancelar."""
+    await p.js(f"window.__conf={'true' if confirmar else 'false'};window.__confirms.length=0;window.__confTitulos.length=0;window.__confBotoes.length=0")
+
+
+async def nativos(p):
+    """Chamadas a confirm/alert/prompt nativos desde que o script entrou (esperado: [])."""
+    return await p.js("window.__nativos || []")
+
+
+async def primeiro_acesso(p, estabelecimento='Studio Teste', usuario='Fabiane', pin=None, pular_pin=False):
+    """Percorre o primeiro acesso guiado ja aberto (#onbScr). pin='123456' cria PIN; pular_pin=True usa 'Configurar depois'."""
+    await p.esperar("document.querySelector('#onbScr [data-form=onb-usuario]')", 15)
+    await p.preencher('#onbEst', estabelecimento)
+    await p.preencher('#onbUsr', usuario)
+    await p.clicar('#onbScr [data-form=onb-usuario] button[type=submit]')
+    await p.esperar("document.querySelector('#onbScr [data-form=onb-pin]')", 10)
+    if pin:
+        await p.preencher('#onbPin', pin)
+        await p.preencher('#onbPin2', pin)
+        await p.js("(()=>{const c=document.querySelector('#onbScr [name=ativarBio]'); if(c) c.checked=false})()")
+        await p.clicar('#onbScr [data-form=onb-pin] button[type=submit]')
+    elif pular_pin:
+        await p.clicar('#onbScr [data-act=onb-pular]')
+
+
+async def criar_pin(p, pin='123456', pin2=None, bio=False):
+    """Pela tela dedicada: #/pin/ativar (3 caixas) -> #/pin/novo (PIN e repeticao). Devolve o texto do erro (vazio = ok)."""
+    await p.ir('#/pin/ativar')
+    await p.esperar("document.querySelector('[data-form=seg-ciente]')", 10)
+    await p.js("document.querySelectorAll('[data-form=seg-ciente] [name=ciente]').forEach(c=>c.checked=true)")
+    await p.clicar('[data-form=seg-ciente] button[type=submit]')
+    await p.esperar("location.hash==='#/pin/novo' && document.querySelector('[data-form=seg-pin-novo]')", 10)
+    await p.preencher('#pinNovo', pin)
+    await p.preencher('#pinNovo2', pin if pin2 is None else pin2)
+    await p.js(f"(()=>{{const c=document.querySelector('[data-form=seg-pin-novo] [name=ativarBio]'); if(c) c.checked={'true' if bio else 'false'}}})()")
+    await p.clicar('[data-form=seg-pin-novo] button[type=submit]')
+    await asyncio.sleep(0.6)
+    return await p.js("(document.querySelector('[data-form=seg-pin-novo] .err')||{}).textContent||''")
+
+
+async def destravar(p, pin):
+    """Digita o PIN na tela de bloqueio (#lockScr). Devolve o texto de erro (vazio = destravou)."""
+    await p.esperar("document.querySelector('#lockPin')", 10)
+    await p.preencher('#lockPin', pin)
+    await p.clicar('#lockOk')
+    await asyncio.sleep(0.6)
+    return await p.js("(document.querySelector('#lockErr')||{}).textContent||''")
+
+
 # ---------- relato ----------
 RES = []          # (id, estado) estado: PASS | FAIL | XFAIL | XPASS
 def T(i, t, ok, ob='', conhecido=''):

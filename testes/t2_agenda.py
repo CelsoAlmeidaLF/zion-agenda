@@ -6,7 +6,7 @@ PA = E.PORTA_APP
 
 async def novo(base, w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=base)
     await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     return p
@@ -36,7 +36,7 @@ async def main():
     await p.js("document.querySelector('[data-act=new-cli]').click()")
     r = await dlg_submit(p, {'nome':'Outra Pessoa','tel':'(11) 98888-7777'}); T('Z02e','cliente: celular duplicado recusado', r['open'] and 'já cadastrado' in r['err'], r)
     await p.js("closeDlg()")
-    r = await p.js("(()=>{db.clientes.push({id:'cx',nome:'Maria Silva',tel:'(11) 97777-0000',obs:'',criadoEm:today()});return db.clientes.length})()")
+    r = await p.js("(()=>{db.clientes.push({id:'cx',nome:'Maria Silva',tel:'(11) 97777-0000',obs:'',criadoEm:today(),aniversario:''});return db.clientes.length})()")
     # homonimo/mesmo tel formatado diferente nao testavel pela mascara
     # --- profissional + servico
     await p.js("location.hash='#/equipe'"); await asyncio.sleep(0.2)
@@ -107,7 +107,7 @@ async def main():
     await p.js("closeDlg()")
     # excluir
     n1 = await p.js("db.agendamentos.length")
-    await p.js("window.confirm=()=>true")
+    await p.js(E.PRE_PADRAO)
     await p.js(f"location.hash='#/comanda/{cid}/{amanha}';render()")
     await p.js("document.querySelector('[data-act=del-ag]').click()"); await asyncio.sleep(0.1)
     T('Z05c','excluir item da comanda', await p.js("db.agendamentos.length")==n1-1)
@@ -174,7 +174,7 @@ async def main():
     # --- volume
     t = await p.js("""(()=>{db=emptyDb();const pr={id:'p1',nome:'P1',area:'Cabelos',cor:'#333',anel:'#333',bg:'#fff',comissao:40,atende:true,ativo:true};db.profissionais.push(pr);
       db.servicos.push({id:'s1',categoria:'A',nome:'S',preco:50,duracao:30,profs:['p1'],ativo:true});
-      for(let i=0;i<3000;i++)db.clientes.push({id:'c'+i,nome:'Cliente '+i,tel:'(11) 9'+String(10000000+i).slice(0,4)+'-'+String(1000+i%9000),obs:'',criadoEm:today()});
+      for(let i=0;i<3000;i++)db.clientes.push({id:'c'+i,nome:'Cliente '+i,tel:'(11) 9'+String(10000000+i).slice(0,4)+'-'+String(1000+i%9000),obs:'',criadoEm:today(),aniversario:''});
       const d=today();let n=0;for(let day=-400;day<=0;day++){const dt=addDays(d,day);for(let h=480;h<1200;h+=30){db.agendamentos.push({id:'a'+(n++),data:dt,clienteId:'c'+(n%3000),profId:'p1',servicoId:'s1',inicio:h,duracao:30,preco:50,status:'pago',obs:''});}}
       let t0=performance.now();const sz=JSON.stringify(db).length;save();const tSave=performance.now()-t0;
       t0=performance.now();location.hash='#/clientes';render();const tCli=performance.now()-t0;

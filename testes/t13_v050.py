@@ -8,15 +8,15 @@ PA = E.PORTA_APP
 
 async def novo(base, w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=base)
     await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     return p
 
 SETUP = """(()=>{db=emptyDb();
-  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null});
+  db.profissionais.push({id:'p1',nome:'Ana',area:'Cabelos',cor:'#333333',anel:'#333333',bg:'#ffffff',comissao:40,atende:true,ativo:true,folgaDias:[],almoco:null,tel:'',aniversario:''});
   db.servicos.push({id:'s1',categoria:'A',nome:'Corte',preco:100,duracao:30,profs:['p1'],ativo:true});
-  db.clientes.push({id:'c1',nome:'Cris',tel:'(11) 91111-2222',obs:'',criadoEm:today()});
+  db.clientes.push({id:'c1',nome:'Cris',tel:'(11) 91111-2222',obs:'',criadoEm:today(),aniversario:''});
   window.tenta=fn=>{const a=JSON.stringify(db);try{const r=fn();return {ok:true,r}}catch(e){return {ok:false,msg:e.message,igual:a===JSON.stringify(db)}}};
   window.__baixados=[];baixar=(t,n)=>{window.__baixados.push({n,t})};
   filtroProfs=null;deferredPrompt=null;save();return 1})()"""
@@ -57,7 +57,7 @@ async def bloco_ui(w, rotulo):
     # ---- 1. secoes na ordem
     s = await secoes(p)
     T(f'{R}-S01', 'Configuracoes em secoes, na ordem: Identificacao, Horario, Pagamento de comissoes, Backup, Importar planilhas, Instalar o app, Privacidade e Seguranca, Sobre',
-      s == ['Identificação', 'Horário de funcionamento', 'Pagamento de comissões', 'Backup', 'Importar planilhas', 'Instalar o app', 'Privacidade e Segurança', 'Sobre'], s)
+      s == ['Identificação', 'Horário de funcionamento', 'Pagamento de comissões', 'Backup', 'Importar contatos e planilhas', 'Instalar o app', 'Privacidade e Segurança', 'Sobre'], s)
     r = await p.js("({h:document.documentElement.scrollWidth<=innerWidth,body:document.body.scrollWidth<=innerWidth,view:document.querySelector('#view').scrollWidth<=document.querySelector('#view').clientWidth})")
     T(f'{R}-S02', f'sem rolagem horizontal em {w} px', r['h'] and r['body'] and r['view'], r)
     r = await p.js("({edits:['config','horario','periodo-comissao'].map(a=>!!document.querySelector('#view [data-act='+a+']')),emoji:/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(document.querySelector('#view').textContent),ic:[...document.querySelectorAll('#view section.card h2')].filter(h=>h.querySelector('svg.i[aria-hidden]')).length})")
@@ -93,7 +93,7 @@ async def bloco_ui(w, rotulo):
     r = await p.js("({val:document.querySelector('#lembDias').value,ops:[...document.querySelector('#lembDias').options].map(o=>o.value+':'+o.textContent)})")
     T(f'{R}-B08', 'lembrete: padrao 7 dias; opcoes Desligado, 7, 15 e 30 dias', r['val'] == '7' and r['ops'] == ['0:Desligado', '7:A cada 7 dias', '15:A cada 15 dias', '30:A cada 30 dias'], r)
     async def lembrete(dias, atras):
-        await p.js(f"(()=>{{salvarLembreteBackup({dias});const d=new Date();d.setDate(d.getDate()-{atras});localStorage.setItem('zion-agenda.meta',JSON.stringify({{since:'2020-01-01',lastBackup:d.toISOString()}}));lembreteAdiado=false;save();render()}})()")
+        await p.js(f"(()=>{{salvarLembreteBackup({dias});localStorage.setItem('zion-agenda.meta',JSON.stringify({{since:'2020-01-01',lastBackup:addDays(today(),-{atras})+'T12:00:00.000Z'}}));lembreteAdiado=false;save();render()}})()")
         return await p.js("document.querySelector('#alertas').textContent.trim()")
     T(f'{R}-B09', 'lembrete 7 dias: 6 dias atras sem aviso; 8 dias atras avisa "mais de 7 dias"', await lembrete(7, 6) == '' and 'mais de 7 dias' in await lembrete(7, 8))
     T(f'{R}-B10', 'lembrete 15 dias: 10 dias atras sem aviso; 16 dias atras avisa "mais de 15 dias"', await lembrete(15, 10) == '' and 'mais de 15 dias' in await lembrete(15, 16))

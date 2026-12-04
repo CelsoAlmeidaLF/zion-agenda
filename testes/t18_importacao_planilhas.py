@@ -37,7 +37,7 @@ def montar_xlsx_shared_strings():
 
 async def novo(w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=BASE)
     await p.esperar(BOOT)
     await p.js("window.__baixados=[];baixar=(t,n,m)=>{window.__baixados.push({n,m,len:t.length,bin:t instanceof Uint8Array,txt:typeof t==='string'?t:null,b64:t instanceof Uint8Array?b64e(t):null})}")
@@ -78,7 +78,7 @@ async def main():
       }};
     }})()""")
     T('P01', 'card Importar planilhas em Configuracoes: 3 botoes de importacao, modelo Excel e 3 CSVs, sem emoji, sem estouro em 360 px',
-      r['existe'] and r['imp'] == ['servicos', 'clientes', 'profissionais'] and r['xlsx'] and r['csv'] == ['servicos', 'clientes', 'profissionais'] and not r['emoji'] and r['svgOk'] and r['ov'], r)
+      r['existe'] and r['imp'] == ['clientes', 'servicos', 'profissionais'] and r['xlsx'] and r['csv'] == ['servicos', 'clientes', 'profissionais'] and not r['emoji'] and r['svgOk'] and r['ov'], r)
 
     # 2. Download dos modelos (Excel multi-aba + 3 CSVs)
     await p.js("window.__baixados.length=0; document.querySelector('[data-act=mod-xlsx]').click()")
@@ -137,10 +137,10 @@ async def main():
     prev = await p.js("({imgs:dlg.querySelectorAll('img').length,xss:!!window.__xss,txt:dlg.innerText})")
     await p.js("document.querySelector('dialog [data-act=confirm-plan]').click()")
     await p.esperar("!document.querySelector('dialog[open]')")
-    clis = await p.js("db.clientes.map(c=>({n:c.nome,t:c.tel,o:c.obs,c:c.criadoEm}))")
-    T('P06', 'ZION Clientes CSV: normaliza +55/55, preserva aniversario em obs, remove escape de formula, reporta 1 erro e escapa XSS na previa',
+    clis = await p.js("db.clientes.map(c=>({n:c.nome,t:c.tel,o:c.obs,a:c.aniversario,c:c.criadoEm}))")
+    T('P06', 'ZION Clientes CSV: normaliza +55/55, grava aniversario no campo proprio (0.11.0), remove escape de formula, reporta 1 erro e escapa XSS na previa',
       prev['imgs'] == 0 and not prev['xss'] and '1 linha ignorada' in prev['txt']
-      and len(clis) == 3 and clis[0]['t'] == '(11) 97777-1111' and 'Aniversário: 12/05' in clis[0]['o']
+      and len(clis) == 3 and clis[0]['t'] == '(11) 97777-1111' and clis[0]['a'] == '12/05'
       and clis[1]['n'] == '=Formula Nome' and clis[1]['t'] == '(11) 96666-2222', (prev, clis))
 
     # 4b. ZION Clientes JSON + deduplicacao de quem ja existe

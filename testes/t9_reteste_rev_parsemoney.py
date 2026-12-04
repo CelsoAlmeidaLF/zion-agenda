@@ -6,7 +6,7 @@ import lib as E
 from lib import T
 PA = E.PORTA_APP
 BASE = f'http://localhost:{PA}/'
-CONF = "window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}"
+CONF = E.PRE_PADRAO
 
 async def aba(url=BASE, w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
@@ -194,7 +194,7 @@ async def main():
     # fechar sem pagamento com valor invalido
     await q.js("db.fechamentos=[];db.agendamentos.forEach(a=>{a.fechamentoId=null;a.status='marcado'});db.contaCliente=[];db.comissoes=[];db.movimentos=[];save();location.hash='#/fechamento/c1/'+today();render();1")
     await asyncio.sleep(0.2)
-    r = await q.js("""(()=>{document.querySelector('#fDesc').value='abc';const n0=db.fechamentos.length;document.querySelector('[data-act=fechar-pendente]').click();return {n:db.fechamentos.length-n0,err:document.querySelector('#fErr').textContent}})()""")
+    r = await q.js("""(async()=>{document.querySelector('#fDesc').value='abc';const n0=db.fechamentos.length;document.querySelector('[data-act=fechar-pendente]').click();await new Promise(r=>setTimeout(r,400));return {n:db.fechamentos.length-n0,err:document.querySelector('#fErr').textContent}})()""")
     T('P6', 'fechar SEM pagamento com desconto "abc": recusado com mensagem, nada gravado', r['n'] == 0 and r['err'] != '', r)
     # estorno: "abc" vira NaN e e recusado; o campo ao vivo (estCalc) nao quebra
     await q.js("""(()=>{document.querySelector('#fDesc').value='';document.querySelector('[data-act=forma]').click();document.querySelector('form[data-form=fechar]').requestSubmit();return 1})()""")

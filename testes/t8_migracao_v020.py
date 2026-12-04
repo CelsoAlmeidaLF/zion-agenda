@@ -67,7 +67,7 @@ async def main():
     try:
         p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
         await p.cmd('Network.enable')
-        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}")
+        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await p.cmd('Page.navigate', url=base)
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
         assert await E.ate(p, "(async()=>{const r=await navigator.serviceWorker.getRegistration();return r&&r.active&&r.active.state==='activated'&&(await caches.keys()).includes('zion-agenda-v0.2.0')})()"), 'SW v0.2.0 nao ativou'
@@ -117,7 +117,7 @@ async def main():
         for k, v in antes.items():
             if k == 'v': continue
             dep = db_mem.get(k)
-            NOVOS = {'profissionais': ('folgaDias', 'almoco'), 'agendamentos': ('comissaoPct',)}  # v3 -> v4 acrescenta so estes campos
+            NOVOS = {'profissionais': ('folgaDias', 'almoco', 'tel', 'aniversario'), 'clientes': ('aniversario',), 'agendamentos': ('comissaoPct',)}  # v3 -> v4 acrescenta so estes campos
             if k in NOVOS and isinstance(dep, list): dep = [{kk: vv for kk, vv in x.items() if kk not in NOVOS[k]} for x in dep]
             if k == 'config' and isinstance(dep, dict): dep = {kk: vv for kk, vv in dep.items() if kk not in ('horario', 'comissaoPeriodo', 'lembreteBackupDias', 'seguranca')}  # campos acrescentados nas v4 e v5
             if k == 'fechamentos': dep = [{kk: vv for kk, vv in f.items() if not (kk == 'estornos' and vv == [])} for f in dep]
@@ -161,7 +161,7 @@ async def main():
         # diferenca final: so estornos/movimentos/comissoes novos
         depois = json.loads(await p.js("localStorage.getItem('zion-agenda.v1')"))
         semNovos = lambda l, ks: [{kk: vv for kk, vv in x.items() if kk not in ks} for x in l]
-        iguais = all(depois[k] == antes[k] for k in ('clientes', 'servicos', 'bloqueios', 'caixaInicial', 'contaCliente', 'seq')) and semNovos(depois['profissionais'], ('folgaDias', 'almoco')) == antes['profissionais'] and semNovos(depois['agendamentos'], ('comissaoPct',)) == antes['agendamentos']
+        iguais = all(depois[k] == antes[k] for k in ('servicos', 'bloqueios', 'caixaInicial', 'contaCliente', 'seq')) and semNovos(depois['profissionais'], ('folgaDias', 'almoco', 'tel', 'aniversario')) == antes['profissionais'] and semNovos(depois['clientes'], ('aniversario',)) == antes['clientes'] and semNovos(depois['agendamentos'], ('comissaoPct',)) == antes['agendamentos']
         mov_ant = all(m in depois['movimentos'] for m in antes['movimentos']); com_ant = all(c in depois['comissoes'] for c in antes['comissoes'])
         T('M9', 'apos o estorno, todos os registros antigos continuam la (movimentos e comissoes antigos presentes; cadastros e conta iguais)', iguais and mov_ant and com_ant and len(depois['movimentos']) == len(antes['movimentos']) + 3, {'iguais': iguais, 'mov': (len(antes['movimentos']), len(depois['movimentos']))})
 
@@ -175,7 +175,7 @@ async def main():
         # v0.2.0 recebe um backup v3: precisa recusar sem apagar nada
         ROOT[0] = antigo
         q = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
-        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.confirm=()=>true")
+        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await q.cmd('Page.navigate', url=f'http://127.0.0.1:{porta}/')  # origem diferente: perfil/localStorage proprios
         await q.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
         ver_q = await q.js("document.querySelector('#ver').textContent")

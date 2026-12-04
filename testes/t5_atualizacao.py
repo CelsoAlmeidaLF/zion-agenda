@@ -60,7 +60,7 @@ CRIAR = r"""(async()=>{
   return {erros:erros.filter(Boolean),n:{cli:db.clientes.length,ag:db.agendamentos.length,fech:db.fechamentos.length,mov:db.movimentos.length,com:db.comissoes.length,cc:db.contaCliente.length}}
 })()"""
 
-CONF = "window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}"
+CONF = E.PRE_PADRAO
 
 async def cenario(rotulo, modo, cache_quente):
     TK = T  # NB-01 corrigido no sw.js (addAll com cache:'reload'): sem marca de defeito conhecido
@@ -139,7 +139,7 @@ async def cenario(rotulo, modo, cache_quente):
         for k, v in antes.items():
             if k == 'v': continue
             dep = depois.get(k)
-            NOVOS = {'profissionais': ('folgaDias', 'almoco'), 'agendamentos': ('comissaoPct',)}  # v3 -> v4 acrescenta so estes campos
+            NOVOS = {'profissionais': ('folgaDias', 'almoco', 'tel', 'aniversario'), 'clientes': ('aniversario',), 'agendamentos': ('comissaoPct',)}  # v3 -> v4 acrescenta so estes campos
             if k in NOVOS and isinstance(dep, list): dep = [{kk: vv for kk, vv in x.items() if kk not in NOVOS[k]} for x in dep]
             if k == 'config' and isinstance(dep, dict): dep = {kk: vv for kk, vv in dep.items() if kk not in ('horario', 'comissaoPeriodo', 'lembreteBackupDias', 'seguranca')}  # campos acrescentados nas v4 e v5
             if k == 'fechamentos' and isinstance(dep, list):  # v2 -> v3 acrescenta estornos: [] (so isso pode mudar)

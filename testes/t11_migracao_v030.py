@@ -61,7 +61,7 @@ async def main():
     try:
         p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
         await p.cmd('Network.enable')
-        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}")
+        await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await p.cmd('Page.navigate', url=base)
         await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
         assert await E.ate(p, "(async()=>{const r=await navigator.serviceWorker.getRegistration();return r&&r.active&&r.active.state==='activated'&&(await caches.keys()).includes('zion-agenda-v0.3.0')})()"), 'SW v0.3.0 nao ativou'
@@ -95,7 +95,7 @@ async def main():
         bak = await p.js("JSON.parse(localStorage.getItem('zion-agenda.bak')||'null')")
         T('N5', 'copia automatica ANTES de migrar: zion-agenda.bak guarda o texto original v3 byte a byte (motivo migracao-esquema-v3)', bool(bak) and bak.get('dados') == antes_raw and bak.get('motivo') == 'migracao-esquema-v3', (bak or {}).get('motivo'))
         m = json.loads(await p.js("JSON.stringify(db)"))
-        NOVOS = {'profissionais': ('folgaDias', 'almoco'), 'agendamentos': ('comissaoPct',)}
+        NOVOS = {'profissionais': ('folgaDias', 'almoco', 'tel', 'aniversario'), 'clientes': ('aniversario',), 'agendamentos': ('comissaoPct',)}
         difs = []
         for k, v in antes.items():
             if k in ('v', 'rev'): continue
@@ -138,7 +138,7 @@ async def main():
         exp_v4 = await p.js("JSON.stringify(db,null,2)")
         ROOT[0] = antigo
         q = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
-        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.confirm=()=>true")
+        await q.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
         await q.cmd('Page.navigate', url=f'http://127.0.0.1:{porta}/')
         await q.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
         ver_q = await q.js("document.querySelector('#ver').textContent")

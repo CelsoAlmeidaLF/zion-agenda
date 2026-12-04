@@ -46,7 +46,7 @@ def grade(a, b, passo):
 
 async def novo(w):
     p = await E.conectar(E.abrir_aba('about:blank'), w, 800 if w < 600 else 900)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.confirm=m=>true")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=BASE)
     await p.esperar(BOOT)
     await p.js("(()=>{window.__toasts=[];const t0=toast;toast=m=>{window.__toasts.push(m);t0(m)};return 1})()")
@@ -369,10 +369,10 @@ async def bloco(w, R):
     # teclado: Tab chega no combo box, busca, botoes e itens da lista; Espaco marca; Enter no botao; Escape fecha so a lista
     await p.js("document.querySelector('dialog #pNome').focus()")
     ordem = []
-    for _ in range(5):
+    for _ in range(7):  # 0.11.0: celular e aniversario do profissional entram antes do combo
         await tecla(p, 'Tab', 'Tab', 9)
         ordem.append(await p.js("(()=>{const e=document.activeElement;return e.id||e.name||e.textContent.trim().slice(0,14)})()"))
-    T(f'{R}-H03', 'Tab percorre nome, gatilho do combo, busca, Marcar todos, Limpar e o primeiro servico, nessa ordem', ordem[:5] == ['pServBtn', 'pServBusca', 'Marcar todos', 'Limpar', 'servicos'], ordem)
+    T(f'{R}-H03', 'Tab percorre nome, celular, aniversario, gatilho do combo, busca, Marcar todos, Limpar e o primeiro servico, nessa ordem', ordem[:7] == ['pTel', 'pAniv', 'pServBtn', 'pServBusca', 'Marcar todos', 'Limpar', 'servicos'], ordem)
     antes = await p.js("document.activeElement.checked")
     await tecla(p, ' ', 'Space', 32, text=' ')
     depois = await p.js("document.activeElement.checked")

@@ -15,7 +15,7 @@ async def main():
     atual = versao if versao.startswith('zion-agenda-') else 'zion-agenda-' + versao
     shell = re.findall(r"'(\./[^']*)'", sw_src.split('SHELL')[1].split(']')[0])
     p = await E.conectar(E.abrir_aba('about:blank'), 390, 844)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=BASE)
     await p.esperar("typeof db!=='undefined' && document.querySelector('#view').innerHTML.length>10")
     await sw_pronto(p)

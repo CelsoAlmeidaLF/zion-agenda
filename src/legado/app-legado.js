@@ -75,6 +75,9 @@ const conflito = (ag, ignoreId) => conflitos.verificar(ag, ignoreId);
 const criarAgendamento = dados => agenda.criarAgendamento(dados), editarAgendamento = (id, dados) => agenda.editarAgendamento(id, dados), mudarStatus = (id, st) => agenda.mudarStatus(id, st);
 const validarBloqueio = (dados, atual = null) => agenda.validarBloqueio(dados, atual), agendamentosNoBloqueio = b => agenda.agendamentosNoBloqueio(b);
 const salvarBloqueio = (dados, id = null) => agenda.salvarBloqueio(dados, id), removerBloqueio = id => agenda.removerBloqueio(id);
+/* ===== v0.11.0: exclusão segura de cliente (ClientesService cresce nas etapas 6 e 7) ===== */
+import {ClientesService} from '../domain/clientes/clientes.service.js';
+const clientes = new ClientesService({estado, consulta});
 
 /* ---------- utils ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -820,7 +823,7 @@ function resumoCaixa(data) {
 /* ---------- dados de exemplo (a partir das telas do canvas) ---------- */
 function seed() {
   estado.db = emptyDb();
-  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => estado.db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null});
+  const P = (id, nome, area, cor, anel, bg, comissao, atende = true) => estado.db.profissionais.push({id, nome, area, cor, anel, bg, comissao, atende, ativo: true, folgaDias: [], almoco: null, tel: '', aniversario: ''});
   P('p1', 'Patrícia', 'Gerência', '#2a8ad6', '#2a8ad6', '#e9f3fb', 50);
   P('p2', 'Camila Rocha', 'Estética', '#9a6fd0', '#9a6fd0', '#f6f1fb', 40);
   P('p3', 'Juliana Prado', 'Cabelos', '#6aae5c', '#8cc97e', '#f3f9f1', 40);
@@ -850,7 +853,7 @@ function seed() {
   S('s17', 'Cabelos', 'Escova', 70, 45, cab);
   S('s18', 'Cabelos', 'Escova + Hidratação', 120, 90, cab);
   S('s19', 'Cabelos', 'Corte feminino', 90, 60, cab);
-  const C = (id, nome, tel, obs = '') => estado.db.clientes.push({id, nome, tel, obs, criadoEm: today()});
+  const C = (id, nome, tel, obs = '') => estado.db.clientes.push({id, nome, tel, obs, criadoEm: today(), aniversario: ''});
   C('c1', 'Renata Oliveira', '(11) 90000-1234', 'Prefere linha, mas aceita pinça e cera com a Camila.');
   C('c2', 'Maria Souza', '(11) 90000-0110'); C('c3', 'Cristina Alves', '(11) 90000-0111'); C('c4', 'Natália Ribeiro', '(11) 90000-0112');
   C('c5', 'Bianca Torres', '(11) 90000-0113'); C('c6', 'Silvia Brandão', '(11) 90000-0114'); C('c7', 'Carolina Pires', '(11) 90000-0115');
@@ -2253,7 +2256,7 @@ document.addEventListener('submit', async e => {
         if (v('data') === today() && Number(v('inicio')) < nowMin() && !(await dlgConfirmar({titulo: 'Horário passado', mensagem: 'Esse horário de hoje já passou. Agendar mesmo assim?', confirmar: 'Agendar mesmo assim'}))) return;
         // B-07: cliente novo e agendamento na mesma transação: se der conflito, nada é criado
         const ag = tx(() => {
-          if (cid === '__novo') { cid = uid(); estado.db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today()}); }
+          if (cid === '__novo') { cid = uid(); estado.db.clientes.push({id: cid, nome: v('novoNome'), tel: v('novoTel'), obs: '', criadoEm: today(), aniversario: ''}); }
           return criarAgendamento({data: v('data'), clienteId: cid, profId: v('prof'), servicoId: v('servico'), inicio: Number(v('inicio')), status: v('status')});
         });
         closeDlg(); toast(`Agendado: ${hhmm(ag.inicio)} · ${nomeDe(ag)}`);

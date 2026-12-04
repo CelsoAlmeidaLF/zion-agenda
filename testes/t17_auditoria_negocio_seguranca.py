@@ -39,7 +39,7 @@ SEMEIA_PIN = """(async(pin)=>{const sal=aleatorio(16),h=await derivarBits(pin,sa
 
 async def novo(w=390, h=844):
     p = await E.conectar(E.abrir_aba('about:blank'), w, h)
-    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source="window.__confirms=[];window.confirm=m=>{window.__confirms.push(m);return true}")
+    await p.cmd('Page.addScriptToEvaluateOnNewDocument', source=E.PRE_PADRAO)
     await p.cmd('Page.navigate', url=BASE)
     await p.esperar(BOOT)
     return p

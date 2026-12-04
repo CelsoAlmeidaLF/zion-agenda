@@ -3,7 +3,7 @@ import asyncio, json, sys
 import lib as E
 from lib import T, BASE
 
-PRE = """window.__confirms=[];window.confirm=m=>{__confirms.push(m);return true};window.__csp=[];
+PRE = E.PRE_PADRAO + """window.__csp=[];
 document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+':'+e.blockedURI));
 try{const _p=navigator.storage&&navigator.storage.persist;if(_p){navigator.storage.persist=function(){window.__persist=(window.__persist||0)+1;return _p.call(this)}}}catch(e){}"""
 
@@ -264,10 +264,11 @@ async def main():
 
     # ---- B-07 via UI ja coberto em Z04g; B-11 aqui
     await p.js("db=emptyDb();seed();save();")
-    r = await p.js("""(()=>{const hoje=today();const c=db.clientes[5].id;__confirms.length=0;
+    r = await p.js("""(async()=>{const hoje=today();const c=db.clientes[5].id;__confirms.length=0;
        const ini=Math.max(480,Math.floor(nowMin()/15)*15-15);if(nowMin()<495) return 'cedo';
        dlgAgendamento({d:hoje});const f=dlg.querySelector('form');f.elements.cliente.value=c;f.elements.prof.value='p2';f.elements.prof.dispatchEvent(new Event('change',{bubbles:true}));
        f.elements.servico.value='s1';f.elements.data.value=hoje;f.elements.inicio.value=String(480);f.requestSubmit();
+       await new Promise(r=>setTimeout(r,300));  /* dlgConfirmar e assincrono (0.12.0) */
        return {conf:__confirms.filter(m=>m.includes('já passou')).length}})()""")
     T('B-11', 'agendar hoje em horario passado pede confirmacao', r=='cedo' or r['conf']==1, r)
 
