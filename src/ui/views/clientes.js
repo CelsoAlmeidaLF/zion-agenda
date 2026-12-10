@@ -1,22 +1,33 @@
 // Módulo de interface (SPEC-001, etapa 11): views/clientes. Veja docs/arquitetura sobre o contexto da UI.
-import {Telefone} from '../../domain/compartilhado/telefone.js';
-import {ICON, STATUS, VIEWS, acoesFech, avatar, brl, byId, dayText, dlgCliente, esc, estado, formaNome, hhmm, initials, pill, registrar, saldoCliente, setBar, tela, today} from '../contexto.js';
+import {Aniversariantes} from '../../domain/mensagens/aniversariantes.js';
+import {WhatsAppLink, ultimaMensagemTexto} from '../../domain/mensagens/mensagem.js';
+import {ICON, STATUS, VIEWS, acoesFech, avatar, brl, byId, clientes, dayText, dlgCliente, esc, estado, formaNome, hhmm, initials, pill, registrar, saldoCliente, selecaoClientesHTML, setBar, tela, today, ultimaMsgHTML} from '../contexto.js';
 
 /* ---------- VIEW: Clientes ---------- */
 VIEWS.clientes = ({q}) => {
-  setBar({title: 'Clientes', actions: `<button class="btn ghost" style="min-height:40px;padding:0 12px" data-act="imp-contatos-menu" aria-label="Importar contatos">${ICON.up} Importar</button>`});
+  const nAniv = Aniversariantes.deHoje(estado.db.clientes, today()).length;
+  setBar({title: 'Clientes', actions: `<button class="ibtn" data-act="wa-sel-ligar" aria-label="Selecionar clientes para enviar mensagem" aria-pressed="${tela.cliSelecao ? 'true' : 'false'}">${ICON.listChecks}</button><a class="ibtn ibtn-aniv" href="#/aniversariantes" aria-label="Aniversariantes${nAniv ? ` (${nAniv} hoje)` : ''}">${ICON.cakeLg}${nAniv ? `<span class="ibtn-n" aria-hidden="true">${nAniv}</span>` : ''}</a><button class="btn ghost" style="min-height:40px;padding:0 12px" data-act="imp-contatos-menu" aria-label="Importar contatos">${ICON.up} Importar</button>`});
   if (q.novo) setTimeout(() => { history.replaceState(null, '', '#/clientes'); dlgCliente(); });
   const termo = tela.cliBusca || '';
   return `<div class="wrap stack">
     <label class="search">${ICON.search}<span class="sr">Buscar cliente</span><input type="search" id="cliBusca" placeholder="Buscar por nome ou telefone" value="${esc(termo)}" data-act-input="busca-cli" autocomplete="off"></label>
-    <div id="cliLista">${listaClientes(termo)}</div></div>
-  <button class="fab" data-act="new-cli" aria-label="Novo cliente">${ICON.plus}</button>`;
+    <div id="cliLista">${listaClientes(termo)}</div></div><div id="selBarra">${selecaoClientesHTML(clientes.buscar(termo).length)}</div>
+  ${tela.cliSelecao ? '' : `<button class="fab" data-act="new-cli" aria-label="Novo cliente">${ICON.plus}</button>`}`;
 };
 function listaClientes(term) {
-  const t = term.trim().toLowerCase(), td = t.replace(/\D/g, '');
-  const l = estado.db.clientes.filter(c => !t || c.nome.toLowerCase().includes(t) || (td && c.tel.replace(/\D/g, '').includes(td))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const l = clientes.buscar(term);
   if (!l.length) return `<div class="empty"><b>Nenhum cliente encontrado</b>Tente outro termo ou cadastre um novo.</div>`;
-  return `<div class="grid-cards">${l.map(c => { const s = saldoCliente(c.id), wa = Telefone.linkWhatsApp(c.tel); return `<div class="li card cli-card" style="border-radius:var(--radius-lg)"><a class="cli-link" href="#/cliente/${esc(c.id)}"><span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}${c.aniversario ? ` · ${ICON.cake} ${esc(c.aniversario)}` : ''}</small></span>${s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : ''}</a><span class="cli-acoes">${wa ? `<a class="ibtn cli-wa" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" aria-label="Mandar mensagem no WhatsApp para ${esc(c.nome)}">${ICON.wa}</a>` : ''}<button type="button" class="ibtn cli-del" data-act="del-cli" data-id="${esc(c.id)}" aria-label="Excluir ${esc(c.nome)}">${ICON.trash}</button></span></div>`; }).join('')}</div>`;
+  const sel = tela.cliSelecao;
+  return `<div class="grid-cards">${l.map(c => {
+    const s = saldoCliente(c.id), saldo = s ? `<span class="money ${s > 0 ? 'pos' : 'neg'}" style="font-weight:800">${brl(s)}</span>` : '';
+    const dados = `<span class="av m" style="background:#8b8e96">${esc(initials(c.nome))}</span><span class="grow"><b>${esc(c.nome)}</b><small>${esc(c.tel)}${c.aniversario ? ` · ${ICON.cake} ${esc(c.aniversario)}` : ''}</small>${ultimaMsgHTML(c)}</span>${saldo}`;
+    if (sel) { // modo seleção: a linha inteira é uma caixa de marcação (sem ações de linha)
+      const marcado = sel.has(c.id), semCel = !WhatsAppLink.valido(c.tel);
+      return `<div class="li card cli-card" style="border-radius:var(--radius-lg)"><label class="cli-link cli-sel"><input type="checkbox" data-wa-sel="${esc(c.id)}" ${marcado ? 'checked' : ''} aria-label="Selecionar ${esc(c.nome)}${semCel ? ' (celular inválido, não recebe mensagem)' : ''}">${dados}</label></div>`;
+    }
+    const wa = WhatsAppLink.valido(c.tel) ? `<button type="button" class="ibtn cli-wa" data-act="wa-cli" data-id="${esc(c.id)}" aria-label="Mandar mensagem no WhatsApp para ${esc(c.nome)}">${ICON.wa}</button>` : '';
+    return `<div class="li card cli-card" style="border-radius:var(--radius-lg)"><a class="cli-link" href="#/cliente/${esc(c.id)}">${dados}</a><span class="cli-acoes">${wa}<button type="button" class="ibtn cli-del" data-act="del-cli" data-id="${esc(c.id)}" aria-label="Excluir ${esc(c.nome)}">${ICON.trash}</button></span></div>`;
+  }).join('')}</div>`;
 }
 VIEWS.cliente = ({params: [cid], q}) => {
   const c = byId('clientes', cid);
@@ -39,7 +50,8 @@ VIEWS.cliente = ({params: [cid], q}) => {
   if (tab === 'geral') {
     body = `<div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
       <div class="card"><h3>Dados do cliente</h3><div class="between"><div><div class="muted">Celular</div><div style="font-size:19px">${esc(c.tel)}</div></div>
-        <div class="row"><a class="ibtn" style="border:1.5px solid var(--whatsapp,#3fa34d);color:#3fa34d" href="https://wa.me/55${esc(c.tel.replace(/\D/g, ''))}" target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp">${ICON.wa}</a><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
+        <div class="row"><button type="button" class="ibtn cli-wa" data-act="wa-cli" data-id="${esc(cid)}" aria-label="Mandar mensagem no WhatsApp para ${esc(c.nome)}">${ICON.wa}</button><a class="ibtn" style="border:1.5px solid var(--color-action);color:var(--color-action)" href="tel:${esc(c.tel.replace(/\D/g, ''))}" aria-label="Ligar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></a></div></div>
+        ${c.ultimaMsg ? `<p style="margin:12px 0 0" class="row">${ICON.wa}<span><b>Última mensagem:</b> ${esc(ultimaMensagemTexto(c.ultimaMsg, today()))}</span></p>` : ''}
         ${c.aniversario ? `<p style="margin:12px 0 0" class="row">${ICON.cake}<span><b>Aniversário:</b> ${esc(c.aniversario)}</span></p>` : ''}
         ${c.obs ? `<p style="margin:12px 0 0"><b>Obs.:</b> ${esc(c.obs)}</p>` : ''}</div>
       ${visita(passadas, 'Última visita')}${visita(futuras, 'Próxima visita')}</div>`;

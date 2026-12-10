@@ -1,12 +1,13 @@
 // Módulo de interface (SPEC-001, etapa 11): views/config. Veja docs/arquitetura sobre o contexto da UI.
 import {pad} from '../../domain/compartilhado/hora.js';
 import {LEMBRETE_OPCOES, NOME_DIA, DIAS_ORDEM, PERIODOS_COMISSAO} from '../../domain/catalogos.js';
-import {APP_VERSION, ICON, VIEWS, apagarTudo, armazenamento, blocoBloqueioHTML, dateObj, dayText, esc, estado, hhmm, instalacao, iso, lerMeta, openDlg, registrar, renderSafe, setBar, tela, temBackupAutomatico, toast, today} from '../contexto.js';
+import {APP_VERSION, ICON, VIEWS, secMensagensHTML, apagarTudo, armazenamento, blocoBloqueioHTML, dateObj, dayText, esc, estado, hhmm, instalacao, iso, lerMeta, openDlg, registrar, renderSafe, setBar, tela, temBackupAutomatico, toast, today} from '../contexto.js';
 
 /* ---------- VIEW: Configurações ---------- */
 /* v0.5.0: em seções. Ordem fixa: Identificação, Horário de funcionamento, Pagamento de comissões, Backup, Instalar o app,
    Privacidade e Segurança, Sobre. O que é do estúdio e do gestor fica aqui. */
 const NOVIDADES = [  // resumo embutido do CHANGELOG da versão atual (funciona offline; o .md não vai para o celular)
+  'Mensagens pelo WhatsApp: botão na ficha, na lista de clientes e no agendamento; modelos editáveis em Configurações > Mensagens; fila "um a um" para vários clientes (seleção na lista, avisar os clientes do dia e aniversariantes). O app só abre o WhatsApp com o texto pronto: você toca em Enviar. O texto não é guardado, só a data da última mensagem. Imagem pelo compartilhar do Android, quando o aparelho permite.',
   'Importar contatos direto do celular sem precisar de outro app: seletor nativo de contatos (Chrome/Android), arquivo .vcf (vCard de Android e iPhone) e CSV direto do Google Contatos, com acesso rápido na tela Clientes e em Configurações.',
   'Configurações agora tem seções: Backup, Instalar o app, Privacidade e Segurança e Sobre.',
   'Exportar e importar backup saíram do menu lateral e ficam em Configurações > Backup, com a data do último backup.',
@@ -83,6 +84,9 @@ function secPrivacidadeHTML() {
     <p id="persEstado" style="margin:0 0 10px" class="row" aria-live="polite"><span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>Armazenamento:</b> ${est}</span></p>
     ${tela.persistente === false ? `<button class="btn ghost" data-act="pedir-persistencia" id="persBtn">${ICON.shield} Proteger o armazenamento</button>` : ''}
     ${blocoBloqueioHTML()}
+    <h3 class="sub">Mensagens pelo WhatsApp</h3>
+    <p id="privWhatsApp" style="margin:0 0 6px">O app <b>só abre o WhatsApp</b> com a conversa e o texto prontos: quem envia é você, no WhatsApp. Ele não envia nada sozinho, não usa servidor nem telemetria e <b>não guarda o texto das mensagens</b>. Fica gravada só a data da última mensagem aberta para cada cliente (e vai junto no backup). O texto de uma fila em andamento fica só na memória desta janela.</p>
+    <p class="muted" style="margin:0;font-size:14px">Ao compartilhar uma imagem, o Android abre a lista de aplicativos e a imagem segue para o aplicativo que você escolher.</p>
     <h3 class="sub">Apagar dados</h3>
     <button class="btn danger" data-act="apagar-tudo" id="apagarBtn">${ICON.trash} Apagar todos os dados deste aparelho</button></section>`;
 }
@@ -103,7 +107,7 @@ VIEWS.config = () => {
       <p class="muted" style="margin:6px 0">Intervalo da grade: <b>${h.passo} minutos</b></p>${DIAS_ORDEM.map(linha).join('')}</section>
     <section class="card" aria-labelledby="secCom"><div class="between"><h2 id="secCom" style="margin:0">Pagamento de comissões</h2><button class="link" data-act="periodo-comissao">${ICON.edit} Editar</button></div>
       <p style="margin:6px 0 0">Periodicidade: <b>${esc(PERIODOS_COMISSAO[c.comissaoPeriodo])}</b></p></section>
-    ${secBackupHTML()}${secPlanilhasHTML()}${secInstalarHTML()}${secPrivacidadeHTML()}${secSobreHTML()}
+    ${secMensagensHTML()}${secBackupHTML()}${secPlanilhasHTML()}${secInstalarHTML()}${secPrivacidadeHTML()}${secSobreHTML()}
   </div>`;
 };
 function dlgNovidades() {

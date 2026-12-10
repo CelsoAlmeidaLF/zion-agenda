@@ -52,7 +52,7 @@ test('imutável: as operações devolvem outra fila e a original não muda', () 
 test('sessão: guarda só ids e contadores (nunca texto) e restaura; dado inválido vira null', () => {
   const f = FilaEnvio.criar([{ clienteId: 'a', agendamentoId: 'x' }, ...it('b', 'c')], { modeloId: 'm1', comImagem: true }).abrirAtual().avancar().abrirAtual();
   const s = f.paraSessao();
-  assert.deepEqual(Object.keys(s).sort(), ['abertos', 'aberto', 'indice', 'itens', 'modeloId', 'parada', 'pulados'].sort());
+  assert.deepEqual(Object.keys(s).sort(), ['abertos', 'aberto', 'comImagem', 'indice', 'itens', 'modeloId', 'parada', 'pulados'].sort());
   assert.equal(JSON.stringify(s).includes('corpo'), false);
   const r = FilaEnvio.restaurar(JSON.parse(JSON.stringify(s)));
   assert.equal(r.indice, 1); assert.equal(r.aberto, true); assert.equal(r.modeloId, 'm1'); assert.equal(r.comImagem, false, 'a imagem nunca é restaurada');

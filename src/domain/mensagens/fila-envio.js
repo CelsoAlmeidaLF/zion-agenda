@@ -26,9 +26,9 @@ export class FilaEnvio {
     return new FilaEnvio({ ...bruto, modeloId: typeof bruto.modeloId === 'string' ? bruto.modeloId : null, aberto: bruto.aberto === true, parada: bruto.parada === true, comImagem: false });
   }
 
-  /** O que vai para a sessão: ids, índice e contadores. Nunca o texto nem a imagem. */
+  /** O que vai para a sessão: ids, índice, contadores e se havia imagem. Nunca o texto nem a imagem. */
   paraSessao() {
-    return { itens: this.itens.map((i) => ({ ...i })), modeloId: this.modeloId, indice: this.indice, aberto: this.aberto, abertos: this.abertos, pulados: this.pulados, parada: this.parada };
+    return { itens: this.itens.map((i) => ({ ...i })), modeloId: this.modeloId, indice: this.indice, aberto: this.aberto, abertos: this.abertos, pulados: this.pulados, parada: this.parada, comImagem: this.comImagem };
   }
 
   /** Nunca expõe nomes ou telefones num toString acidental. */

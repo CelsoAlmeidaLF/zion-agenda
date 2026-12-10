@@ -69,7 +69,7 @@ function render__impl() {
   if (estado.locked) { $('#acts').innerHTML = ''; $('#view').innerHTML = recuperacaoHTML(); $('#detail').innerHTML = ''; closeMenu(); return; }
   const v = VIEWS[tela.route.name];
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
-  const navKey = {comanda: 'comandas', fechamento: 'comandas', cliente: 'clientes', profissional: 'equipe'}[tela.route.name] || tela.route.name;
+  const navKey = {comanda: 'comandas', fechamento: 'comandas', cliente: 'clientes', aniversariantes: 'clientes', profissional: 'equipe'}[tela.route.name] || tela.route.name;
   const nav = document.querySelector(`[data-nav="${esc(navKey)}"]`); if (nav) nav.setAttribute('aria-current', 'page');
   $('#view').innerHTML = v(tela.route) || '';
   renderDetail();

@@ -11,7 +11,7 @@ VIEWS.agenda = ({q}) => {
   if (!tela.filtroProfs) tela.filtroProfs = new Set(todos.map(p => p.id));
   const profs = todos.filter(p => tela.filtroProfs.has(p.id));
   const nAg = estado.db.agendamentos.filter(a => a.data === d && a.status !== 'cancelado').length;
-  setBar({title: 'Agenda', actions: `<button class="ibtn" data-act="new-blk" data-d="${esc(d)}" aria-label="Bloquear horário (folga, almoço)">${ICON.block}</button><a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
+  setBar({title: 'Agenda', actions: `<button class="ibtn" data-act="wa-dia" data-d="${esc(d)}" aria-label="Avisar os clientes do dia pelo WhatsApp">${ICON.wa}</button><button class="ibtn" data-act="new-blk" data-d="${esc(d)}" aria-label="Bloquear horário (folga, almoço)">${ICON.block}</button><a class="ibtn" href="#/comandas?d=${esc(d)}" aria-label="Ver comandas em lista">${ICON.list}</a>`});
   const J = janelaDoDia(d), H = J.fim - J.ini, HP = hourPx(), px = m => (m / 60) * HP;
   const horas = []; for (let m = J.ini; m < J.fim; m += 60) horas.push(`<div>${pad(m / 60)}</div>`);
   const fechados = trechosFechados(d, J).map(([a, b]) => `<div class="off" aria-hidden="true" style="top:${px(a - J.ini)}px;height:${px(b - a)}px"></div>`).join('');

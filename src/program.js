@@ -1,6 +1,6 @@
 // ZION Agenda — ponto de entrada (composition root). Único lugar que conhece as implementações concretas (ADR-002, D4).
 // Fonte única da versão do app: sw.js e README.md seguem; tools/verifica-versao.mjs confere. Ninguém importa este arquivo.
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.18.0';
 
 import {RelogioSistema} from './infrastructure/navegador/relogio-sistema.adapter.js';
 import {GeradorIdCripto} from './infrastructure/navegador/gerador-id-cripto.adapter.js';
@@ -20,6 +20,9 @@ import {validarDisponibilidade as validarDisp} from './domain/agenda/disponibili
 import {CalculoDeComissao} from './domain/comissoes/calculo-de-comissao.js';
 import {ComissoesService} from './domain/comissoes/comissoes.service.js';
 import {ClientesService} from './domain/clientes/clientes.service.js';
+import {MensagensService} from './domain/mensagens/mensagens.service.js';
+import {SalvarModeloMensagemUseCase, ExcluirModeloMensagemUseCase, RegistrarMensagemAbertaUseCase} from './application/use-cases/mensagens/mensagens.use-cases.js';
+import {AberturaWhatsAppNavegador} from './infrastructure/navegador/abertura-whatsapp.adapter.js';
 import {FechamentoService} from './domain/comanda/fechamento.service.js';
 import {EstornoService} from './domain/comanda/estorno.service.js';
 import {CaixaService} from './domain/caixa/caixa.service.js';
@@ -81,6 +84,7 @@ import './ui/views/comanda.js';
 import './ui/views/caixa.js';
 import './ui/views/clientes.js';
 import './ui/views/config.js';
+import './ui/views/mensagens.js';
 import './ui/views/equipe.js';
 import './ui/views/pin.js';
 import './ui/dialogs/base.js';
@@ -95,6 +99,7 @@ import './ui/controllers/backup.js';
 import './ui/controllers/importacao.js';
 import './ui/controllers/pwa.js';
 import './ui/controllers/eventos.js';
+import './ui/controllers/whatsapp.js';
 import './ui/controllers/inicializacao.js';
 
 /* ===== Value objects e catálogos de src/domain, com atalhos curtos que a UI usa pelo contexto ===== */
@@ -245,6 +250,9 @@ const importacaoPlanilha = new ImportacaoPlanilhaService(dep);
 const contatos = new ContatosNavegador(), download = new DownloadNavegador(), instalacao = new InstalacaoPwa({janela: window}), armazenamento = new ArmazenamentoPersistenteNavegador(), arquivos = {baixar: (...a) => baixar(...a)}, planilhas = new PlanilhasNavegador(), cifraBackup = new CifraBackupWebCrypto({appVersion: () => APP_VERSION});
 const dadosDemo = new DadosDemoPadrao({estado, ids, relogio, agenda, fechamentos}), demoGancho = {montar: () => seed__impl()};
 const casosBase = {estado, uow, repositorio, sessao, bus, relogio};
+/* WhatsApp (v0.18.0): o app só abre a conversa ou a folha de compartilhar com o texto pronto; nunca envia nem guarda o texto. */
+const mensagensSrv = new MensagensService(dep), abertura = new AberturaWhatsAppNavegador({janela: window, navegador: navigator});
+const mensagens = Object.freeze({modelos: () => mensagensSrv.modelos(), salvarModelo: new SalvarModeloMensagemUseCase({...casosBase, mensagens: mensagensSrv}), excluirModelo: new ExcluirModeloMensagemUseCase({...casosBase, mensagens: mensagensSrv}), registrarAbertura: new RegistrarMensagemAbertaUseCase({...casosBase, mensagens: mensagensSrv})});
 const exportarBackup = new ExportarBackupUseCase({estado, relogio}), exportarCopiaAutomatica = new ExportarCopiaAutomaticaUseCase({repositorio}), registrarBackupExportado = new RegistrarBackupExportadoUseCase({estado, repositorio, bus, relogio});
 const abrirBackup = new AbrirBackupUseCase({cifra: cifraBackup}), restaurarBackup = new RestaurarBackupUseCase({...casosBase, validador});
 const apagarTudo = new ApagarTudoUseCase(casosBase), comecarVazioCaso = new ComecarVazioUseCase({...casosBase, arquivos}), carregarDemoCaso = new CarregarDemoUseCase({...casosBase, demo: demoGancho});
@@ -254,7 +262,7 @@ const consultasSistema = new ConsultasSistema({estado, repositorio, cofre, consu
 const sessaoUi = new SessaoUiNavegador({storage: () => globalThis.sessionStorage, janela: window});
 registrarServiceWorker(window);
 
-definirContexto({EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, recuperacao, SEG_REC_KEY, sessaoUi, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
+definirContexto({mensagens, abertura, EH_HOMOLOGACAO, APP_VERSION, SEG_KEY, recuperacao, SEG_REC_KEY, sessaoUi, abrirBackup, addCreditoCliente, agenda, agendamentosNoBloqueio, almocoDoEstudio, apagarTudo, apagarTudoPorEsquecimento, aplicarImportacao, armazenamento, ativarServico, autor, backupAutomatico, backupSenha, baixarModelo, bioCriar, bioVerificar, biometria, biometriaAlternar, bloquear, byId, caixa, carregarDemoCaso, cifraBackup, cifrarBackup, clientes, cofre, comandaItens, comecarVazioCaso, comissaoDoPeriodo, comissaoEstorno, configuracao, conflito, consulta, consultasSistema, contatos, criarAgendamento, definirPin, desligarPin, download, editarAgendamento, emptyDb, equipe, estado, estornadoC, estornar, excluirServico, exportarBackup, exportarCopiaAutomatica, faixasDoDia, fechar, fmtEspera, foraDoHorario, futurosAbertosDoProf, gravarMeta, horasDaGrade, ids, inativarProfissional, iniciosDoDia, instalacao, itensAbertos, janelaDoDia, lerMeta, lerPlanilha, limparSeguranca, load, mudarStatus, nomeDe, pagarComissoes, passoGrade, pctEfetivo, periodoComissao, planejarEstorno, planejarImportacao, reativarProfissional, receberPendente, registrarBackupExportado, relogio, removerBloqueio, removerRegraComissao, restaurarBackup, resumoCaixa, revDe, saldoCliente, saldoEstornavel, saldoProf, salvarBloqueio, salvarHorario, salvarLembreteBackup, salvarOriginal, salvarPeriodoComissao, salvarRegraComissao, salvarServico, seed: seed__impl, segConferirPin, segEsperaMs, segGravar, segLer, segMem, segNovo, servicosDoProf, sessao, temBackupAutomatico, tx, uow, validarBloqueio, validarDb, validarDisponibilidade, validarPinNovo});
 // Gancho dos testes e2e (ZA-SEC-03 e ZA-SEC-09): se a página definiu `__zionAntesDoBoot` (só o harness em testes/ faz isso), o boot espera por ele.
 // Só é honrado em localhost/127.0.0.1 e é lido uma única vez; em produção a função não existe e o boot é imediato. O produto não importa nem conhece a ponte de testes.
 const ambienteLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);

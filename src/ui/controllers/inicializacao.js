@@ -1,5 +1,5 @@
 // Módulo de interface (SPEC-001, etapa 11): controllers/inicializacao. Veja docs/arquitetura sobre o contexto da UI.
-import {$, armazenamento, carregarDemo, closeMenu, consulta, dlg, estado, gravarMeta, hourPx, iniciarPwa, isMobile, isWide, janelaDoDia, lerMeta, load, mostrarPrimeiroAcesso, nowMin, registrar, renderSafe, segurancaAoAbrir, segurancaAtiva, sessao, sessaoUi, tela, today} from '../contexto.js';
+import {$, waRestaurarFila, armazenamento, carregarDemo, closeMenu, consulta, dlg, estado, gravarMeta, hourPx, iniciarPwa, isMobile, isWide, janelaDoDia, lerMeta, load, mostrarPrimeiroAcesso, nowMin, registrar, renderSafe, segurancaAoAbrir, segurancaAtiva, sessao, sessaoUi, tela, today} from '../contexto.js';
 
 /* ---------- boot ---------- */
 /** Chamado pelo src/program.js depois de instalar a ponte de globais (os testes e2e esperam por `db`). */
@@ -31,6 +31,7 @@ function boot() {
   if (!estado.locked) { const m = lerMeta(); if (!m.since) gravarMeta({since: today()}); }
   segurancaAoAbrir();
   renderSafe();
+  waRestaurarFila();
   if (!estado.locked && !sessao.bloqueado && consulta.precisaPrimeiroAcesso(lerMeta(), segurancaAtiva())) {
     mostrarPrimeiroAcesso(1);
   }
