@@ -11,8 +11,8 @@ import { baseV5, clonar } from '../../duplas/base-exemplo.js';
 const val = new ValidadorDeEstado();
 const recusa = (fn, base = baseV5()) => { const o = clonar(base); fn(o); try { val.validar(o); return null; } catch (e) { assert.ok(e instanceof DadosInvalidos, String(e)); return e.message; } };
 
-test('esquema: versão 5 e base vazia validam e voltam iguais', () => {
-  assert.equal(SCHEMA, 5);
+test('esquema: versão 6 e base vazia validam e voltam iguais', () => {
+  assert.equal(SCHEMA, 6);
   assert.deepEqual(val.validar(estadoVazio()), estadoVazio());
   assert.equal(estadoVazio().config.lembreteBackupDias, 7);
   assert.deepEqual(estadoVazio().config.seguranca, { ativo: false });
@@ -26,17 +26,17 @@ test('ida e volta do v5: validar e serializar dá o mesmo texto da base (ordem d
 });
 
 test('a ordem dos campos do ESQUEMA é a do backup da 0.8.0', () => {
-  assert.deepEqual(Object.keys(ESQUEMA), ['profissionais', 'servicos', 'clientes', 'agendamentos', 'bloqueios', 'fechamentos', 'movimentos', 'contaCliente', 'comissoes', 'regrasComissao']);
+  assert.deepEqual(Object.keys(ESQUEMA), ['profissionais', 'servicos', 'clientes', 'agendamentos', 'bloqueios', 'fechamentos', 'movimentos', 'contaCliente', 'comissoes', 'regrasComissao', 'modelosMensagem']);
   assert.deepEqual(Object.keys(ESQUEMA.agendamentos), ['id', 'data', 'clienteId', 'profId', 'servicoId', 'inicio', 'duracao', 'preco', 'status', 'obs', 'fechamentoId', 'comissaoPct']);
   assert.deepEqual(Object.keys(ESQUEMA.fechamentos), ['id', 'numero', 'data', 'hora', 'clienteId', 'dataAtendimento', 'itens', 'subtotal', 'desconto', 'gorjeta', 'total', 'forma', 'status', 'estornos']);
 });
 
-test('migração: v1, v2, v3 e v4 chegam ao v5 e ficam válidos', () => {
+test('migração: v1, v2, v3, v4 e v5 chegam ao v6 e ficam válidos', () => {
   const v5 = baseV5();
   const v1 = { v: 1, seq: v5.seq, profissionais: v5.profissionais.map(({ folgaDias, almoco, ...p }) => p), servicos: v5.servicos, clientes: v5.clientes,
     agendamentos: v5.agendamentos.map(({ comissaoPct, ...a }) => a), bloqueios: [], fechamentos: v5.fechamentos.map(({ estornos, ...f }) => f), movimentos: v5.movimentos, contaCliente: [], comissoes: v5.comissoes, caixaInicial: {} };
   const r = val.validar(clonar(v1));
-  assert.equal(r.v, 5);
+  assert.equal(r.v, 6);
   assert.equal(r.config.estabelecimento, 'ZION');
   assert.equal(r.config.horario.passo, 15);
   assert.equal(r.config.comissaoPeriodo, 'mensal');
@@ -45,13 +45,13 @@ test('migração: v1, v2, v3 e v4 chegam ao v5 e ficam válidos', () => {
   assert.deepEqual(r.profissionais[0].folgaDias, []);
   assert.equal(r.agendamentos[0].comissaoPct, null);
   assert.deepEqual(r.regrasComissao, []);
-  for (const v of [2, 3, 4]) { const x = migrar(clonar({ ...v1, v, config: { estabelecimento: 'Meu', usuario: 'Fa' }, fechamentos: v1.fechamentos.map((f) => ({ ...f, estornos: [] })) })); assert.equal(x.v, 5); }
-  assert.equal(MIGRACOES.length, 4);
+  for (const v of [2, 3, 4, 5]) { const x = migrar(clonar({ ...v1, v, config: { estabelecimento: 'Meu', usuario: 'Fa' }, fechamentos: v1.fechamentos.map((f) => ({ ...f, estornos: [] })) })); assert.equal(x.v, 6); }
+  assert.equal(MIGRACOES.length, 5);
 });
 
-test('migração v4 -> v5 preserva tudo o que já existia e só acrescenta lembrete e segurança', () => {
+test('migração v4 -> v6 preserva tudo o que já existia e só acrescenta lembrete, segurança, modelos de mensagem e data da última mensagem', () => {
   const v5 = baseV5();
-  const v4 = clonar(v5); v4.v = 4; delete v4.config.lembreteBackupDias; delete v4.config.seguranca; v4.config.estabelecimento = 'Studio'; v4.config.usuario = 'Fa';
+  const v4 = clonar(v5); v4.v = 4; delete v4.config.lembreteBackupDias; delete v4.config.seguranca; delete v4.modelosMensagem; v4.clientes.forEach(c => { delete c.ultimaMsg; }); v4.config.estabelecimento = 'Studio'; v4.config.usuario = 'Fa';
   const r = val.validar(v4);
   assert.deepEqual({ ...r, config: null }, { ...v5, config: null });
   assert.equal(r.config.estabelecimento, 'Studio');
@@ -63,7 +63,7 @@ test('migrar: recusa versão ausente, nova demais e arquivo que não é objeto',
   for (const x of [null, [], 'x', 5]) assert.throws(() => migrar(x), DadosInvalidos);
   assert.throws(() => migrar({ v: 0 }), /versão de esquema ausente/);
   assert.throws(() => migrar({ v: 1.5 }), /versão de esquema ausente/);
-  assert.throws(() => migrar({ v: 6 }), /mais nova/);
+  assert.throws(() => migrar({ v: 7 }), /mais nova/);
 });
 
 test('SEC-07: valores negativos, bloqueio invertido, referências órfãs, números duplicados e seq ajustado', () => {

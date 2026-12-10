@@ -87,7 +87,7 @@ test('carregar: esquema antigo guarda a cópia original ANTES de migrar, uma vez
   const raw = JSON.stringify(v4), t = montar((r) => { r.atual = raw; });
   t.uow.carregar();
   assert.equal(t.repo.copia.motivo, 'migracao-esquema-v4'); assert.equal(t.repo.copia.dados, raw);
-  assert.equal(t.estado.db.v, 5); assert.equal(t.repo.atual, raw); // abrir não grava: o disco continua v4 até a primeira alteração
+  assert.equal(t.estado.db.v, 6); assert.equal(t.repo.atual, raw); // abrir não grava: o disco continua v4 até a primeira alteração
   t.repo.copia = { ...t.repo.copia, motivo: 'outro' }; t.uow.carregar();
   assert.equal(t.repo.copia.motivo, 'outro'); // a cópia já era este texto: não regrava
 });

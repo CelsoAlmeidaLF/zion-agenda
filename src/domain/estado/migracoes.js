@@ -1,7 +1,8 @@
-// Migrações de esquema v1 -> v5, em ordem. Backups antigos importam por aqui.
+// Migrações de esquema v1 -> v6, em ordem. Backups antigos importam por aqui.
 import {LEMBRETE_PADRAO} from '../catalogos.js';
 import {SCHEMA, horarioPadrao, segurancaPadrao} from './estado-inicial.js';
 import {invalido} from './validadores.js';
+import {modelosIniciais} from '../mensagens/modelo-mensagem.js';
 
 // Migrações de esquema, em ordem. v1 -> v2: acrescenta config (estabelecimento e quem usa).
 export const MIGRACOES = [
@@ -22,7 +23,10 @@ export const MIGRACOES = [
   {de: 4, aplicar: d => {
     const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? {...d.config, lembreteBackupDias: d.config.lembreteBackupDias ?? LEMBRETE_PADRAO, seguranca: d.config.seguranca ?? segurancaPadrao()} : d.config;
     return {...d, v: 5, config: cfg};
-  }}
+  }},
+  // v5 -> v6 (v0.18.0): modelos de mensagem do WhatsApp (os 4 iniciais, editáveis) e a data da última mensagem aberta por cliente (vazia).
+  {de: 5, aplicar: d => ({...d, v: 6, modelosMensagem: Array.isArray(d.modelosMensagem) ? d.modelosMensagem : modelosIniciais(),
+    clientes: Array.isArray(d.clientes) ? d.clientes.map(c => (c && typeof c === 'object' && !Array.isArray(c) ? {...c, ultimaMsg: c.ultimaMsg ?? ''} : c)) : d.clientes})}
 ];
 export function migrar(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) invalido('o arquivo não é um backup do ZION Agenda');
