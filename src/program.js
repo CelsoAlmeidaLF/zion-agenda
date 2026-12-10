@@ -243,7 +243,7 @@ const sessao = new SessaoDeBloqueio({agoraMs: () => Date.now()});
 function seed__impl() { return dadosDemo.montar(); }
 const importacaoPlanilha = new ImportacaoPlanilhaService(dep);
 const contatos = new ContatosNavegador(), download = new DownloadNavegador(), instalacao = new InstalacaoPwa({janela: window}), armazenamento = new ArmazenamentoPersistenteNavegador(), arquivos = {baixar: (...a) => baixar(...a)}, planilhas = new PlanilhasNavegador(), cifraBackup = new CifraBackupWebCrypto({appVersion: () => APP_VERSION});
-const dadosDemo = new DadosDemoPadrao({estado, ids, relogio, agenda, fechamentos}), demoGancho = {montar: () => seed()};
+const dadosDemo = new DadosDemoPadrao({estado, ids, relogio, agenda, fechamentos}), demoGancho = {montar: () => seed__impl()};
 const casosBase = {estado, uow, repositorio, sessao, bus, relogio};
 const exportarBackup = new ExportarBackupUseCase({estado, relogio}), exportarCopiaAutomatica = new ExportarCopiaAutomaticaUseCase({repositorio}), registrarBackupExportado = new RegistrarBackupExportadoUseCase({estado, repositorio, bus, relogio});
 const abrirBackup = new AbrirBackupUseCase({cifra: cifraBackup}), restaurarBackup = new RestaurarBackupUseCase({...casosBase, validador});
