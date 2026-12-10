@@ -2,11 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:unit": "node --test testes/unit/",
-    "build": "tsc",
-    "typecheck": "tsc --noEmit"
-  },
-  "devDependencies": {
-    "typescript": "^5.7.2"
+    "test:unit": "node --test testes/unit/"
   }
 }

@@ -1,4 +1,3 @@
-// @ts-nocheck
 /* Parâmetros de criptografia do bloqueio e do backup cifrado. NÃO mudar sem revisão do Pedro (RN-41 a RN-46, SEC-01 a SEC-10):
    mudar iterações ou formato quebra a leitura de PIN e backups já existentes. */
 export const SEG_PIN_ITER = 600000;

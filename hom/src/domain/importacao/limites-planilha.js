@@ -1,4 +1,3 @@
-// @ts-nocheck
 /* Limites e padrões da importação em massa (RN de importação: 10 MB, 50 mil linhas, anti zip-bomb). Movidos do legado sem alteração. */
 export const PLAN_MAX_BYTES = 10 * 1024 * 1024;
 export const PLAN_MAX_LINHAS = 50000;
