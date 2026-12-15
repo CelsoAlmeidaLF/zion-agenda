@@ -7,7 +7,7 @@
  * em src/program.js, o README e o CHANGELOG; tools/verifica-versao.mjs confere).
  */
 const PREFIXO = /(^|\/)hom(\/|$)/.test(self.location.pathname) ? 'zionhom-' : 'zion-agenda-'; // ZA-SEC-02: hom e produção dividem a origem
-const VERSION = PREFIXO + 'v0.17.2-rb';
+const VERSION = PREFIXO + 'v0.17.3-desk';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './fonts/nunito-sans-latin.woff2',
@@ -49,7 +49,7 @@ const SHELL = [
   './src/infrastructure/seguranca/backup-cifrado.js', './src/infrastructure/seguranca/cifra-backup.adapter.js', './src/infrastructure/seguranca/cripto-pin.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-bloqueio.adapter.js', './src/infrastructure/seguranca/local-storage-cofre-recuperacao.adapter.js', './src/infrastructure/seguranca/webauthn-assinatura.js', './src/infrastructure/seguranca/webauthn-biometria.adapter.js', './src/infrastructure/seguranca/webcrypto.adapter.js',
   './src/program.js',
   './src/ui/contexto.js',
-  './src/ui/controllers/backup.js', './src/ui/controllers/bloqueio.js', './src/ui/controllers/eventos.js', './src/ui/controllers/importacao.js', './src/ui/controllers/inicializacao.js', './src/ui/controllers/primeiro-acesso.js', './src/ui/controllers/pwa.js', './src/ui/controllers/recuperacao.js',
+  './src/ui/controllers/backup.js', './src/ui/controllers/bloqueio.js', './src/ui/controllers/eventos.js', './src/ui/controllers/importacao.js', './src/ui/controllers/inicializacao.js', './src/ui/controllers/sidebar-desktop.js', './src/ui/controllers/primeiro-acesso.js', './src/ui/controllers/pwa.js', './src/ui/controllers/recuperacao.js',
   './src/ui/dialogs/agenda.js', './src/ui/dialogs/base.js', './src/ui/dialogs/cadastros.js', './src/ui/dialogs/estorno.js', './src/ui/dialogs/horario.js',
   './src/ui/estado-da-tela.js',
   './src/ui/shell/atalhos.js', './src/ui/shell/componentes.js', './src/ui/shell/formatadores.js', './src/ui/shell/icones.js', './src/ui/shell/roteador.js', './src/ui/shell/teclado-pin-logica.js', './src/ui/shell/teclado-pin.js',

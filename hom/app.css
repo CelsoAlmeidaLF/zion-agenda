@@ -81,6 +81,9 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
   .wrap{padding:8px}
 }
 
+/* Controles Desktop da barra lateral (ocultos no Mobile e Tablet) */
+.desk-menu-btn,.side-desk-ctrls,.side-resizer{display:none!important}
+
 /* Tablet: trilho de ícones */
 @media (min-width:600px){
   :root{--colmin:130px}
@@ -92,14 +95,40 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
   .scrim,.menu-btn{display:none!important}
   .wrap{padding:20px}
 }
-/* Notebook: menu lateral com rótulos */
+/* Notebook / Desktop (>= 1024px): menu lateral com rótulos, redimensionável e ocultável */
 @media (min-width:1024px){
   :root{--colmin:136px}
-  .app{grid-template-columns:248px minmax(0,1fr)}
+  .app{grid-template-columns:var(--side-w,248px) minmax(0,1fr);transition:grid-template-columns .2s cubic-bezier(.4,0,.2,1)}
+  .side{min-width:0;overflow-x:hidden}
   .side-head{padding:24px 16px 16px;align-items:stretch}
-  .side-head .meta,.side-head .studio,.mi .lbl,.side .ver{display:block}
+  .side-head .meta,.side-head .studio,.mi .lbl,.side .ver{display:block;overflow:hidden;text-overflow:ellipsis}
   .mi{justify-content:flex-start;padding:0 22px;gap:20px}
+  .desk-menu-btn{display:grid!important}
   .grid-cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+
+  .side-desk-ctrls{display:flex!important;align-items:center;justify-content:space-between;gap:4px;margin-top:auto;padding:10px 12px;border-top:1px solid var(--border-default);background:color-mix(in srgb,var(--surface-0) 84%,transparent);backdrop-filter:blur(12px) saturate(160%)}
+  .side .ver{margin-top:0;padding:6px 16px 14px}
+  .side-ctrl-btn{display:grid;place-items:center;flex:1;min-width:34px;height:34px;border:1px solid var(--border-default);border-radius:10px;background:var(--surface-1);color:var(--text-primary);cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .12s ease}
+  .side-ctrl-btn:hover:not(:disabled){background:var(--surface-hover);border-color:var(--color-brand);color:var(--color-brand)}
+  .side-ctrl-btn:active:not(:disabled){transform:scale(.96)}
+  .side-ctrl-btn:disabled{opacity:.38;cursor:not-allowed}
+  .side-ctrl-btn .i{width:18px;height:18px}
+
+  .side-resizer{display:block!important;position:absolute;top:0;right:0;bottom:0;width:6px;cursor:col-resize;z-index:35;background:transparent;transition:background .15s ease}
+  .side-resizer:hover,.app.side-redimensionando .side-resizer{background:color-mix(in srgb,var(--color-brand) 42%,transparent)}
+  .app.side-redimensionando{transition:none;user-select:none;cursor:col-resize}
+
+  .app.side-compacto .side-head{padding:16px 0;align-items:center}
+  .app.side-compacto .side-head .meta,
+  .app.side-compacto .side-head .studio,
+  .app.side-compacto .mi .lbl,
+  .app.side-compacto .side .ver{display:none}
+  .app.side-compacto .mi{justify-content:center;padding:0;gap:0}
+  .app.side-compacto .side-desk-ctrls{flex-direction:column;padding:10px 8px;gap:6px}
+  .app.side-compacto .side-ctrl-btn{width:44px;flex:none}
+
+  .app.side-oculto{grid-template-columns:0px minmax(0,1fr)}
+  .app.side-oculto .side{opacity:0;pointer-events:none;border-right:0;overflow:hidden}
 }
 /* Monitores grandes (>= 1200px) */
 @media (min-width:1200px){
@@ -108,8 +137,10 @@ svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-widt
 /* Telas largas (>= 1440px): painel de detalhe contextual (somente Agenda/Comandas) */
 @media (min-width:1440px){
   :root{--colmin:130px}
-  .app{grid-template-columns:260px minmax(0,1fr) 420px}
-  .app.sem-detail{grid-template-columns:260px minmax(0,1fr)}
+  .app{grid-template-columns:var(--side-w,260px) minmax(0,1fr) 420px}
+  .app.sem-detail{grid-template-columns:var(--side-w,260px) minmax(0,1fr)}
+  .app.side-oculto{grid-template-columns:0px minmax(0,1fr) 420px}
+  .app.sem-detail.side-oculto{grid-template-columns:0px minmax(0,1fr)}
   .detail{display:block;position:sticky;top:0;height:100dvh;overflow-y:auto;background:var(--surface-1);border-left:1px solid var(--border-default)}
   .app.sem-detail .detail{display:none}
   .wrap{max-width:1180px}
