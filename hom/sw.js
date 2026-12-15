@@ -5,7 +5,7 @@
  *  - Isolamento de origem compartilhada (celsoalmeidalf.github.io): só gerencia caches com PREFIXO próprio.
  */
 const PREFIXO = 'zionhom-'; // fixado por tools/preparar-gh-pages.mjs --hom
-const VERSION = PREFIXO + 'v0.11.1-ng21';
+const VERSION = PREFIXO + 'v0.11.2-ng21';
 const SHELL = [
   './',
   './index.html',
