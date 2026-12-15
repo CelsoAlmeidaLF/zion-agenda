@@ -1,1 +1,0 @@
-var s=class extends Error{campo;constructor(r,{campo:o}={}){super(r),this.name="ErroDeDominio",this.campo=o}},e=class extends Error{},n=class extends Error{constructor(r){super(`${r} n\xE3o implementado`),this.name="ErroNaoImplementado"}},i=(t,r)=>new s(t,{campo:r});export{s as a,e as b,n as c,i as d};
